@@ -80,7 +80,7 @@ const publish = (host, event) => host.handleMainRequest(event, 'publish', {
 test('stored preferences are bounded and contain no session/log data', () => {
     const prefs = normalizePreferences({ panels:{ parse:{ visible:true, locked:false, passThrough:true,
         backgroundOpacity:4, fontScale:-1, bounds:{ x:999999, y:-9999, width:99999, height:Infinity }, unsafe:'ignored' } }, snapshot:{ private:'never store' } }, [display()]);
-    assert.deepEqual(Object.keys(prefs), ['schemaVersion', 'appearance', 'panels']);
+    assert.deepEqual(Object.keys(prefs), ['schemaVersion', 'appearance', 'autoHideUnfocused', 'panels']);
     assert.equal(prefs.panels.parse.visible, true); assert.equal(prefs.panels.parse.locked, false);
     assert.equal(prefs.panels.parse.backgroundOpacity, 1); assert.equal(prefs.panels.parse.fontScale, 0.75);
     assert.deepEqual(prefs.panels.parse.bounds, { x:720, y:0, width:1200, height:220 });
@@ -663,7 +663,7 @@ test('close hides only its own panel and preference saves never include the sess
     assert.equal(host.hasVisiblePanels(), true);
     assert(writes.length > 0);
     for (const saved of writes) {
-        assert.deepEqual(Object.keys(saved), ['schemaVersion', 'appearance', 'panels'], 'Only layout and appearance preferences persist; session/private data stays excluded');
+        assert.deepEqual(Object.keys(saved), ['schemaVersion', 'appearance', 'autoHideUnfocused', 'panels'], 'Only layout and appearance preferences persist; session/private data stays excluded');
         assert.deepEqual(saved.appearance, {fontFamily:'theme',fontSize:13}, 'Persist the complete bounded default appearance without arbitrary CSS or extra fields');
     }
     await host.control('hide-all'); assert.equal(host.hasVisiblePanels(), false);
@@ -884,6 +884,44 @@ test('opening a selected NPC rechecks its zone and native routing keeps the main
     assert.deepEqual(valid.routes, [{ name:'a synthetic guard', zone:'Unrest', options:{openMain:false,raidInstance:false} }]);
     await valid.run(); assert.deepEqual(valid.selections,['npcs']);
 });
+
+test('auto-hide removes overlays while another app is active and restores them without changing saved choices', () => fixture(async ({ host, mainEvent, writes }) => {
+    await host.control('show-all'); await publish(host, mainEvent);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(host.getState().autoHideUnfocused, true, 'Auto-hide defaults on');
+    const shownBefore = [...host.windows.values()].filter(win => win.visible).length;
+    assert(shownBefore > 0);
+    host.setGameFocus(false);
+    assert.equal([...host.windows.values()].filter(win => win.visible).length, 0, 'Every overlay leaves the screen while away from the game');
+    assert(PANEL_IDS.every(id => host.getState().panels[id].visible === true || host.getState().panels[id].disabled), 'Saved Show choices are untouched');
+    assert.equal(host.getState().hiddenForFocus, true);
+    host.apply('parse');
+    assert.equal(host.windows.get('parse').visible, false, 'Layout updates do not re-show a focus-hidden overlay');
+    host.setGameFocus(true);
+    assert.equal([...host.windows.values()].filter(win => win.visible).length, shownBefore, 'Overlays return when the game is active again');
+    await host.control('hide', 'intel');
+    host.setGameFocus(false); host.setGameFocus(true);
+    assert.equal(host.windows.get('intel').visible, false, 'Returning focus never re-shows an overlay the user hid');
+    await host.writeQueue;
+    assert(writes.every(saved => !('gameFocused' in saved) && !('hiddenForFocus' in saved)), 'Focus state is never persisted');
+}));
+
+test('auto-hide can be turned off, persists, and rejects invalid values', () => fixture(async ({ host, mainEvent, writes }) => {
+    await host.control('show-all'); await publish(host, mainEvent);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    host.setGameFocus(false);
+    assert.equal(host.windows.get('parse').visible, false);
+    const state = await host.control('auto-hide', null, false);
+    assert.equal(state.autoHideUnfocused, false);
+    assert.equal(host.windows.get('parse').visible, true, 'Turning auto-hide off brings overlays back at once');
+    await host.writeQueue;
+    assert.equal(writes.at(-1).autoHideUnfocused, false, 'The choice is saved');
+    await assert.rejects(host.control('auto-hide', null, 'yes'), /Invalid auto-hide/);
+    assert.equal(normalizePreferences({ autoHideUnfocused:false }, [display()]).autoHideUnfocused, false);
+    assert.equal(normalizePreferences({}, [display()]).autoHideUnfocused, true);
+    await host.control('auto-hide', null, true);
+    assert.equal(host.windows.get('parse').visible, false, 'Turning it back on while away hides them again');
+}, { saved:{} }));
 
 let failures = 0;
 for (const { name, run } of tests) {

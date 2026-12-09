@@ -35,6 +35,7 @@ const { WikiHost } = require('./wiki-host.cjs');
 const { DropObservationHost } = require('./drop-observation-host.cjs');
 const { createObservationStartup } = require('./drop-observation-startup.cjs');
 const { IconFinderHost } = require('./icon-finder-host.cjs');
+const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { RendererDrain } = require('./renderer-drain.cjs');
 const { ShareHost } = require('./share-host.cjs');
 const { CharacterStorage } = require('./character-storage.cjs');
@@ -69,6 +70,7 @@ let windowRef = null;
 let port = DEFAULT_PORT;
 let appUpdater = null;
 let overlayHost = null;
+let gameFocusWatcher = null;
 let featureControls=null,featureRegistry=null;
 const featureEnabled=id=>featureControls?featureControls.enabled(id):false;
 const featureLease=id=>featureControls?featureControls.lease(id):()=>false;
@@ -1224,6 +1226,9 @@ async function bootstrap() {
         writePreferences:preferences => atomicWriteJson(overlayPreferencesPath(), preferences)
     });
     await overlayHost.initialize();
+    // Hide overlays while another app is in front (Settings → Native overlays).
+    gameFocusWatcher = new GameFocusWatcher({ onChange:focused => overlayHost?.setGameFocus(focused), warn:message => console.warn(message) });
+    gameFocusWatcher.start();
     // Previous releases cached unversioned HTML/JS for an hour. Discard that
     // cache on upgrade so the new executable also displays its new interface.
     recordStartupStage('frontend-cache');
@@ -1414,7 +1419,7 @@ app.on('before-quit', event => {
             quitting=false;rendererDrain.resume();
             dialog.showErrorBox('Eye of Zomm could not save pending observations','The app has been left open. Check available disk space and try closing it again.');return;
         }
-        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
+        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
         try { server?.close(); } catch {}
         await Promise.allSettled([windowPlacement?.dispose(),configWriteQueue,overlayHost?.writeQueue,captureHost?.dispose(),wikiHost?.client.persistChain,characterRepository?.close(),characterStorage?.close(),observationHost?.close()]);
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();
