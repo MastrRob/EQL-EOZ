@@ -106,7 +106,7 @@ function normalizePreferences(raw, displays) {
     const geometry=PANEL_IDS.map(id=>{const workArea=boundsArea(panels[id].bounds,displays);return{id,bounds:panels[id].bounds,visible:panels[id].visible,displayId:displayKey(workArea),workArea};});
     const docks=fittedDocks(geometry,Object.fromEntries(PANEL_IDS.flatMap(id=>raw?.panels?.[id]?.dock?[[id,raw.panels[id].dock]]:[])),{includeHidden:!geometry.some(panel=>panel.visible)});
     for(const [id,dock]of Object.entries(docks))panels[id].dock=dock;
-    return { schemaVersion:1, appearance:normalizeAppearance(raw?.appearance), panels };
+    return { schemaVersion:1, appearance:normalizeAppearance(raw?.appearance), autoHideUnfocused:raw?.autoHideUnfocused !== false, panels };
 }
 
 function jsonObject(value, maxBytes) {
@@ -169,6 +169,8 @@ class OverlayHost {
         this.moveGestures=new Map();
         this.nativeMoveTimers=new Map();
         this.onDisplaysChanged = () => this.restoreBounds();
+        // Transient: true while EverQuest or Eye of Zomm is the active window.
+        this.gameFocused = true;
     }
 
     displays() { return this.electron.screen.getAllDisplays(); }
@@ -215,7 +217,7 @@ class OverlayHost {
     panelUrl(id) { return `${this.origin}/${id==='map'?'overlay-map.html':'overlay.html'}?panel=${id}`; }
     getState(id = null) {
         const panels=Object.fromEntries(PANEL_IDS.map(key=>[key,{...this.preferences.panels[key],disabled:!this.isPanelEnabled(key),visible:this.isPanelEnabled(key)&&!this.featureSuspended.has(key)&&this.preferences.panels[key].visible}]));
-        const common = { features:this.getFeatureState(), globalMode:globalOverlayMode(panels), appearance:this.preferences.appearance, snapshot:this.snapshot, sessionAvailable:this.sessionAvailable,
+        const common = { features:this.getFeatureState(), globalMode:globalOverlayMode(panels), appearance:this.preferences.appearance, autoHideUnfocused:this.preferences.autoHideUnfocused, gameFocused:this.gameFocused, hiddenForFocus:this.hiddenForFocus(), snapshot:this.snapshot, sessionAvailable:this.sessionAvailable,
             lastSnapshotAt:this.snapshotAt, sessionRestartCount:this.sessionRestartCount, recoveryShortcut:RECOVERY_SHORTCUT,
             recoveryShortcutRegistered:this.recoveryShortcutRegistered };
         return clone(id ? { panel:id, preferences:panels[id], ...common } : { panels, ...common });
@@ -336,7 +338,7 @@ class OverlayHost {
         win.webContents.on('did-finish-load', () => {
             this.crashed.delete(id);
             this.ready.add(id);
-            if (prefs.visible) win.showInactive();
+            if (prefs.visible && !this.hiddenForFocus()) win.showInactive();
             this.broadcast(false);
         });
         win.webContents.on('render-process-gone', () => { this.cancelPanelMove(id);this.ready.delete(id); this.crashed.add(id); });
@@ -467,6 +469,14 @@ class OverlayHost {
         if (this.disposed) throw new Error('Overlays have closed.');
         const all = ['cycle-all', 'show-all', 'hide-all', 'unlock-all', 'restore-mouse', 'reset-layout'];
         if (action === 'show-main') { this.showMain(); return this.getState(); }
+        if (action === 'auto-hide') {
+            if (typeof value !== 'boolean') throw new Error('Invalid auto-hide setting.');
+            this.preferences.autoHideUnfocused = value;
+            this.applyFocusVisibility();
+            this.broadcast();
+            await this.save();
+            return this.getState();
+        }
         if (action === 'appearance') {
             if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid appearance settings.');
             this.preferences.appearance = normalizeAppearance(value);
@@ -538,7 +548,7 @@ class OverlayHost {
         win.setIgnoreMouseEvents(prefs.passThrough, { forward:true });
         const current = win.getBounds();
         if (Object.keys(prefs.bounds).some(key => current[key] !== prefs.bounds[key])) {const wasSync=this.dockingSync;this.dockingSync=true;try{win.setBounds(prefs.bounds);}finally{this.dockingSync=wasSync;}}
-        if (!prefs.visible) win.hide();
+        if (!prefs.visible || this.hiddenForFocus()) win.hide();
         else if (this.ready.has(id)) win.showInactive();
     }
 
@@ -556,6 +566,25 @@ class OverlayHost {
         this.updateDocking('timers',bounds,{snap:false,maintain:true});
     }
 
+    // Overlays leave the screen while another app is in front, without changing
+    // the user's saved Show/Lock choices; they return when EverQuest is active.
+    hiddenForFocus() { return Boolean(this.preferences?.autoHideUnfocused) && !this.gameFocused && this.moveGestures.size === 0; }
+    setGameFocus(focused) {
+        const next = focused !== false;
+        if (next === this.gameFocused || this.disposed) return;
+        this.gameFocused = next;
+        this.applyFocusVisibility();
+    }
+    applyFocusVisibility() {
+        if (!this.preferences || this.disposed) return;
+        const hide = this.hiddenForFocus();
+        for (const [id, win] of this.windows) {
+            if (!win || win.isDestroyed()) continue;
+            const prefs = this.preferences.panels[id];
+            if (hide || !prefs?.visible) win.hide();
+            else if (this.ready.has(id) && this.isPanelEnabled(id) && !this.featureSuspended.has(id)) win.showInactive();
+        }
+    }
     hasVisiblePanels() { return Boolean(this.preferences && PANEL_IDS.some(id => this.isPanelEnabled(id)&&!this.featureSuspended.has(id)&&this.preferences.panels[id].visible)); }
     hasRecoveryControl() { return Boolean(this.tray || this.recoveryShortcutRegistered); }
     markSessionUnavailable() {

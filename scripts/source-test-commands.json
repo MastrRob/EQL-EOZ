@@ -123,6 +123,7 @@
   ["tests/linux-runtime.mjs"],
   ["tests/appearance.mjs"],
   ["tests/native-overlays.mjs"],
+  ["tests/game-focus-watcher.mjs"],
   ["tests/overlay-docking.mjs"],
   ["tests/timer-engine.mjs"],
   ["tests/timer-settings.mjs"],
