@@ -9,26 +9,33 @@
 </head>
 <body>
 <main id="board" class="board" aria-label="Eye of Zomm alert board">
-    <section class="board-alert" id="board-alert" aria-live="assertive">
-        <div class="board-status" id="board-status">
+    <section class="board-onyou" aria-label="On you">
+        <header class="board-head">
             <p class="board-kicker" id="board-who">Waiting for Eye of Zomm…</p>
-            <p class="board-clear" id="board-clear">All clear</p>
             <p class="board-fight" id="board-fight"></p>
-        </div>
-        <button type="button" class="board-critical" id="board-critical" hidden>
+        </header>
+        <h2>On you</h2>
+        <div id="board-harmful" class="board-effects"></div>
+        <div id="board-buffs" class="board-effects"></div>
+        <p class="board-clear" id="board-clear">All clear</p>
+        <button type="button" class="board-critical" id="board-critical" hidden aria-live="assertive">
             <span class="board-critical-label" id="board-critical-label"></span>
             <span class="board-critical-more" id="board-critical-more"></span>
-            <span class="board-critical-hint" id="board-critical-hint">Tap to acknowledge</span>
+            <span class="board-critical-hint" id="board-critical-hint"></span>
         </button>
     </section>
-    <section class="board-timers" aria-label="Countdowns">
+    <section class="board-timers" aria-label="Timers and your spells">
         <h2>Timers</h2>
         <div id="board-timers" class="board-timer-list"></div>
+        <h2 id="board-mine-title" hidden>Your spells</h2>
+        <div id="board-mine" class="board-effects board-mine"></div>
     </section>
-    <section class="board-recent" aria-label="Recent alerts">
+    <section class="board-recent" aria-label="Recent alerts and session">
         <h2>Recent</h2>
         <div id="board-notice" class="board-notice"></div>
         <ol id="board-recent" class="board-recent-list"></ol>
+        <div id="board-tell" class="board-tell" hidden></div>
+        <dl id="board-stats" class="board-stats"></dl>
     </section>
 </main>
 <script type="module" src="./alert-board.js"></script>
