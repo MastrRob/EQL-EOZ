@@ -5,7 +5,7 @@
 // Durations come from the EQL wiki catalog (see spell-catalog-core.js) and
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
-import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName } from './spell-catalog-core.js';
+import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName, stems } from './spell-catalog-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
@@ -17,7 +17,10 @@ const MAX_MESSAGES = 400;
 const FUZZY_CAST_MS = 8000;
 const FADE_LINE = /^(?:your|the) .*\b(?:fades?|leaves you|returns? to normal|departs?|falls? away|come into focus|wears? off)\.?$/i;
 const STAMP = /^\[[^\]]+\]\s*/;
-const OPEN_MS = 3 * 3600000;       // "Permanent" buffs: shown as on, capped.
+const OPEN_MS = 3 * 3600000;
+// Mez and charm can sit on a mob with the same name as the one that just died.
+const KEEP_ON_KILL = /mesmer|entranc|dazzl|enthrall|glamou?r|raptur|fascinat|mez|allure|charm|beguil|cajol|dictat|agacer|befriend|lull|pacify|calm/i;
+const stemKey = value => { const list = [...stems(value)].sort(); return list.length >= 2 ? list.join(' ') : ''; };       // "Permanent" buffs: shown as on, capped.
 const QUICK_BUFF_MS = 30000;       // Legends Quick Buff casts with no "You begin casting" line.
 // Lines that look like a spell landing on you or fading, for Check my log.
 const SPELLISH = /^(?:you feel|you are (?!(?:no longer )?(?:hungry|thirsty|stunned|out of|too|not|now (?:a|the|in|on|sitting|standing)))|your (?!target|spell|.*\bspell\b|faction|location|corpse|inventory|pet\b)|you begin to (?!cast)|you have stopped|you stagger|you sense)/i;
@@ -59,6 +62,12 @@ export class SpellTracker {
 
     setCatalog(spells = [], info = {}) {
         this.index = buildSpellIndex(Array.isArray(spells) ? spells : []);
+        // Same words, different glue ("resistant to cold" in game vs the
+        // wiki's "resistant from cold"): matched when every word agrees.
+        this.stemYou = new Map(); this.stemOff = new Map();
+        for (const [map, source] of [[this.stemYou, this.index.byYou], [this.stemOff, this.index.byWearOff]]) {
+            for (const list of source.values()) { const k = stemKey(list[0].castOnYou && source === this.index.byYou ? list[0].castOnYou : list[0].wearsOff); if (k && !map.has(k)) map.set(k, list); else if (k && map.get(k) !== list) map.set(k, null); }
+        }
         this.catalogInfo = { count:this.index.size, fetchedAt:Number(info.fetchedAt) || 0 };
     }
     setSettings(value = {}) { this.settings = normalizeSpellSettings({ ...this.settings, ...value }); this.write(SETTINGS_KEY, this.settings); if (!this.settings.enabled) this.clear(); return this.settings; }
@@ -116,6 +125,9 @@ export class SpellTracker {
         if (/^You activate Quick Buff\.?$/i.test(message)) { this.quickBuffAt = at; return true; }
         if ((match = /^(.+?) begins casting (.+?)\.$/.exec(message))) { this.otherCasts.push({ caster:match[1], name:match[2], base:baseSpellName(match[2]), at }); this.otherCasts = this.otherCasts.slice(-12); return false; }
         if ((match = /^Your (.+?) spell has worn off of (.+?)\.$/.exec(message))) return this.endMine(match[1], match[2], at);
+        // DoTs like Drifting Death often log no landing line, only their ticks.
+        if ((match = /^(.+?) has taken \d+ damage from your (.+?)\.$/.exec(message))) return this.dotTick(match[1], match[2], at);
+        if ((match = /^You have slain (.+?)!$/.exec(message)) || (match = /^(.+?) has been slain by .+!$/.exec(message))) return this.died(match[1]);
         if (/^You have been slain by /.test(message)) { this.clear(['harmful', 'buffs']); return true; }
         if (/^You have entered /.test(message)) { this.clear(['mine']); return true; }
         if (!this.index.size) return false;
@@ -124,7 +136,7 @@ export class SpellTracker {
         if (landed) return this.landOnYou(landed, folded, at);
         const faded = this.index.byWearOff.get(folded) || this.learnedSpell(this.messages.off.get(folded));
         if (faded) return this.fadeOnYou(faded, at);
-        return this.landOnOther(message, folded, at) || this.fuzzyFade(message, folded, at) || this.fuzzyLand(message, folded, at);
+        return this.landOnOther(message, folded, at) || this.fuzzyFade(message, folded, at) || this.fuzzyLand(message, folded, at) || this.stemMatch(message, folded, at);
     }
 
     learnedSpell(name) { const spell = name && this.index.byName.get(name.toLowerCase()); return spell ? [spell] : null; }
@@ -167,6 +179,42 @@ export class SpellTracker {
         if (!best || score < 0.75) return false;
         this.remember('off', folded, best.name);
         return this.fadeOnYou([best], at);
+    }
+
+    stemMatch(message, folded, at) {
+        if (!/^you(?:r)?\b/i.test(message) || /\(\w+\)|damage|hit points|healed/i.test(message)) return false;
+        const k = stemKey(message);
+        if (!k) return false;
+        const off = FADE_LINE.test(message) ? this.stemOff?.get(k) : null;
+        if (off) { this.remember('off', folded, off[0].name); return this.fadeOnYou(off, at); }
+        const on = !FADE_LINE.test(message) ? this.stemYou?.get(k) : null;
+        if (on) { this.remember('you', folded, on[0].name); return this.landOnYou(on, folded, at); }
+        return false;
+    }
+
+    dotTick(target, spellName, at) {
+        const spell = this.spellNamed(spellName) || this.spellNamed(baseSpellName(spellName));
+        if (!spell || /^you$/i.test(target)) return false;
+        const key = `mine:${baseSpellName(spell.name).toLowerCase()}:${target.toLowerCase()}`;
+        if (this.effects.has(key)) return false;
+        // Started at the cast when we saw it, otherwise at this first tick.
+        const cast = [...this.myCasts].reverse().find(item => at - item.at <= CAST_WINDOW_MS && (this.castSpell(item) === spell));
+        const startedAt = cast ? cast.at : at;
+        const durationMs = this.duration(spell, true);
+        if (!durationMs || startedAt + durationMs <= at) return false;
+        this.put({ key, id:`effect-${at}-${this.sequence += 1}`, group:'mine', name:spellName, spell:spell.name, target, startedAt, endsAt:startedAt + durationMs, durationMs,
+            estimated:!cast, ambiguous:false, alternatives:[], reminded:true, message:'' });
+        return true;
+    }
+
+    died(target) {
+        const name = String(target || '').toLowerCase();
+        let changed = false;
+        for (const [key, effect] of this.effects) {
+            if (effect.group !== 'mine' || effect.target.toLowerCase() !== name || KEEP_ON_KILL.test(effect.spell || effect.name)) continue;
+            this.effects.delete(key); this.landings.delete(key); changed = true;
+        }
+        return changed;
     }
 
     landOnYou(candidates, folded, at) {
