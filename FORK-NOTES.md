@@ -43,3 +43,12 @@ Files: `app/timer-engine.js`, `app/timer-settings.js`, `app/timer-alerts.js`, `a
 
 Installing an official Eye of Zomm update replaces a build of this fork; rebase these branches onto
 the new upstream release and rebuild to keep the features.
+
+## Fight follow, pet-aware DPS, spell timers in the Triggers overlay
+
+- **Fight tracker** (`app/fight-tracker.js`): learns your charmed pet from "<mob> has been charmed." and pet "… Master." speech, forgets it when the charm spell wears off. The fight target is the mob you hit (or your pet's target once you stop hitting for 6 s), never the pet itself. Same-named mobs (pet "a drolvarg guardian" vs. an enemy "a drolvarg guardian") are told apart by the direction of each hit. Known limit: an enemy with the pet's exact name hitting the pet counts as pet damage.
+- **XENEON board fight line**: `<mob> · You N · Pet N · Total N DPS · time`. "Last:" while the fight is over but recent.
+- **NPC overlay follows the fight**: the mob you or your pet start hitting is selected and its drops opened. Named mobs always; regular mobs when the data has drops (they are added to the list even with "named only" on).
+- **Triggers overlay** now also lists spell timers: harmful on me, buffs on me, my spells on mobs — each with a checkbox in Settings → Spell timers.
+- **Spell list fixes**: "Permanent" buffs (Firefist, Shielding) show "on" until their wear-off line, then the real length is learned. Messages an instant spell also uses ("You feel your skin freeze.") need a matching cast before a timer starts. Quick Buff landings count as your own casts. Wiki names without spaces match. The saved list format changed, so the app re-downloads the full list (including Spellpagesmart pages) on first start.
+- **Check my log** lists spell-looking lines no spell in the list recognizes, with counts.
