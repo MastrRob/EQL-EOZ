@@ -30,31 +30,32 @@ let clock = 1_000_000;
 const engine = () => { clock = 1_000_000; return new TimerEngine({ now:() => clock, matcher }); };
 const live = (e, text, at = clock) => e.consume({ text }, { live:true, at, text, lineId:`${at}-${text}` });
 
-// --- Critical alerts repeat until acknowledged --------------------------------
+// --- Critical alerts: speak once, flash, clear on their own -------------------
 {
     const e = engine();
     e.command('save-definition', { durationSeconds:30, label:'Charm break', type:'text', trigger:'Your Allure spell has worn off', match:'contains', timerEnabled:false,
-        action:'speak', speech:'Charm broke!', priority:'critical', repeatSeconds:5 });
+        action:'speak', speech:'Charm broke!', priority:'critical' });
+    assert.equal(e.definitions[0].repeatSeconds, 0, 'Voice repeat is off by default');
+    assert.equal(e.definitions[0].alertSeconds, 8);
     live(e, 'Your Allure spell has worn off of a drolvarg guardian.');
     let cues = e.drainCues();
     assert.equal(cues.length, 1); assert.equal(cues[0].priority, 'critical'); assert.equal(cues[0].volume, 100, 'Urgent alerts play at full volume');
     let snap = e.snapshot();
-    assert.equal(snap.alerts.length, 1); assert.equal(snap.alerts[0].label, 'Charm break');
+    assert.equal(snap.alerts.length, 1); assert.equal(snap.alerts[0].label, 'Charm break'); assert.equal(snap.alerts[0].expiresAt, clock + 8000);
     assert.equal(snap.recent.at(-1).priority, 'critical');
     assert(!('cue' in snap.alerts[0]), 'Snapshots never expose internal cue templates');
-    clock += 4000; e.snapshot(); assert.equal(e.drainCues().length, 0, 'No repeat before the interval');
-    clock += 1000; e.snapshot(); cues = e.drainCues();
-    assert.equal(cues.length, 1); assert.equal(cues[0].kind, 'repeat'); assert.equal(cues[0].text, 'Charm broke!');
-    clock += 60000; e.snapshot(); assert.equal(e.drainCues().length, 1, 'Sleep/missed repeats collapse to one reminder');
-    e.command('acknowledge', { id:snap.alerts[0].id });
-    clock += 10000; snap = e.snapshot();
-    assert.equal(snap.alerts.length, 0); assert.equal(e.drainCues().length, 0, 'Acknowledged alerts stop repeating');
-    // Unacknowledged alerts expire on their own after three minutes.
-    live(e, 'Your Allure spell has worn off of a drolvarg sentry.');
-    clock += 3 * 60 * 1000 + 1; assert.equal(e.snapshot().alerts.length, 0);
-    // Disabling triggers stops alert side effects.
+    clock += 7000; assert.equal(e.snapshot().alerts.length, 1); assert.equal(e.drainCues().length, 0, 'Spoken once, no nagging');
+    clock += 1000; assert.equal(e.snapshot().alerts.length, 0, 'Clears on its own, no tap needed');
+    // Optional voice repeat and early clear still work when a trigger asks for them.
+    e.command('save-definition', { ...e.definitions[0], alertSeconds:30, repeatSeconds:5 });
+    live(e, 'Your Allure spell has worn off of a drolvarg sentry.'); e.drainCues();
+    clock += 5000; e.snapshot(); assert.equal(e.drainCues()[0]?.kind, 'repeat');
+    clock += 60000; e.snapshot(); assert.equal(e.drainCues().length, 0, 'Nothing repeats after it clears');
+    live(e, 'Your Allure spell has worn off of a drolvarg sentry.'); e.drainCues();
+    e.command('acknowledge', { id:e.snapshot().alerts[0].id });
+    clock += 10000; assert.equal(e.snapshot().alerts.length, 0); assert.equal(e.drainCues().length, 0, 'Clearing early stops a repeat');
     live(e, 'Your Allure spell has worn off of a drolvarg sentry.', clock + 1); clock += 2;
-    e.setEnabled(false); assert.equal(e.alerts.length, 0);
+    e.setEnabled(false); assert.equal(e.alerts.length, 0, 'Disabling triggers clears alerts');
 }
 
 // --- Spam collapse speaks once and counts -------------------------------------
@@ -213,7 +214,8 @@ assert.match(renderSavedTimerDefinitions([{ id:'a', label:'Charm', priority:'cri
     assert.equal(writes.at(-1).displayId, 2);
     const boardEvent = { sender:win.webContents, senderFrame:win.webContents.mainFrame };
     await assert.rejects(boardIpc(mainEvent, 'acknowledge', 'x'), /unavailable/, 'Only the board page may use the board channel');
-    host.update({ session:{ timers:{ alerts:[{ id:'alert-9', label:'Charm break', count:1, createdAt:1 }] } } });
+    host.update({ session:{ timers:{ alerts:[{ id:'alert-9', label:'Charm break', count:1, createdAt:1, expiresAt:8001 }] } } });
+    assert.equal(win.webContents.sent.at(-1)[1].alerts[0].expiresAt, 8001, 'The board receives the clear time');
     assert.equal(win.webContents.sent.at(-1)[1].alerts.length, 1);
     await boardIpc(boardEvent, 'acknowledge', 'alert-9');
     assert.deepEqual(commands.at(-1), { action:'timer:acknowledge', payload:{ id:'alert-9' } });
