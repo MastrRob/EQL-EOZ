@@ -188,13 +188,29 @@ export class TimerEngine {
         // on the existing label instead of stacking new alerts.
         const burst = this.bursts.get(item.id);
         if (!manual && item.collapseSeconds > 0 && burst && at - burst.at < item.collapseSeconds * 1000) {
-            burst.count += 1; burst.at = at;
-            const notice = this.notifications.find(entry => entry.id === burst.notificationId);
-            if (notice) { notice.label = `${burst.label} ×${burst.count}`; notice.expiresAt = Math.max(notice.expiresAt, at + item.notificationSeconds * 1000); }
-            const alert = this.alerts.find(entry => entry.definitionId === item.id);
-            if (alert) alert.count = burst.count;
-            const recent = [...this.recent].reverse().find(entry => entry.definitionId === item.id);
-            if (recent) { recent.label = `${burst.label} ×${burst.count}`; recent.at = at; }
+            // During a burst only the first match speaks. The same text again
+            // (same spell, same target) adds a count; different text (another
+            // target) still gets its own silent line, so nothing is hidden.
+            burst.at = at;
+            const seen = burst.labels.get(label);
+            if (seen) {
+                seen.count += 1;
+                const notice = this.notifications.find(entry => entry.id === seen.notificationId);
+                if (notice) { notice.label = `${label} ×${seen.count}`; notice.expiresAt = Math.max(notice.expiresAt, at + item.notificationSeconds * 1000); }
+                const recent = this.recent.find(entry => entry.id === seen.recentId);
+                if (recent) { recent.label = `${label} ×${seen.count}`; recent.at = at; }
+                const alert = this.alerts.find(entry => entry.definitionId === item.id && entry.label === label);
+                if (alert) alert.count = seen.count;
+            } else if (burst.labels.size < 32) {
+                let notificationId = '';
+                if (item.timerEnabled === false) {
+                    notificationId = this.id('notification');
+                    this.notifications.push({ id:notificationId, definitionId:item.id, label, createdAt:at, expiresAt:at + item.notificationSeconds * 1000 });
+                    this.notifications = this.notifications.slice(-4);
+                }
+                const recentId = this.remember(item, label, at);
+                burst.labels.set(label, { count:1, notificationId, recentId });
+            }
             this.lastFired.set(item.id, at);
             if (item.stops) this.stopTimers(item.stops, item.id);
             return true;
@@ -212,7 +228,7 @@ export class TimerEngine {
         this.lastFired.set(item.id, at);
         if (item.stops) this.stopTimers(item.stops, item.id);
         this.remember(item, label, at);
-        if (item.collapseSeconds > 0) this.bursts.set(item.id, { at, count:1, label, notificationId:item.timerEnabled === false ? this.notifications.at(-1)?.id : '' });
+        if (item.collapseSeconds > 0) this.bursts.set(item.id, { at, labels:new Map([[label, { count:1, notificationId:item.timerEnabled === false ? this.notifications.at(-1)?.id : '', recentId:this.recent.at(-1)?.id }]]) });
         if (this.bursts.size > 128) this.bursts.delete(this.bursts.keys().next().value);
         this.cue({ ...item, label }, 'trigger', at, values);
         if (item.priority === 'critical' && !this.restoring) this.raiseAlert(item, label, at, values);
@@ -221,8 +237,10 @@ export class TimerEngine {
 
     // Recent fires feed the alert board; bounded and never persisted.
     remember(item, label, at) {
-        this.recent.push({ id:this.id('recent'), definitionId:item.id, label:normalize(label).slice(0, 240), priority:item.priority || 'normal', at });
+        const id = this.id('recent');
+        this.recent.push({ id, definitionId:item.id, label:normalize(label).slice(0, 240), priority:item.priority || 'normal', at });
         if (this.recent.length > MAX_RECENT) this.recent.splice(0, this.recent.length - MAX_RECENT);
+        return id;
     }
 
     raiseAlert(item, label, at, values = {}) {

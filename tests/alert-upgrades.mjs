@@ -58,16 +58,24 @@ const live = (e, text, at = clock) => e.consume({ text }, { live:true, at, text,
     e.setEnabled(false); assert.equal(e.alerts.length, 0, 'Disabling triggers clears alerts');
 }
 
-// --- Spam collapse speaks once and counts -------------------------------------
+// --- Spam collapse: speak once, but never hide what or whom -------------------
 {
     const e = engine();
-    e.command('save-definition', { durationSeconds:30, label:'Mez off', type:'text', trigger:'Entrancing Lights spell has worn off', timerEnabled:false, action:'speak', collapseSeconds:6 });
-    for (let i = 0; i < 5; i += 1) { live(e, `Your Entrancing Lights spell has worn off of mob ${i}.`, clock); clock += 1000; }
-    assert.equal(e.drainCues().length, 1, 'A burst speaks once');
-    const notice = e.snapshot().notifications.at(-1);
-    assert.equal(notice.label, 'Mez off ×5');
-    clock += 7000; live(e, 'Your Entrancing Lights spell has worn off of mob 9.');
-    assert.equal(e.drainCues().length, 1, 'After the window, the next match speaks again');
+    e.command('save-definition', { durationSeconds:30, label:'Spell wore off', displayLabel:'{1} off {2}', type:'text', match:'regex',
+        trigger:'^Your (Entrancing Lights)(?: [IVX]+)? spell has worn off of (.+)\\.', timerEnabled:false, action:'speak', speech:'{1} off {2}', collapseSeconds:6 });
+    live(e, 'Your Entrancing Lights spell has worn off of a drolvarg guardian.'); await flush();
+    let cues = e.drainCues();
+    assert.equal(cues.length, 1); assert.equal(cues[0].text, 'Entrancing Lights off a drolvarg guardian', 'Speech says what wore off and from whom');
+    assert.equal(e.snapshot().notifications.at(-1).label, 'Entrancing Lights off a drolvarg guardian');
+    clock += 1000; live(e, 'Your Entrancing Lights III spell has worn off of a drolvarg sentry.'); await flush();
+    clock += 1000; live(e, 'Your Entrancing Lights spell has worn off of a drolvarg guardian.'); await flush();
+    assert.equal(e.drainCues().length, 0, 'The rest of a burst is silent');
+    const snap = e.snapshot();
+    assert.deepEqual(snap.notifications.map(item => item.label), ['Entrancing Lights off a drolvarg guardian ×2', 'Entrancing Lights off a drolvarg sentry'],
+        'Each target keeps its own line; repeats on the same target count up');
+    assert.deepEqual(snap.recent.map(item => item.label), ['Entrancing Lights off a drolvarg guardian ×2', 'Entrancing Lights off a drolvarg sentry']);
+    clock += 7000; live(e, 'Your Entrancing Lights spell has worn off of a drolvarg captain.'); await flush();
+    assert.equal(e.drainCues().length, 1, 'After the window, the next break speaks again');
 }
 
 // --- Stops, count-up and the 256-trigger cap ----------------------------------

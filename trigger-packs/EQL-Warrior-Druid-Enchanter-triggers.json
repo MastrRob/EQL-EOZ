@@ -1,7 +1,7 @@
 {
   "format": "eye-of-zomm-triggers",
   "version": 1,
-  "exportedAt": "2026-12-10T14:15:14.216Z",
+  "exportedAt": "2026-12-10T16:27:01.321Z",
   "triggers": [
     {
       "type": "text",
@@ -18,7 +18,8 @@
       "trigger": "^Your (Allure|Beguile|Cajoling Whispers|Charm|Dictate|Boltran's Agacerie|Ordinance|Charm Animals|Beguile Animals|Allure of the Wild|Call of Karana|Tunare's Request|Beguile Plants)(?: [IVX]+)? spell has worn off of (.+)\\.",
       "speech": "Charm broke!",
       "alertSeconds": 8,
-      "stops": "Charm held"
+      "stops": "Charm held",
+      "displayLabel": "Charm broke: {2}"
     },
     {
       "type": "text",
@@ -47,13 +48,14 @@
       "action": "speak",
       "volume": 80,
       "cooldownSeconds": 0,
-      "notificationSeconds": 5,
+      "notificationSeconds": 8,
       "priority": "normal",
       "collapseSeconds": 6,
       "enabled": true,
       "label": "Spell wore off",
       "trigger": "^Your (Entrancing Lights|Entrance|Dazzle|Mesmerize|Mesmerization|Enthrall|Glamour of Kintaz|Rapture|Root|Instill|Ensnare|Snare|Tashani|Tashania|Tashan)(?: [IVX]+)? spell has worn off of (.+)\\.",
-      "speech": "{1} off"
+      "speech": "{1} off {2}",
+      "displayLabel": "{1} off {2}"
     },
     {
       "type": "text",
@@ -68,7 +70,8 @@
       "enabled": true,
       "label": "Resist",
       "trigger": "^(.+) resisted your (.+)!",
-      "speech": "{2} resisted"
+      "speech": "{2} resisted",
+      "displayLabel": "{2} resisted by {1}"
     },
     {
       "type": "text",
@@ -83,7 +86,8 @@
       "enabled": true,
       "label": "Interrupted",
       "trigger": "^Your (.+) spell is interrupted\\.",
-      "speech": "Interrupted"
+      "speech": "Interrupted",
+      "displayLabel": "{1} interrupted"
     },
     {
       "type": "text",
@@ -98,7 +102,8 @@
       "enabled": true,
       "label": "Fizzle",
       "trigger": "^Your (.+) spell fizzles!",
-      "speech": "Fizzle"
+      "speech": "Fizzle",
+      "displayLabel": "{1} fizzled"
     },
     {
       "type": "text",
