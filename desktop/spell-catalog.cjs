@@ -59,15 +59,19 @@ class SpellCatalogStore {
 
     async download() {
         const { parseSpellPage } = await core();
-        const ids = [];
-        let next = {};
-        for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
-            const data = await this.request({ action:'query', list:'embeddedin', eititle:'Template:Spellpage', einamespace:'0', eilimit:'500', ...next });
-            for (const item of data?.query?.embeddedin || []) if (Number.isSafeInteger(item.pageid)) ids.push(item.pageid);
-            if (!data?.continue?.eicontinue) break;
-            next = { eicontinue:String(data.continue.eicontinue).slice(0, 300), continue:String(data.continue.continue || '').slice(0, 50) };
-            await sleep(this.pause);
+        const found = new Set();
+        // Spell articles use either template; a page using both is fetched once.
+        for (const template of ['Template:Spellpage', 'Template:Spellpagesmart']) {
+            let next = {};
+            for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+                const data = await this.request({ action:'query', list:'embeddedin', eititle:template, einamespace:'0', eilimit:'500', ...next });
+                for (const item of data?.query?.embeddedin || []) if (Number.isSafeInteger(item.pageid)) found.add(item.pageid);
+                if (!data?.continue?.eicontinue) break;
+                next = { eicontinue:String(data.continue.eicontinue).slice(0, 300), continue:String(data.continue.continue || '').slice(0, 50) };
+                await sleep(this.pause);
+            }
         }
+        const ids = [...found];
         const spells = [], seen = new Set();
         for (let index = 0; index < ids.length && spells.length < MAX_SPELLS; index += BATCH) {
             const data = await this.request({ action:'query', prop:'revisions', rvprop:'content', rvslots:'main', pageids:ids.slice(index, index + BATCH).join('|') });
