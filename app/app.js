@@ -36,6 +36,7 @@ import { mountOverlayController } from './overlay-controller.js';
 import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
 import { mountSpellTimerSettings } from './spell-timer-settings.js';
+import { mountSpellbook } from './spellbook-view.js';
 import { createMapDataLoader } from './map-overlay-data.js';
 import { createTimerAlerts } from './timer-alerts.js';
 import { createWikiDiscovery } from './wiki-discovery.js';
@@ -106,6 +107,7 @@ let viewerFolderPath = '';
 let viewerFolderStatus = 'idle';
 let viewerZoneState = { zone:'', status:'idle', message:'' };
 let focusedIntelTarget = null;
+let spellbookView = null;
 let intelFocusSequence = 0;
 let overlayMapFocus = null;
 let overlayMapFocusSequence = 0;
@@ -1822,6 +1824,7 @@ function setView(view, options = {}) {
     if (!$(`[data-view-panel="${view}"]`)||!featureEnabled(featureForView(view))) view = 'overview';
     $$('.nav-button').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
     $$('[data-view-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.viewPanel === view));
+    if (view === 'spells') spellbookView?.show();
     document.body.classList.toggle('map-active', view === 'map');
     if (options.remember !== false) {
         settings.lastView = view === 'map' ? 'overview' : view;
@@ -2783,7 +2786,11 @@ Promise.resolve(window.eyeOfZommOverlays?.getState?.()).then(next => {
 }).catch(() => {});
 const overlayController = mountOverlayController({ root:document.getElementById('overlay-controller'), api:window.eyeOfZommOverlays });
 const alertBoardSettings = mountAlertBoardSettings();
-const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => overlaySession.setSpellCatalog(spells, info) });
+spellbookView = mountSpellbook({ api, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book) });
+const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { overlaySession.setSpellCatalog(spells, info); spellbookView.setWikiSpells(spells); } });
+// Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.
+const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
+void loadSpellBookForTimers().then(count => { if (!count) setTimeout(() => void loadSpellBookForTimers(), 90000); });
 const timerSettings = mountTimerSettings({ root:document.getElementById('timer-settings'), session:overlaySession, readLogTail:() => api('/api/log-tail') });
 const appUpdatesUi = mountAppUpdates({
     openSettings:async () => {

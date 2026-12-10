@@ -38,6 +38,7 @@ const { IconFinderHost } = require('./icon-finder-host.cjs');
 const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
+const { SpellBookStore } = require('./spell-book.cjs');
 const { RendererDrain } = require('./renderer-drain.cjs');
 const { ShareHost } = require('./share-host.cjs');
 const { CharacterStorage } = require('./character-storage.cjs');
@@ -75,6 +76,7 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let alertBoardHost = null;
 let spellCatalog = null;
+let spellBook = null;
 let featureControls=null,featureRegistry=null;
 const featureEnabled=id=>featureControls?featureControls.enabled(id):false;
 const featureLease=id=>featureControls?featureControls.lease(id):()=>false;
@@ -978,7 +980,7 @@ async function requestHandler(req, res) {
         pathname = url.pathname;
         const isMutation = [
             '/api/select-eq-root', '/api/select-log', '/api/log/automatic',
-            '/api/update-pack', '/api/spell-catalog/refresh'
+            '/api/update-pack', '/api/spell-catalog/refresh', '/api/spell-book/refresh'
         ].includes(pathname);
         if (isMutation && !trustedMutation(req, pathname)) {
             return sendJson(res, req.method === 'POST' ? 403 : 405, { error: 'Trusted POST required' });
@@ -996,6 +998,13 @@ async function requestHandler(req, res) {
             if (!spellCatalog) return sendJson(res, 503, { error:'The spell list is not ready yet.' });
             if (pathname === '/api/spell-catalog/refresh') return sendJson(res, 200, await spellCatalog.refresh());
             return sendJson(res, 200, url.searchParams.get('status') === '1' ? await spellCatalog.status() : await spellCatalog.get());
+        }
+        // Spells screen: class spell lists from eqlegends.tools, cached on this PC.
+        if (pathname === '/api/spell-book' || pathname === '/api/spell-book/refresh') {
+            if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
+            if (!spellBook) return sendJson(res, 503, { error:'The spell book is not ready yet.' });
+            if (pathname === '/api/spell-book/refresh') return sendJson(res, 200, await spellBook.refresh({ force:url.searchParams.get('force') === '1' }));
+            return sendJson(res, 200, url.searchParams.get('status') === '1' ? await spellBook.status() : await spellBook.get());
         }
         if (pathname === '/api/log-tail') { if(!featureEnabled('triggers'))return sendJson(res,403,{code:'feature-disabled',error:'Triggers are disabled in Settings.'}); return sendJson(res, 200, await readLogTail()); }
         if (pathname === '/api/eq-files') return sendJson(res, 200, await eqFileManifest());
@@ -1299,6 +1308,8 @@ async function bootstrap() {
         readJson, writeJson:atomicWriteJson, warn:message => console.warn(message) });
     // Download or refresh the spell list in the background once the app is up.
     setTimeout(() => { if (featureEnabled('triggers')) void spellCatalog.refreshIfStale(); }, 20000).unref?.();
+    spellBook = new SpellBookStore({ filePath:path.join(userDataDir(), 'eye-of-zomm-spellbook.json.gz'), userAgent:`EyeOfZomm/${app.getVersion?.() || ''}`, warn:message => console.warn(message) });
+    setTimeout(() => { if (featureEnabled('triggers')) void spellBook.refreshIfStale(); }, 30000).unref?.();
     const sourceReceipt=result=>{if(windowRef&&!windowRef.isDestroyed())windowRef.webContents.send('eye-of-zomm:automatic-source-result',{
         ...result,itemTitle:result.item||'',npcTitle:result.npc||'',zoneTitle:result.zone||''});};
     automaticLootSources=new AutomaticLootSources({client:wikiHost.client,isIgnored:(target,catalog)=>getContributionIgnores().isIgnored(target,catalog),onResult:sourceReceipt,onDeferred:sourceReceipt,onDecision:sourceReceipt});

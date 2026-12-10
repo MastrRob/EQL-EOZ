@@ -58,3 +58,9 @@ the new upstream release and rebuild to keep the features.
 - DoTs that log no landing line (Drifting Death) start their timer from the first "has taken N damage from your …" tick, backdated to the cast.
 - "You have slain X!" / "X has been slain by …" clears your timers on X, except mez and charm (a same-named add may still be mezzed).
 - Wording whose words all match the wiki's ("resistant to cold" vs "resistant from cold") is accepted without a cast.
+
+## Spells screen (rank-aware)
+- New **Spells** screen: pick up to 3 classes, a level (1 to the current cap) and a rank (0–10). "My level" shows what's new at that level, what's coming in the next five, your current spells, and the ones already replaced. Each spell shows its line (Mesmerize → Enthrall → Entrance → Dazzle), stats at your level and rank, and the cast/land/wear-off messages from the wiki plus any wording seen in your log.
+- Data: class spell lists from eqlegends.tools (unofficial fan project; data read from the game client), saved once as a gzip file (~80 KB, each spell stored once) in the app data folder. Every 3 days the app checks the site's data version with one small request and only downloads again when it changed; each update records what was added, changed or removed ("What changed in spell updates").
+- Ranks: duration +10%/rank (+5% for heals, nukes, DoTs), mana −4% (−2%), cast −4%, recovery/recast −2% — rules worked out from the client by eqlegends.tools (tier.js), reimplemented here.
+- Timers are rank-aware: a cast of "Entrancing Lights III" gets +30%. Spells with no wiki duration use the spell book's duration.
