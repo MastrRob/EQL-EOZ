@@ -50,11 +50,12 @@ export function durationAt(duration, level = 0) {
 
 function templateFields(wikitext) {
     const text = String(wikitext || '');
-    const start = text.search(/\{\{\s*Spellpage\s*\|/i);
+    // Pages use {{Spellpage|…}} or the newer {{Spellpagesmart|…}}.
+    const start = text.search(/\{\{\s*Spellpage(?:smart)?\s*\|/i);
     if (start === -1) return null;
     const fields = {};
     // Fields are "| name = value" lines; values end at the next field or template close.
-    const body = text.slice(start).replace(/^\{\{\s*Spellpage\s*/i, '');
+    const body = text.slice(start).replace(/^\{\{\s*Spellpage(?:smart)?\s*/i, '');
     for (const match of body.matchAll(/\|\s*([a-z_]+)\s*=([\s\S]*?)(?=\n\s*\||\|\s*[a-z_]+\s*=|\n?\s*\}\}|$)/gi)) {
         const key = match[1].toLowerCase();
         if (!(key in fields)) fields[key] = match[2];
@@ -99,6 +100,19 @@ export function buildSpellIndex(spells = []) {
     // Longest "other" suffixes first so "is engulfed in a swarm" wins over shorter matches.
     const otherSuffixes = [...byOther.keys()].sort((a, b) => b.length - a.length);
     return { byYou, byOther, byWearOff, byName, otherSuffixes, size:byName.size };
+}
+
+// Word similarity for the wiki-vs-game wording drift ("resistant from fire"
+// vs "resistant to fire"). Compares 5-letter word stems, ignoring filler.
+const FILLER = new Set(['you', 'your', 'the', 'a', 'an', 'to', 'from', 'of', 'and', 'is', 'are', 'by', 'with', 'in', 'into', 'on', 'feel',
+    // Wear-off verbs carry no information about which spell ended.
+    'fades', 'fade', 'leaves', 'returns', 'return', 'normal', 'departs', 'depart', 'falls', 'fall', 'away', 'focus', 'come', 'wears', 'wear', 'off', 'no', 'longer']);
+export function stems(value) { return new Set(foldMessage(value).split(/[^a-z']+/).filter(word => word && !FILLER.has(word)).map(word => word.slice(0, 5))); }
+export function similarity(left, right) {
+    const a = stems(left), b = stems(right);
+    if (!a.size || !b.size) return 0;
+    let shared = 0; for (const word of a) if (b.has(word)) shared += 1;
+    return shared / Math.max(a.size, b.size);
 }
 
 export const SPELL_RANK = /\s+(?:I{1,3}|IV|V|VI{0,3}|IX|X|Rk\.?\s*I{1,3})$/i;
