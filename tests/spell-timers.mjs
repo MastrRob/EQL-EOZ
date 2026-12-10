@@ -5,6 +5,9 @@ import { SpellTracker, normalizeSpellSettings } from '../app/spell-tracker.js';
 import { SessionStats, coinValue } from '../app/session-stats.js';
 import { effectRow, effectList, statsList } from '../app/alert-board.js';
 import { catalogLine } from '../app/spell-timer-settings.js';
+import { FightTracker } from '../app/fight-tracker.js';
+import { renderSpellGroups } from '../app/overlay.js';
+import { renderLogCheck } from '../app/timer-settings.js';
 
 const require = createRequire(import.meta.url);
 const { SpellCatalogStore } = require('../desktop/spell-catalog.cjs');
@@ -93,7 +96,8 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     // Lines outside the cast window or with no catalog never match.
     clock += 60000; assert.equal(say(t, 'a test mob slows down.'), false);
     t.setSettings({ enabled:false }); assert.equal(say(t, 'You slow down.'), false, 'Disabled tracking reads nothing');
-    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125 });
+    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125, overlayHarmful:true, overlayBuffs:true, overlayMine:true });
+    assert.equal(normalizeSpellSettings({ overlayBuffs:false }).overlayBuffs, false, 'Overlay groups can be turned off');
 }
 
 // --- Wiki-vs-game wording and the second template --------------------------------
@@ -182,4 +186,85 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.match(catalogLine({ refreshing:true }), /Downloading/);
 }
 
-console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download passed.');
+// --- Permanent buffs, instant-spell wording, Quick Buff (synthetic) ---------
+{
+    const smart = (name, type, duration, you, off) => `{{Spellpagesmart|\n| spellname = ${name}\n| spell_type = ${type}\n| duration = ${duration}\n| msg_cast_on_you = ${you}\n| msg_wears_off = ${off}\n}}`;
+    const list = [
+        smart('Glowhand', 'Beneficial', 'Permanent', 'Your palm begins to glow.', 'Your palm dims.'),
+        smart('Frost Jab', 'Detrimental', 'Instant', 'You feel a sudden chill.', ''),
+        smart('Lingering Chill', 'Detrimental', '2 minutes', 'You feel a sudden chill.', 'The chill leaves you.'),
+        smart('Bark Coat', 'Beneficial', '27 minutes', 'Your skin turns to bark.', 'Your skin softens.'),
+        smart('Run Fast Now', 'Beneficial', '10 minutes', 'Your feet feel light.', 'Your feet feel heavy.')
+    ].map(page => parseSpellPage(page));
+    assert.equal(list[0].open, true, '"Permanent" is kept as an open-ended buff');
+    const index = buildSpellIndex(list);
+    assert(index.byName.has('glowhand') && !index.byName.has('frost jab'), 'Instant spells are not timed');
+    assert(index.instantYou.has('you feel a sudden chill'), 'Their message is remembered as unreliable');
+    assert.equal(index.bySquash.get('runfastnow')?.name, 'Run Fast Now', 'Names match without spaces');
+
+    let now = 1000;
+    const tracker = new SpellTracker({ now:() => now }); tracker.setCatalog(list);
+    tracker.consume('You feel a sudden chill.', now);
+    assert.equal(tracker.snapshot(now).harmful.length, 0, 'A message an instant nuke also uses does not start a timer by itself');
+    tracker.consume('Wiz00 begins casting Lingering Chill.', now); tracker.consume('You feel a sudden chill.', now += 500);
+    assert.equal(tracker.snapshot(now).harmful[0]?.name, 'Lingering Chill', 'A matching cast makes it reliable');
+
+    tracker.consume('You begin casting Glowhand.', now); tracker.consume('Your palm begins to glow.', now += 3000);
+    const glow = tracker.snapshot(now).buffs.find(effect => effect.name === 'Glowhand');
+    assert(glow?.open, 'Permanent buff shows as on');
+    tracker.consume('Your palm dims.', now += 600000);
+    assert(!tracker.snapshot(now).buffs.some(effect => effect.name === 'Glowhand'), 'Its wear-off line ends it');
+    tracker.consume('Your palm begins to glow.', now += 1000);
+    const learned = tracker.snapshot(now).buffs.find(effect => effect.name === 'Glowhand');
+    assert(!learned.open && learned.durationMs >= 600000, 'The real length is learned and counts down next time');
+
+    tracker.consume('You activate Quick Buff.', now += 1000); tracker.consume('Your skin turns to bark.', now += 2000);
+    const bark = tracker.snapshot(now).buffs.find(effect => effect.name === 'Bark Coat');
+    assert.equal(bark.estimated, false, 'Quick Buff landings count as your own casts');
+
+    const missing = tracker.unrecognized(['[Thu Dec 10 09:00:00 2026] You feel woozy.', '[Thu Dec 10 09:00:01 2026] You feel woozy.', 'You feel a sudden chill.', 'You slash a gnoll for 20 points of damage.', 'Your target is too far away, get closer!']);
+    assert.deepEqual(missing, [{ line:'You feel woozy.', count:2 }], 'Only unknown spell-like lines are listed, with counts');
+    assert.match(renderLogCheck({ lines:5, triggers:[], spellLines:[{ line:'You feel <woozy>.', count:2 }] }), /don't recognize[\s\S]*You feel &lt;woozy&gt;\.[\s\S]*×2/);
+
+    const html = renderSpellGroups({ enabled:true, settings:{ overlayHarmful:true, overlayBuffs:false, overlayMine:true },
+        harmful:[{ name:'Lingering Chill', remainingMs:60000, durationMs:120000 }], buffs:[{ name:'Hidden', remainingMs:5000, durationMs:9000 }],
+        mine:[{ name:'Mesmerize', target:'a <gnoll>', remainingMs:9000, durationMs:24000 }, { name:'Charm', target:'a gnoll pup', remainingMs:1, durationMs:0, open:true }] }, 0);
+    assert(html.includes('Lingering Chill') && !html.includes('Hidden'), 'Groups follow their checkboxes');
+    assert(html.includes('a &lt;gnoll&gt;') && /Charm → a gnoll pup<\/span><span class="timer-value">on/.test(html), 'Escaped, permanent shows on');
+    assert(html.indexOf('Mesmerize') < html.indexOf('Charm'), 'Least time left first');
+    assert.equal(renderSpellGroups({ enabled:false, harmful:[{ name:'x', remainingMs:1 }] }), '');
+}
+
+// --- Fight tracker: charmed pet is never the target (synthetic) -------------
+{
+    const fight = new FightTracker(); fight.setCharacter('Tester');
+    let at = 0;
+    const step = (text, event) => { at += 1000; fight.consumeText(`[x] ${text}`, at); fight.consumeEvent(event, at); };
+    step('You begin casting Allure.');
+    step('a gnoll pup has been charmed.');
+    assert.equal(fight.petName(), 'a gnoll pup');
+    step('A gnoll pup told you, \'Attacking a gnoll pup Master.\'');
+    assert.equal(fight.target(at), 'a gnoll pup', 'Pet attacking a same-named mob names the mob');
+    step('', { type:'combatant-damage', actor:'a gnoll pup', target:'a gnoll scout', amount:100 });
+    assert.equal(fight.target(at), 'a gnoll scout');
+    step('', { type:'damage', victim:'a gnoll guard', amount:50 });
+    assert.equal(fight.target(at), 'a gnoll guard', 'Your own target wins');
+    step('', { type:'combatant-damage', actor:'a gnoll pup', target:'a gnoll scout', amount:100 });
+    assert.equal(fight.target(at), 'a gnoll guard', 'The pet does not steal focus while you are hitting');
+    step('', { type:'combatant-damage', actor:'a gnoll archer', target:'a gnoll pup', amount:30 });
+    const snap = fight.snapshot(at);
+    assert.equal(snap.pet, 'a gnoll pup');
+    assert.deepEqual([snap.fight.you, snap.fight.pet], [50, 200], 'Pet damage is split out');
+    assert.equal(snap.fight.totalDps, Math.round(250 / snap.fight.seconds));
+    step('Your Allure spell has worn off of a gnoll pup.');
+    assert.equal(fight.petName(), '', 'Charm break forgets the pet');
+    step('', { type:'taken', attacker:'a gnoll pup', amount:20 });
+    step('', { type:'kill', victim:'a gnoll guard' });
+    assert.equal(fight.target(at), '', 'Kill ends the fight');
+    at += 20000; step('', { type:'taken', attacker:'a gnoll pup', amount:20 });
+    assert.equal(fight.target(at), 'a gnoll pup', 'After the charm breaks the old pet is a valid target');
+    const seq = fight.sequence; step('', { type:'taken', attacker:'a gnoll pup', amount:20 });
+    assert.equal(fight.sequence, seq, 'Same target keeps the same focus');
+}
+
+console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download, permanent/instant/Quick Buff handling, overlay groups and the fight tracker passed.');

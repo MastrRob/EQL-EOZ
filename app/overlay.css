@@ -98,3 +98,6 @@ body:is([data-panel=parse],[data-panel=intel]) .overlay-header{padding-right:12p
 .character-item-details{display:grid;gap:5px;margin:12px 0}.character-item-details>div{display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr);gap:10px}.character-item-details dt{color:var(--muted,#aab4c2)}.character-item-details dd{margin:0;min-width:0;overflow-wrap:anywhere}.character-item-details a{color:var(--gold2,#dfcb82)}
 
 [data-feature-ui-hidden]{display:none!important}
+
+/* Automatic spell timers in the Triggers overlay. */
+.spell-group{margin-top:4px}.spell-group-title{font-size:calc(10px * var(--font-scale));letter-spacing:.06em;text-transform:uppercase;color:#9ba8b8;margin:2px 0 2px 2px}.spell-more{font-size:calc(10px * var(--font-scale));color:#9ba8b8;margin:0 0 2px 30px}

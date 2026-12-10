@@ -162,7 +162,7 @@ export function panelMarkup(panel) {
     if (panel === 'parse') return `<nav class="parse-tabs" aria-label="Parse metrics">${TABS.map(tab => `<button type="button" data-tab="${tab}" aria-pressed="${tab === 'damage'}" class="${tab === 'damage' ? 'is-active' : ''}">${TAB_LABELS[tab]}</button>`).join('')}</nav><div id="parse-body"></div>`;
     if (panel === 'intel') return '<div class="intel-controls"><div class="panel-toolbar intel-filter-row"><label class="intel-tier-label" for="intel-item-tier">Tier <output id="intel-item-tier-value" for="intel-item-tier">Base</output></label><input id="intel-item-tier" type="range" min="0" max="10" step="1" value="0" aria-label="Item level"><label class="intel-class-label"><input id="class-filter" type="checkbox"> My Class</label><label class="intel-crawl-label" title="Keep defeated mobs dimmed until the next zone entry"><input id="intel-crawl-mode" type="checkbox"> Crawl</label></div><input id="intel-search" class="intel-search" type="search" maxlength="160" placeholder="Find named or rare mob…" aria-label="Search named and rare mobs"><span id="intel-attention" class="sr-only" role="status" aria-live="polite"></span></div><div id="intel-body" class="intel-mob-list" role="region" aria-label="Named and rare mob loot"></div>';
     if (panel === 'map') return '<div id="native-map-root"></div>';
-    return '<div class="timer-display"><div id="timer-list"></div><div id="swing-body"></div></div>';
+    return '<div class="timer-display"><div id="timer-list"></div><div id="spell-body"></div><div id="swing-body"></div></div>';
 }
 export function timerView(timer = {}, now = Date.now()) {
     const durationMs = number(timer.durationSeconds) * 1000;
@@ -179,6 +179,28 @@ export function renderTimerRows(timers = [], now = Date.now()) {
         const status = timer.status === 'paused' ? ' · paused' : timer.status === 'ended' ? ' · ended' : '';
         return `<div class="timer-row ${timer.status === 'ended' ? 'is-ended' : ''}" style="--remaining:${(timer.fraction * 100).toFixed(1)}%;--timer-color:${color}" title="${attr(timer.label)}${timer.source === 'spawn' ? ' · estimated respawn' : ''}${status}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${escapeHtml(timer.label || 'Timer')}${timer.status === 'paused' ? ' Ⅱ' : ''}</span><span class="timer-value">${timer.countUp ? `+${durationLabel(Math.max(0, timer.durationMs - timer.remainingMs))}` : durationLabel(timer.remainingMs)}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
     }).join('') : empty('No active countdowns');
+}
+// Automatic spell timers in the Triggers overlay, one block per group the
+// player turned on in Settings → Spell timers. Least time left first.
+const SPELL_GROUPS = [['harmful', 'overlayHarmful', 'On me · harmful', '#dc7777'], ['buffs', 'overlayBuffs', 'On me · buffs', '#80b892'], ['mine', 'overlayMine', 'My spells', '#a59cf0']];
+export function renderSpellGroups(spells = {}, elapsed = 0, limit = 12) {
+    if (!spells || spells.enabled === false) return '';
+    const settings = spells.settings || {};
+    return SPELL_GROUPS.map(([group, setting, title, color]) => {
+        if (settings[setting] === false) return '';
+        const list = (Array.isArray(spells[group]) ? spells[group] : []).map(effect => ({ ...effect, left:effect.open ? Infinity : number(effect.remainingMs) - elapsed }))
+            .filter(effect => effect.left > 0).sort((left, right) => left.left - right.left);
+        if (!list.length) return '';
+        const rows = list.slice(0, limit).map(effect => {
+            const fraction = effect.open ? 1 : number(effect.durationMs) ? Math.max(0, Math.min(1, effect.left / number(effect.durationMs))) : 0;
+            const tint = !effect.open && effect.left <= 10000 ? '#dc7777' : color;
+            const name = group === 'mine' ? `${escapeHtml(effect.name)} → ${escapeHtml(effect.target)}` : escapeHtml(effect.name);
+            const value = effect.open ? 'on' : `${effect.estimated || effect.ambiguous ? '~' : ''}${durationLabel(effect.left)}`;
+            return `<div class="timer-row spell-row" style="--remaining:${(fraction * 100).toFixed(1)}%;--timer-color:${tint}" title="${attr(effect.ambiguous && effect.alternatives?.length ? `One of: ${effect.alternatives.join(', ')}` : effect.name)}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${name}</span><span class="timer-value">${value}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
+        }).join('');
+        const more = list.length > limit ? `<div class="spell-more">+${list.length - limit} more</div>` : '';
+        return `<div class="spell-group spell-${group}"><div class="spell-group-title">${title}</div>${rows}${more}</div>`;
+    }).join('');
 }
 export function renderTimerNotifications(notifications = [], now = Date.now()) {
     return notifications.filter(item => number(item.expiresAt) > now).slice(-4).map(item => `<div class="timer-notification" style="opacity:${Math.min(1,Math.max(0,(number(item.expiresAt)-now)/1000)).toFixed(2)}">${escapeHtml(item.label)}</div>`).join('');
@@ -267,7 +289,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
     }
     function measureTimers() {
         if (disposed || panel !== 'timers') return;
-        const height = Math.max(36,Math.ceil(10 + ['#timer-list','#swing-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
+        const height = Math.max(36,Math.ceil(10 + ['#timer-list','#spell-body','#swing-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
         if (height !== measuredTimerHeight) {measuredTimerHeight = height; void Promise.resolve(bridge?.action?.('content-height',height)).catch(() => {});}
     }
     const currentIntelNpc = key => (session().intel?.npcs || []).find(npc => intelNpcKey(npc,session().intel) === key);
@@ -335,7 +357,9 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         const timers = session().timers || {};
         const visible = (timers.timers || []).filter(timer => timer.visible !== false);
         const notifications = renderTimerNotifications(timers.notifications,now());
-        replace($('#timer-list'), (!visible.length && (timers.swing?.enabled === true || notifications) ? '' : renderTimerRows(visible, now()))+notifications);
+        const spellRows = renderSpellGroups(session().spells, Math.max(0, now() - number(state.snapshot?.at || now())));
+        replace($('#timer-list'), (!visible.length && (timers.swing?.enabled === true || notifications || spellRows) ? '' : renderTimerRows(visible, now()))+notifications);
+        replace($('#spell-body'), spellRows);
         replace($('#swing-body'), renderSwing(timers.swing, now()));
         measureTimers();
     }

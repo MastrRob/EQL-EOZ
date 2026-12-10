@@ -741,6 +741,7 @@ function consumeText(text, allowTransientUi = true) {
         if (featureEnabled('contributions')&&!listedTarget && event?.type!=='kill') wikiDiscovery.consume(event,{live:allowTransientUi && freshTimerEvent,logId:bridgeInfo?.logPath || 'current-log',zone:parser.zone,at:parser.currentLineAt,playerNames:[parser.character,...(parser.knownPlayerNames||[])].filter(Boolean).slice(0,200)});
         overlaySession.consume(event, { zone:parser.zone, character:parser.character, live:allowTransientUi && freshTimerEvent,
             text:line, at:parser.currentLineAt, logId:bridgeInfo?.logPath || 'current-log' });
+        if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
         const observationCursor=++observedLogCursor;
         if(featureEnabled('dropObservations')&&observationPreference&&window.eyeOfZommObservations&&allowTransientUi&&freshTimerEvent&&['loot','kill'].includes(event?.type)){
             if(observationPack!==pack){observationPack=pack;observationResolver=createWikiResolver(pack);}
@@ -819,6 +820,29 @@ function focusIntelForConsider(target) {
     return true;
 }
 
+// Follow the fight: when you (or your charmed pet) start hitting a mob, show
+// that spawn and its drops in the NPC overlay. Named mobs always; regular
+// mobs when the data has drops for them. The fight tracker already ignores
+// your charmed pet, and the focus only moves when the fight target changes.
+let fightFocusSequence = -1;
+function focusIntelForFight() {
+    const sequence = overlaySession.fightSequence?.();
+    if (sequence === undefined || sequence === fightFocusSequence) return false;
+    const name = overlaySession.fightTarget();
+    if (!name) return false;
+    fightFocusSequence = sequence;
+    const s = state();
+    if (!s.zone) return false;
+    const matches = rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).filter(source => npcNameKey(source.name) === npcNameKey(name));
+    const source = matches.find(source => !raidVariant(source)) || matches[0];
+    if (!source || (!isNamedSource(source.name) && !source.allItems.length)) return false;
+    if (focusedIntelTarget?.id === intelIdentity(source)) return true;
+    focusedIntelTarget = { id:intelIdentity(source), name:source.name, zone:s.zone, raidInstance:raidVariant(source), fromFight:true };
+    intelFocusSequence++;
+    overlaySession.requestPublish();
+    return true;
+}
+
 function overlayItemSummary(item, budget) {
     let icon = itemIconSource(item);
     if (icon.length > 12000 || icon.length > budget.remaining) icon = '';
@@ -847,7 +871,12 @@ function overlaySessionSnapshot() {
     const profile = effectiveProfile(s);
     const budget = { remaining:240 * 1024 };
     const canRoute = featureEnabled('map')&&Boolean(settings.routingEnabled && s.zone && s.location);
-    const sources = featureEnabled('map')||featureEnabled('npcIntel')?rareMobsForZone(s, profile, { includeGeneric:!settings.intelNamedOnly }):[];
+    let sources = featureEnabled('map')||featureEnabled('npcIntel')?rareMobsForZone(s, profile, { includeGeneric:!settings.intelNamedOnly }):[];
+    // A regular mob you are fighting joins the list even with "named only" on.
+    if (focusedIntelTarget?.fromFight && featureEnabled('npcIntel') && zoneKey(focusedIntelTarget.zone) === zoneKey(s.zone) && !sources.some(source => intelIdentity(source) === focusedIntelTarget.id)) {
+        const extra = rareMobsForZone(s, profile, { includeGeneric:true }).find(source => intelIdentity(source) === focusedIntelTarget.id);
+        if (extra) sources = [extra, ...sources];
+    }
     const npcs = (featureEnabled('npcIntel')?sources:[]).map(source => ({
         id:intelIdentity(source), name:source.name, raidInstance:raidVariant(source), defeated:crawlMode.isDefeated(crawlCandidate(source)), level:source.npc?.avgLevel || 0,
         levelMin:source.npc?.levelMin || 0, levelMax:source.npc?.levelMax || 0,

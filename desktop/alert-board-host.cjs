@@ -32,7 +32,7 @@ function displayLabel(display, index) {
 // lines, paths, character sheets or parse event feeds cross this boundary.
 function effects(list, limit) {
     return (Array.isArray(list) ? list : []).slice(0, limit).map(effect => ({ id:text(effect.id, 100), name:text(effect.name, 80), target:text(effect.target, 80),
-        remainingMs:number(effect.remainingMs), durationMs:number(effect.durationMs), estimated:effect.estimated === true, ambiguous:effect.ambiguous === true, fresh:effect.fresh === true }));
+        remainingMs:number(effect.remainingMs), durationMs:number(effect.durationMs), estimated:effect.estimated === true, ambiguous:effect.ambiguous === true, fresh:effect.fresh === true, open:effect.open === true }));
 }
 
 function boardSnapshot(snapshot, now = Date.now()) {
@@ -50,7 +50,13 @@ function boardSnapshot(snapshot, now = Date.now()) {
             color:color(timer.color), warningColor:color(timer.warningColor), lowColor:color(timer.lowColor) })),
         notifications:(timers.notifications || []).slice(-4).map(item => ({ id:text(item.id, 100), label:text(item.label), expiresAt:number(item.expiresAt) })),
         recent:(timers.recent || []).slice(-10).reverse().map(item => ({ id:text(item.id, 100), label:text(item.label), priority:['high', 'critical'].includes(item.priority) ? item.priority : 'normal', at:number(item.at) })),
-        fight:active ? { name:text(active.name, 120), dps:Math.round(number(active.dps)), damage:Math.round(number(active.damage)), duration:Math.round(number(active.duration)) } : null,
+        // The fight tracker knows your charmed pet and names the mob you are
+        // actually hitting; the parser's encounter is only a fallback.
+        fight:session.fight?.fight ? { name:text(session.fight.fight.target, 120), active:session.fight.fight.active === true, duration:Math.round(number(session.fight.fight.seconds)),
+            youDps:Math.round(number(session.fight.fight.youDps)), petDps:Math.round(number(session.fight.fight.petDps)), dps:Math.round(number(session.fight.fight.totalDps)),
+            damage:Math.round(number(session.fight.fight.you) + number(session.fight.fight.pet)) }
+            : active ? { name:text(active.name, 120), active:true, duration:Math.round(number(active.duration)), youDps:Math.round(number(active.dps)), petDps:0, dps:Math.round(number(active.dps)), damage:Math.round(number(active.damage)) } : null,
+        pet:text(session.fight?.pet, 80),
         onYou:{ harmful:effects(session.spells?.harmful, 12), buffs:effects(session.spells?.buffs, 30) }, mine:effects(session.spells?.mine, 24),
         spellsReady:Number(session.spells?.catalog?.count) > 0,
         stats:session.stats ? { xpPerHour:number(session.stats.xpPerHour), toLevelMinutes:session.stats.toLevelMinutes === null ? null : Math.round(number(session.stats.toLevelMinutes)),

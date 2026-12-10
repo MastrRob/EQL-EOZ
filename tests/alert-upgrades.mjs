@@ -175,7 +175,11 @@ assert.match(renderSavedTimerDefinitions([{ id:'a', label:'Charm', priority:'cri
     assert.deepEqual(board.timers.map(timer => timer.label), ['Charm held'], 'Only visible, unfinished timers');
     assert.equal(board.alerts[0].count, 2); assert(!('cue' in board.alerts[0]));
     assert.equal(board.recent[0].label, 'Charm break', 'Newest first');
-    assert.deepEqual(board.fight, { name:'a drolvarg', dps:457, damage:900, duration:12 });
+    assert.deepEqual(board.fight, { name:'a drolvarg', active:true, duration:12, youDps:457, petDps:0, dps:457, damage:900 }, 'Parser encounter is the fallback');
+    const tracked = boardSnapshot({ session:{ ...snapshot.session, fight:{ pet:'a drolvarg guardian', fight:{ target:'a drolvarg sentry', active:true, seconds:10, you:300, pet:700, youDps:30, petDps:70, totalDps:100 } } } }, 10);
+    assert.deepEqual(tracked.fight, { name:'a drolvarg sentry', active:true, duration:10, youDps:30, petDps:70, dps:100, damage:1000 }, 'Fight tracker wins over the encounter name');
+    assert.equal(tracked.pet, 'a drolvarg guardian');
+    assert.equal(headline({ available:true, character:'Zasrner', fight:tracked.fight }).fight, 'a drolvarg sentry · You 30 · Pet 70 · Total 100 DPS · 0:10');
     assert(!JSON.stringify(board).includes('secret') && !JSON.stringify(board).includes('private'), 'No paths or log events reach the board');
     assert.equal(boardSnapshot(null).available, false);
     assert.deepEqual(normalizeBoardPreferences({ enabled:'yes', displayId:'x', fontScale:9 }), { schemaVersion:1, enabled:false, displayId:null, fontScale:2 });

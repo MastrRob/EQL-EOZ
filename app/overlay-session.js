@@ -1,5 +1,6 @@
 import { SpellTracker } from './spell-tracker.js';
 import { SessionStats } from './session-stats.js';
+import { FightTracker } from './fight-tracker.js';
 import { TimerEngine } from './timer-engine.js';
 import {featureEnabled,normalizeFeatures} from './feature-registry.js';
 import { compactCombatants } from './combatants.js';
@@ -114,7 +115,7 @@ export function fitOverlaySnapshot(snapshot) {
     // Defensive fallback for malformed dataset text. Keep timer deadlines and
     // player totals; defer details to the complete app.
     return { ...snapshot, session:{ character:text(session.character), zone:text(session.zone),
-        logStatus:'Open the main app for full session details.', timers:session.timers, spells:session.spells, stats:session.stats, notice:session.notice,
+        logStatus:'Open the main app for full session details.', timers:session.timers, spells:session.spells, stats:session.stats, fight:session.fight, notice:session.notice,
         parse:{ character:text(parse.character || session.character),totalDamage:parse.totalDamage, totalHealing:parse.totalHealing, totalRuneCapacity:parse.totalRuneCapacity,
             sessionNumber:parse.sessionNumber, sessionStartedAt:parse.sessionStartedAt, sessionDps:parse.sessionDps, sessionSeconds:parse.sessionSeconds,
             totalTaken:parse.totalTaken, totalTakenHits:parse.totalTakenHits, takenSeconds:parse.takenSeconds, sessionTakenPerSecond:parse.sessionTakenPerSecond,
@@ -139,6 +140,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
     const engine = new TimerEngine({ now, state:saved });
     // Automatic spell timers and session stats read the same live lines.
     const spells = new SpellTracker({ now, storage }), stats = new SessionStats({ now });
+    const fight = new FightTracker({ now });
     let availability=normalizeFeatures(features);engine.setEnabled(featureEnabled(availability,'triggers'));
     const sessionId = `session-${now()}-${Math.random().toString(36).slice(2)}`;
     let sequence = 0, disposed = false, busy = false, publishPending = false, lastSaved = '', storageWarning = false, notice = null, flushQueued = false;
@@ -191,7 +193,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             emitTimers(timers);
             const spellState = spells.snapshot(now()), statState = stats.snapshot(now());
             cues();
-            if (api?.publish&&featureEnabled(availability,'overlays')) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, notice } }));
+            if (api?.publish&&featureEnabled(availability,'overlays')) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), notice } }));
         } catch { /* A closing renderer or unavailable panel cannot stop the owner. */ }
         finally { busy = false; if (publishPending && !disposed) { publishPending = false; requestPublish(); } }
     }
@@ -239,13 +241,25 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         async scanLog(text) {
             if (disposed) throw new Error('The timer session has closed.');
             if (!featureEnabled(availability,'triggers')) throw new Error('Triggers are disabled in Settings.');
-            return engine.scanLines(String(text || '').split('\n'));
+            const lines = String(text || '').split('\n');
+            const report = await engine.scanLines(lines);
+            // Spell lines the automatic timers could not place (only when the spell list is loaded).
+            return spells.catalogInfo?.count ? { ...report, spellLines:spells.unrecognized(lines, 30) } : report;
         },
         getSpells:() => spells.snapshot(now()),
         getStats:() => stats.snapshot(now()),
         setSpellCatalog(list, info) { spells.setCatalog(list, info); },
         setSpellSettings(value) { const result = spells.setSettings(value); void publish(); return result; },
+        fightTarget:() => fight.target(now()),
+        fightSequence:() => fight.sequence,
+        fightPet:() => fight.petName(),
+        getFight:() => fight.snapshot(now()),
         consume(event, context) {
+            if (context?.live && typeof context.text === 'string') {
+                const at = Number.isFinite(context.at) ? context.at : now();
+                if (context.character) fight.setCharacter(context.character);
+                fight.consumeText(context.text, at); fight.consumeEvent(event, at);
+            }
             if (context?.live && featureEnabled(availability,'triggers') && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();
                 const changed = spells.consume(context.text, at); stats.consume(context.text, at);

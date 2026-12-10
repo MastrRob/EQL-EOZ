@@ -5,7 +5,7 @@
 // Durations come from the EQL wiki catalog (see spell-catalog-core.js) and
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
-import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity } from './spell-catalog-core.js';
+import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName } from './spell-catalog-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
@@ -17,14 +17,21 @@ const MAX_MESSAGES = 400;
 const FUZZY_CAST_MS = 8000;
 const FADE_LINE = /^(?:your|the) .*\b(?:fades?|leaves you|returns? to normal|departs?|falls? away|come into focus|wears? off)\.?$/i;
 const STAMP = /^\[[^\]]+\]\s*/;
-const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0 };
+const OPEN_MS = 3 * 3600000;       // "Permanent" buffs: shown as on, capped.
+const QUICK_BUFF_MS = 30000;       // Legends Quick Buff casts with no "You begin casting" line.
+// Lines that look like a spell landing on you or fading, for Check my log.
+const SPELLISH = /^(?:you feel|you are (?!(?:no longer )?(?:hungry|thirsty|stunned|out of|too|not|now (?:a|the|in|on|sitting|standing)))|your (?!target|spell|.*\bspell\b|faction|location|corpse|inventory|pet\b)|you begin to (?!cast)|you have stopped|you stagger|you sense)/i;
+const NOT_SPELL = /damage|points? of|experience|\bcoins?\b|platinum|loot|tells|says|told|auction|\bguild\b|skill|\bhit\b|\bmiss|slain|level|faction|\(|https?:/i;
+const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true };
 const text = (value, limit = 160) => String(value ?? '').slice(0, limit);
 
 export function normalizeSpellSettings(raw = {}) {
     return {
         enabled:raw.enabled !== false, announceHarmful:raw.announceHarmful !== false,
         buffReminderSeconds:[0, 30, 60, 120].includes(Number(raw.buffReminderSeconds)) ? Number(raw.buffReminderSeconds) : 60,
-        level:Math.max(0, Math.min(125, Math.round(Number(raw.level) || 0)))
+        level:Math.max(0, Math.min(125, Math.round(Number(raw.level) || 0))),
+        // Which groups also appear in the Triggers overlay (the board always has all three).
+        overlayHarmful:raw.overlayHarmful !== false, overlayBuffs:raw.overlayBuffs !== false, overlayMine:raw.overlayMine !== false
     };
 }
 
@@ -33,7 +40,7 @@ export class SpellTracker {
         this.now = now; this.storage = storage;
         this.index = buildSpellIndex([]); this.catalogInfo = { count:0, fetchedAt:0 };
         this.effects = new Map(); this.myCasts = []; this.otherCasts = []; this.cues = [];
-        this.loggedLevel = 0; this.sequence = 0;
+        this.loggedLevel = 0; this.sequence = 0; this.quickBuffAt = -Infinity;
         // Landing times outlive the displayed timer, so a too-short wiki
         // duration can still be corrected when the real wear-off line arrives.
         this.landings = new Map();
@@ -64,6 +71,8 @@ export class SpellTracker {
         const wiki = durationAt(spell.duration, mine ? this.level() : 0);
         return Math.max(wiki, this.learned.get(spell.name.toLowerCase()) || 0);
     }
+    spellNamed(name) { return this.index.byName.get(String(name || '').toLowerCase()) || this.index.bySquash?.get(squashName(name)) || null; }
+    castSpell(cast) { return this.spellNamed(cast.name) || this.spellNamed(cast.base); }
     learn(effect, at) {
         const observed = at - effect.startedAt;
         if (observed < 3000 || observed > 4 * 3600000) return;
@@ -104,6 +113,7 @@ export class SpellTracker {
         let match;
         if ((match = /^Welcome to level (\d+)!?$/i.exec(message)) || (match = /You have gained a level! Welcome to level (\d+)!/i.exec(message))) { this.loggedLevel = Number(match[1]); return true; }
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.myCasts.push({ name:match[1], base:baseSpellName(match[1]), at }); this.myCasts = this.myCasts.slice(-6); return true; }
+        if (/^You activate Quick Buff\.?$/i.test(message)) { this.quickBuffAt = at; return true; }
         if ((match = /^(.+?) begins casting (.+?)\.$/.exec(message))) { this.otherCasts.push({ caster:match[1], name:match[2], base:baseSpellName(match[2]), at }); this.otherCasts = this.otherCasts.slice(-12); return false; }
         if ((match = /^Your (.+?) spell has worn off of (.+?)\.$/.exec(message))) return this.endMine(match[1], match[2], at);
         if (/^You have been slain by /.test(message)) { this.clear(['harmful', 'buffs']); return true; }
@@ -134,7 +144,7 @@ export class SpellTracker {
         for (let index = this.myCasts.length - 1; index >= 0; index -= 1) {
             const cast = this.myCasts[index];
             if (at - cast.at > FUZZY_CAST_MS) break;
-            const spell = this.index.byName.get(cast.name.toLowerCase()) || this.index.byName.get(cast.base.toLowerCase());
+            const spell = this.castSpell(cast);
             if (!spell?.castOnYou || similarity(message, spell.castOnYou) < 0.6) continue;
             this.remember('you', folded, spell.name);
             return this.landOnYou([spell], folded, at);
@@ -162,16 +172,22 @@ export class SpellTracker {
     landOnYou(candidates, folded, at) {
         const mine = this.recentCast(this.myCasts, candidates, at);
         const theirs = mine ? null : this.recentCast(this.otherCasts, candidates, at);
-        const spell = mine || theirs || candidates[0];
+        // Quick Buff lands your own buffs without "You begin casting" lines.
+        const quick = !mine && !theirs && at - this.quickBuffAt <= QUICK_BUFF_MS ? candidates.find(item => !item.harmful) : null;
+        // A message an instant spell also uses is only trusted with a cast to back it.
+        if (!mine && !theirs && !quick && this.index.instantYou?.has(folded)) return false;
+        const spell = mine || theirs || quick || candidates[0];
         const names = [...new Set(candidates.map(item => item.name))];
-        const ambiguous = !mine && !theirs && names.length > 1;
+        const ambiguous = !mine && !theirs && !quick && names.length > 1;
         const group = spell.harmful ? 'harmful' : 'buffs';
-        const durationMs = this.duration(spell, Boolean(mine));
+        const known = this.duration(spell, Boolean(mine || quick));
+        const open = !known && spell.open === true;
+        const durationMs = known || (open ? OPEN_MS : 0);
         if (!durationMs) return false;
         // Ambiguous messages share one slot so a re-cast refreshes, not duplicates.
         const key = ambiguous ? `you:msg:${folded}` : `you:${spell.name.toLowerCase()}`;
-        this.put({ key, id:`effect-${at}-${this.sequence += 1}`, group, name:spell.name, target:'You', startedAt:at, endsAt:at + durationMs, durationMs,
-            estimated:!mine, ambiguous, alternatives:ambiguous ? names.slice(0, 4) : [], reminded:false, message:folded });
+        this.put({ key, id:`effect-${at}-${this.sequence += 1}`, group, name:spell.name, target:'You', startedAt:at, endsAt:at + durationMs, durationMs, open,
+            estimated:!mine && !quick, ambiguous, alternatives:ambiguous ? names.slice(0, 4) : [], reminded:false, message:folded });
         if (group === 'harmful' && this.settings.announceHarmful) this.cue(`${spell.name} on you`, 'high', at);
         return true;
     }
@@ -197,16 +213,16 @@ export class SpellTracker {
         for (let index = this.myCasts.length - 1; index >= 0; index -= 1) {
             const cast = this.myCasts[index];
             if (at - cast.at > CAST_WINDOW_MS) break;
-            const spell = this.index.byName.get(cast.name.toLowerCase()) || this.index.byName.get(cast.base.toLowerCase());
+            const spell = this.castSpell(cast);
             const suffix = spell && foldMessage(spell.castOnOther);
             if (!suffix || suffix.length < 6 || !folded.endsWith(suffix)) continue;
             const target = message.slice(0, Math.max(0, message.length - spell.castOnOther.length)).trim().replace(/[.!]+$/, '').trim() ||
                 message.slice(0, message.toLowerCase().lastIndexOf(suffix.split(' ')[0])).trim();
             if (!target || target.length > 80 || /^you$/i.test(target)) continue;
-            const durationMs = this.duration(spell, true);
+            const known = this.duration(spell, true), open = !known && spell.open === true, durationMs = known || (open ? OPEN_MS : 0);
             if (!durationMs) return false;
             this.put({ key:`mine:${baseSpellName(spell.name).toLowerCase()}:${target.toLowerCase()}`, id:`effect-${at}-${this.sequence += 1}`, group:'mine',
-                name:cast.name, spell:spell.name, target, startedAt:at, endsAt:at + durationMs, durationMs, estimated:false, ambiguous:false, alternatives:[], reminded:true, message:'' });
+                name:cast.name, spell:spell.name, target, startedAt:at, endsAt:at + durationMs, durationMs, open, estimated:false, ambiguous:false, alternatives:[], reminded:true, message:'' });
             return true;
         }
         return false;
@@ -219,11 +235,32 @@ export class SpellTracker {
         return this.effects.delete(key);
     }
 
+    // Is this line one the tracker knows (landing, fade, instant spell, or a
+    // learned game wording)? Used by Check my log to list what is missing.
+    knows(message) {
+        const folded = foldMessage(String(message || '').replace(STAMP, ''));
+        if (this.index.byYou.has(folded) || this.index.byWearOff.has(folded) || this.index.instantYou?.has(folded)) return true;
+        return this.messages.you.has(folded) || this.messages.off.has(folded);
+    }
+    unrecognized(lines = [], limit = 30) {
+        const counts = new Map();
+        for (const line of lines) {
+            const message = String(line || '').replace(STAMP, '').replace(/\r$/, '').trim();
+            if (!message || message.length > 140 || !SPELLISH.test(message) || NOT_SPELL.test(message) || this.knows(message)) continue;
+            const entry = counts.get(message) || { line:message, count:0 };
+            entry.count += 1; counts.set(message, entry);
+            if (counts.size > 2000) break;
+        }
+        return [...counts.values()].sort((a, b) => b.count - a.count || a.line.localeCompare(b.line)).slice(0, limit);
+    }
+
     snapshot(at = this.now()) {
         const groups = { harmful:[], buffs:[], mine:[] };
         for (const [key, effect] of this.effects) {
             if (effect.endsAt <= at) { this.effects.delete(key); continue; }
             const remainingMs = effect.endsAt - at;
+            if (effect.open) { groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs:OPEN_MS * 2, durationMs:0, open:true,
+                estimated:false, ambiguous:effect.ambiguous, alternatives:effect.alternatives.map(name => text(name, 80)), fresh:at - effect.startedAt < 6000 }); continue; }
             const reminder = this.settings.buffReminderSeconds * 1000;
             if (effect.group === 'buffs' && reminder && !effect.reminded && remainingMs <= reminder && effect.durationMs > reminder * 2) {
                 effect.reminded = true; this.cue(`${effect.name} fading`, 'normal', at);

@@ -73,7 +73,7 @@ function harness() {
         queueViewerSync:operation => { const pending = operation(); operations.push(pending); return pending; },
         queueLatestLocationSync:location => { operations.push(context.syncLocationToViewer(false, location)); },
         scheduleRouteRefresh() {}, syncRareMobsToViewer() {}, showNotice() {},
-        clearActiveRoute() {}, focusIntelForConsider() {}, setActiveMapMode() {}, applyRouteGuidance() {}
+        clearActiveRoute() {}, focusIntelForConsider() {}, focusIntelForFight() {}, setActiveMapMode() {}, applyRouteGuidance() {}
     });
     const code = [
         between(source, 'function mapSourceContext(', 'async function pollLog('),
