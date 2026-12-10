@@ -6,6 +6,13 @@
 // guardian" attacking "a drolvarg guardian"), so the target is taken from
 // the direction of each hit, never from the name alone.
 const QUIET_MS = 10000;
+// Only your swings and direct spells say what you are targeting. Damage
+// shields hit whoever hits you, and DoTs keep ticking on the last mob.
+const LEAD_KINDS = new Set(['melee', 'spell']);
+// Hits that land on whoever is near you, not on your target: Legends cleave
+// splash, ripostes against attackers, rampage and flurry spillover.
+const SPLASH_SKILLS = new Set(['cleave', 'cleaves']);
+const SPLASH_TEXT = /\((?:[^)]*\b)?(?:riposte|rampage|wild rampage)\b[^)]*\)\s*$/i;
 const STAMP = /^\[[^\]]+\]\s*/;
 const CHARM_SPELL = /charm|allure|beguil|cajol|dictat|agacer|befriend|karana|tunare|enslave|thrall|domination|compel/i;
 const key = value => String(value || '').trim().toLowerCase();
@@ -31,6 +38,7 @@ export class FightTracker {
     consumeText(line, at = this.now()) {
         const message = String(line || '').replace(STAMP, '').replace(/\r$/, '').slice(0, 600);
         let match;
+        this.lastText = message;
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.lastCast = { name:match[1], at }; return false; }
         if ((match = /^(.+?) has been charmed\.$/i.exec(message))) {
             const spell = this.lastCast && at - this.lastCast.at < 20000 ? this.lastCast.name : '';
@@ -57,7 +65,10 @@ export class FightTracker {
     // Parser events: your damage, the pet's damage, and hits on you or the pet.
     consumeEvent(event, at = this.now()) {
         if (!event || typeof event !== 'object') return false;
-        if (event.type === 'damage' && event.victim && !this.isYou(event.victim)) return this.hit(event.victim, 'you', event.amount, at);
+        if (event.type === 'damage' && event.victim && !this.isYou(event.victim)) {
+            const splash = SPLASH_SKILLS.has(String(event.skill || '').toLowerCase()) || SPLASH_TEXT.test(this.lastText || '');
+            return this.hit(event.victim, LEAD_KINDS.has(event.kind) && !splash ? 'you' : 'you-passive', event.amount, at);
+        }
         if (event.type === 'taken' && event.attackerKnown !== false && event.attacker) return this.hit(event.attacker, 'none', 0, at);
         if (event.type === 'combatant-damage' && this.pet) {
             if (this.isPet(event.actor) && event.actorKnown !== false && event.target && !this.isYou(event.target)) return this.hit(event.target, 'pet', event.amount, at);
@@ -75,12 +86,13 @@ export class FightTracker {
         if (!fight || fight.ended || at - fight.lastAt > QUIET_MS) fight = this.fight = { target:'', startedAt:at, lastAt:at, you:0, pet:0 };
         // Your own hits and your pet's hits decide the target; incoming hits only
         // name it while nothing better is known.
-        // Your own target wins; the pet's target is used once you have not hit
-        // anything for a few seconds (pet tanking an add while you nuke).
-        const lead = who === 'you' || (who === 'pet' && at - (fight.youAt ?? -Infinity) > 6000) || !fight.target;
+        // Your own target always wins. Your pet's target, your DoTs, damage
+        // shield hits and mobs hitting you only name the fight until you swing
+        // or cast at something yourself.
+        const lead = who === 'you' || (!fight.target && !fight.youAt);
         if (lead && key(fight.target) !== key(target)) { this.sequence += 1; fight.target = target; }
         if (who === 'you') fight.youAt = at;
-        if (who === 'you') fight.you += finite(amount);
+        if (who === 'you' || who === 'you-passive') fight.you += finite(amount);
         if (who === 'pet') fight.pet += finite(amount);
         fight.lastAt = Math.max(fight.lastAt, at);
         return true;
