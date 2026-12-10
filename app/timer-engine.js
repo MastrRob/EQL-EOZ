@@ -3,7 +3,11 @@
 import { TriggerMatcher } from './trigger-matcher.js';
 import { fillTriggerTemplate, matchTrigger, MAX_TRIGGER_PATTERN } from './trigger-match-core.js';
 const MAX_DURATION_SECONDS = 7 * 24 * 60 * 60;
-const MAX_DEFINITIONS = 64;
+const MAX_DEFINITIONS = 256;
+const MAX_ALERTS = 8;
+const MAX_RECENT = 20;
+const ALERT_LIFETIME_MS = 3 * 60 * 1000;
+const PRIORITIES = ['normal', 'high', 'critical'];
 const MAX_TIMERS = 100;
 const SWING_VERBS = new Set(['hit', 'slash', 'crush', 'pierce', 'punch', 'claw', 'bite', 'maul']);
 const normalize = value => String(value ?? '').trim().replace(/\s+/g, ' ');
@@ -52,7 +56,13 @@ function definition(input, id) {
         ...Object.fromEntries(['action', 'warningAction', 'endAction'].map(key => [key, ['sound', 'speak'].includes(input[key]) ? input[key] : 'none'])),
         ...Object.fromEntries(['sound', 'warningSound', 'endSound'].map(key => [key, ['Chime', 'Tick', 'Bell', 'Alert', 'Falling'].includes(input[key]) ? input[key] : key === 'warningSound' ? 'Tick' : key === 'endSound' ? 'Bell' : 'Chime'])),
         speech:String(input.speech || '{label}').slice(0, 240), warningSpeech:String(input.warningSpeech || '{label} soon').slice(0, 240), endSpeech:String(input.endSpeech || '{label}').slice(0, 240),
-        volume:Math.max(0, Math.min(100, input.volume === undefined ? 80 : Number(input.volume) || 0)), error:normalize(input.error).slice(0, 240)
+        volume:Math.max(0, Math.min(100, input.volume === undefined ? 80 : Number(input.volume) || 0)), error:normalize(input.error).slice(0, 240),
+        // Alert behavior. Critical alerts repeat until acknowledged; collapse
+        // folds a burst of the same trigger into one spoken alert plus a count.
+        priority:PRIORITIES.includes(input.priority) ? input.priority : 'normal',
+        repeatSeconds:Math.max(3, Math.min(60, Math.round(Number(input.repeatSeconds) || 8))),
+        collapseSeconds:Math.max(0, Math.min(60, input.collapseSeconds === undefined ? 0 : Number(input.collapseSeconds) || 0)),
+        stops:normalize(input.stops).slice(0, 80), countUp:Boolean(input.countUp)
     };
 }
 
@@ -79,6 +89,7 @@ export class TimerEngine {
         this.watermarks = new Map();
         this.lastTokens = new Set();
         this.matcher = matcher || new TriggerMatcher(); this.notifications = []; this.cues = []; this.lastFired = new Map();
+        this.alerts = []; this.recent = []; this.bursts = new Map();
         this.regexQueue = []; this.regexScheduled = false; this.regexBusy = false; this.regexSequence = 0; this.matchingStatus = ''; this.closed = false;
         this.swingEnabled = false;
         this.swingDelayTenths = 0;
@@ -140,7 +151,7 @@ export class TimerEngine {
 
     timerPresentation(input) {
         const parsed = definition({ ...input, label:input.label || 'Timer', type:'manual', durationSeconds:input.durationSeconds || 1 }, 'presentation');
-        return Object.fromEntries(['warningSeconds', 'lowSeconds', 'color', 'warningColor', 'lowColor', 'action', 'sound', 'speech', 'volume', 'warningAction', 'warningSound', 'warningSpeech', 'endAction', 'endSound', 'endSpeech'].map(key => [key, parsed[key]]));
+        return Object.fromEntries(['warningSeconds', 'lowSeconds', 'color', 'warningColor', 'lowColor', 'action', 'sound', 'speech', 'volume', 'warningAction', 'warningSound', 'warningSpeech', 'endAction', 'endSound', 'endSpeech', 'priority', 'countUp'].map(key => [key, parsed[key]]));
     }
 
     cue(input, kind, at, values = {}) {
@@ -150,7 +161,7 @@ export class TimerEngine {
         if (!['sound', 'speak'].includes(action)) return;
         this.cues.push({ id:this.id('cue'), definitionId:input.definitionId || input.id || '', kind, action, sound:input[prefix ? `${prefix}Sound` : 'sound'] || 'Chime',
             text:fillTriggerTemplate(input[prefix ? `${prefix}Speech` : 'speech'] || '{label}', { ...values, label:input.label }),
-            volume:input.volume ?? 80, at });
+            volume:input.priority && input.priority !== 'normal' ? 100 : input.volume ?? 80, priority:PRIORITIES.includes(input.priority) ? input.priority : 'normal', at });
         if (this.cues.length > 100) this.cues.splice(0, this.cues.length - 100);
     }
 
@@ -170,6 +181,21 @@ export class TimerEngine {
         if (item.overlap === 'ignore' && this.timers.some(timer => timer.definitionId === item.id && timer.status !== 'ended')) return false;
         const values = { name:item.label, line:match.line || '', match:match.match || '', ...(match.groups || {}) };
         const label = fillTriggerTemplate(item.displayLabel || item.label, values);
+        // A burst of the same trigger speaks once; later matches update a count
+        // on the existing label instead of stacking new alerts.
+        const burst = this.bursts.get(item.id);
+        if (!manual && item.collapseSeconds > 0 && burst && at - burst.at < item.collapseSeconds * 1000) {
+            burst.count += 1; burst.at = at;
+            const notice = this.notifications.find(entry => entry.id === burst.notificationId);
+            if (notice) { notice.label = `${burst.label} ×${burst.count}`; notice.expiresAt = Math.max(notice.expiresAt, at + item.notificationSeconds * 1000); }
+            const alert = this.alerts.find(entry => entry.definitionId === item.id);
+            if (alert) alert.count = burst.count;
+            const recent = [...this.recent].reverse().find(entry => entry.definitionId === item.id);
+            if (recent) { recent.label = `${burst.label} ×${burst.count}`; recent.at = at; }
+            this.lastFired.set(item.id, at);
+            if (item.stops) this.stopTimers(item.stops, item.id);
+            return true;
+        }
         if (item.timerEnabled !== false) {
             if (at + item.durationSeconds * 1000 <= this.now()) return false;
             this.start({ ...item, label,
@@ -181,8 +207,41 @@ export class TimerEngine {
             this.notifications = this.notifications.slice(-4);
         }
         this.lastFired.set(item.id, at);
+        if (item.stops) this.stopTimers(item.stops, item.id);
+        this.remember(item, label, at);
+        if (item.collapseSeconds > 0) this.bursts.set(item.id, { at, count:1, label, notificationId:item.timerEnabled === false ? this.notifications.at(-1)?.id : '' });
+        if (this.bursts.size > 128) this.bursts.delete(this.bursts.keys().next().value);
         this.cue({ ...item, label }, 'trigger', at, values);
+        if (item.priority === 'critical' && !this.restoring) this.raiseAlert(item, label, at, values);
         return true;
+    }
+
+    // Recent fires feed the alert board; bounded and never persisted.
+    remember(item, label, at) {
+        this.recent.push({ id:this.id('recent'), definitionId:item.id, label:normalize(label).slice(0, 240), priority:item.priority || 'normal', at });
+        if (this.recent.length > MAX_RECENT) this.recent.splice(0, this.recent.length - MAX_RECENT);
+    }
+
+    raiseAlert(item, label, at, values = {}) {
+        this.alerts = this.alerts.filter(entry => entry.definitionId !== item.id);
+        this.alerts.push({ id:this.id('alert'), definitionId:item.id, label:normalize(label).slice(0, 240), createdAt:at, count:1,
+            nextAt:at + item.repeatSeconds * 1000, repeatSeconds:item.repeatSeconds,
+            cue:{ ...item, label, speech:fillTriggerTemplate(item.speech, { ...values, label }) } });
+        if (this.alerts.length > MAX_ALERTS) this.alerts.splice(0, this.alerts.length - MAX_ALERTS);
+    }
+
+    acknowledge(id = '') {
+        const before = this.alerts.length;
+        this.alerts = id ? this.alerts.filter(entry => entry.id !== id) : [];
+        return before !== this.alerts.length;
+    }
+
+    stopTimers(label, exceptId = '') {
+        const target = fold(label);
+        const ids = new Set(this.definitions.filter(entry => entry.id !== exceptId && fold(entry.label) === target).map(entry => entry.id));
+        if (!ids.size) return;
+        this.timers = this.timers.filter(timer => !ids.has(timer.definitionId));
+        this.alerts = this.alerts.filter(alert => !ids.has(alert.definitionId));
     }
 
     queueRegex(record) {
@@ -239,13 +298,20 @@ export class TimerEngine {
 
     setEnabled(value){
         if(this.enabled===value)return;this.availabilityEpoch++;this.enabled=value;
-        if(!value){const at=this.now();for(const timer of this.timers)if(timer.status==='running'){timer.remainingMs=Math.max(0,timer.expiresAt-at);timer.status='paused';timer.expiresAt=null;}this.matcher.cancel?.();for(const record of this.regexQueue.splice(0))record.resolve(false);this.cues=[];this.notifications=[];this.resetSwing();}
+        if(!value){this.alerts=[];this.bursts.clear();const at=this.now();for(const timer of this.timers)if(timer.status==='running'){timer.remainingMs=Math.max(0,timer.expiresAt-at);timer.status='paused';timer.expiresAt=null;}this.matcher.cancel?.();for(const record of this.regexQueue.splice(0))record.resolve(false);this.cues=[];this.notifications=[];this.resetSwing();}
     }
 
     advance(at) {
         if(!this.enabled)return;
         if (!finite(at)) throw new Error('Timer clock must be a finite timestamp.');
         this.notifications = this.notifications.filter(item => item.expiresAt > at);
+        this.alerts = this.alerts.filter(alert => at - alert.createdAt < ALERT_LIFETIME_MS);
+        for (const alert of this.alerts) {
+            if (at < alert.nextAt) continue;
+            // Missed repeats during sleep collapse into one reminder, never a backlog.
+            alert.nextAt = at + alert.repeatSeconds * 1000;
+            this.cue(alert.cue, 'repeat', at);
+        }
         for (const timer of this.timers) {
             if (timer.status !== 'running') continue;
             if (at < timer.expiresAt) {
@@ -399,7 +465,7 @@ export class TimerEngine {
         if (action === 'save-definition') {
             const input = args.definition || args;
             const index = this.definitions.findIndex(item => item.id === input.id);
-            if (index === -1 && this.definitions.length >= MAX_DEFINITIONS) throw new Error('There are 64 saved timers. Remove one before adding another.');
+            if (index === -1 && this.definitions.length >= MAX_DEFINITIONS) throw new Error('There are 256 saved triggers. Remove one before adding another.');
             const saved = definition(input, index === -1 ? this.id('definition') : input.id);
             saved.error = '';
             if (index === -1) this.definitions.push(saved); else this.definitions[index] = saved;
@@ -408,6 +474,7 @@ export class TimerEngine {
             this.timers = this.timers.filter(item => item.definitionId !== args.id);
             this.notifications = this.notifications.filter(item => item.definitionId !== args.id);
             this.cues = this.cues.filter(item => item.definitionId !== args.id); this.lastFired.delete(args.id);
+            this.alerts = this.alerts.filter(item => item.definitionId !== args.id); this.bursts.delete(args.id);
         } else if (action === 'fire-definition') {
             const item = this.definitions.find(entry => entry.id === args.id);
             if (!item) throw new Error('Choose a saved trigger first.');
@@ -427,6 +494,10 @@ export class TimerEngine {
             if (!this.lastKill) throw new Error('A logged NPC kill is needed before starting a spawn countdown.');
             const kill = this.lastKill;
             this.start({ label:args.label || `${kill.name} respawn`, durationSeconds:args.durationSeconds, npc:kill.name, zone:kill.zone, repeat:false }, kill.at, 'spawn');
+        } else if (action === 'acknowledge') {
+            this.acknowledge(typeof args.id === 'string' ? args.id.slice(0, 100) : '');
+        } else if (action === 'import-definitions') {
+            this.importDefinitions(args.definitions, { replace:args.replace === true });
         } else if (action === 'cancel-all') this.timers = [];
         else if (action === 'reset-swing') this.resetSwing();
         else if (action === 'set-swing-enabled') {
@@ -465,6 +536,76 @@ export class TimerEngine {
         return this.snapshot(at);
     }
 
+    // Merge by trigger name (case-insensitive): a same-named trigger is
+    // updated in place and keeps its ID; new names are added. Every entry is
+    // validated by definition(); one invalid entry rejects the whole import.
+    importDefinitions(list, { replace = false } = {}) {
+        if (!Array.isArray(list) || !list.length) throw new Error('The file has no triggers to import.');
+        if (list.length > MAX_DEFINITIONS) throw new Error(`An import is limited to ${MAX_DEFINITIONS} triggers.`);
+        const parsed = list.map((input, index) => {
+            if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`Trigger ${index + 1} is not valid.`);
+            try { return definition({ durationSeconds:30, ...input, id:undefined, error:'' }, ''); }
+            catch (error) { throw new Error(`Trigger ${index + 1} (${normalize(input.label).slice(0, 40) || 'unnamed'}): ${error.message}`); }
+        });
+        const next = replace ? [] : this.definitions.map(item => ({ ...item }));
+        let added = 0, updated = 0;
+        for (const item of parsed) {
+            const index = next.findIndex(entry => fold(entry.label) === fold(item.label));
+            if (index === -1) { next.push({ ...item, id:'' }); added += 1; }
+            else { next[index] = { ...item, id:next[index].id }; updated += 1; }
+        }
+        if (next.length > MAX_DEFINITIONS) throw new Error(`That would make ${next.length} triggers; the limit is ${MAX_DEFINITIONS}.`);
+        const kept = new Set(next.map(item => item.id).filter(Boolean));
+        if (replace) { this.timers = this.timers.filter(timer => !timer.definitionId || kept.has(timer.definitionId)); this.alerts = []; }
+        for (const item of next) if (!item.id) item.id = this.id('definition');
+        this.definitions = next;
+        this.lastImport = { added, updated, total:next.length };
+        return this.lastImport;
+    }
+
+    // Check my log: replay recent log lines through every text trigger
+    // without firing anything. Regular expressions run in the bounded worker
+    // in small chunks so one slow pattern cannot stall the app.
+    async scanLines(lines, { chunk = 200, maxLines = 40000 } = {}) {
+        if (!this.enabled) throw new Error('Triggers are disabled in Settings.');
+        const rows = [];
+        for (const raw of (Array.isArray(lines) ? lines : []).slice(-maxLines)) {
+            const line = String(raw ?? '').replace(/\r$/, '');
+            if (!line.trim()) continue;
+            const stamp = /^\[([^\]]+)\]/.exec(line)?.[1] || '';
+            rows.push({ id:rows.length, text:line.slice(0, 8192), stamp });
+        }
+        const report = new Map(this.definitions.filter(item => item.type === 'text').map(item => [item.id, { id:item.id, label:item.label,
+            enabled:item.enabled, match:item.match, count:0, last:'', lastStamp:'', error:'' }]));
+        const note = (id, row) => { const entry = report.get(id); if (!entry) return; entry.count += 1; entry.last = row.text.replace(/^\[[^\]]+\]\s*/, '').slice(0, 300); entry.lastStamp = row.stamp; };
+        for (const item of this.definitions) {
+            if (item.type !== 'text' || item.match === 'regex') continue;
+            for (const row of rows) if (matchTrigger({ pattern:item.trigger, mode:item.match, ignorePunctuation:item.ignorePunctuation, line:row.text }).matched) note(item.id, row);
+        }
+        const expressions = this.definitions.filter(item => item.type === 'text' && item.match === 'regex').map(item => ({ id:item.id, trigger:item.trigger }));
+        let remaining = expressions;
+        for (let start = 0; start < rows.length && remaining.length; start += chunk) {
+            if (this.closed) break;
+            const slice = rows.slice(start, start + chunk);
+            const result = await this.matcher.batch(remaining, slice.map(row => ({ id:row.id, text:row.text })));
+            if (result?.error && result.definitionId) {
+                const entry = report.get(result.definitionId); if (entry) entry.error = result.error;
+                remaining = remaining.filter(item => item.id !== result.definitionId); start -= chunk; continue;
+            }
+            if (result?.error) { for (const item of remaining) { const entry = report.get(item.id); if (entry && !entry.error) entry.error = result.error; } break; }
+            for (const hit of result?.results || []) {
+                if (hit.result?.error) { const entry = report.get(hit.definitionId); if (entry) entry.error = hit.result.error; remaining = remaining.filter(item => item.id !== hit.definitionId); continue; }
+                if (hit.result?.matched) note(hit.definitionId, rows[hit.lineId]);
+            }
+        }
+        return { lines:rows.length, from:rows[0]?.stamp || '', to:rows.at(-1)?.stamp || '', triggers:[...report.values()] };
+    }
+
+    exportDefinitions() {
+        return { format:'eye-of-zomm-triggers', version:1, exportedAt:new Date(this.now()).toISOString(),
+            triggers:this.definitions.map(({ id, error, ...rest }) => clone(rest)) };
+    }
+
     snapshot(at = this.now()) {
         this.advance(at);
         const { lastAt, intervalMs, times, casting } = this.swing;
@@ -474,6 +615,8 @@ export class TimerEngine {
         return {
             definitions:clone(this.definitions), zone:this.zone, lastKill:this.lastKill ? { ...this.lastKill } : null,
             notifications:clone(this.notifications), matchingStatus:this.matchingStatus,
+            alerts:this.alerts.map(({ cue, nextAt, ...alert }) => ({ ...alert })), recent:clone(this.recent.slice(-12)),
+            lastImport:this.lastImport ? { ...this.lastImport } : null,
             timers:this.timers.map(timer => {
                 const remainingMs = timer.status === 'running' ? Math.max(0, timer.expiresAt - at) : timer.remainingMs;
                 return { ...timer, remainingMs, progress:clamp(remainingMs / (timer.durationSeconds * 1000)), visible:!timer.zone || fold(timer.zone) === fold(this.zone) };

@@ -1,0 +1,37 @@
+/* Opaque, high-contrast board for a dedicated touch screen such as a
+   XENEON EDGE (2560×720). Readable at arm's length; no transparency. */
+:root{--scale:1;--bg:#05080c;--panel:#0d141d;--line:#223041;--text:#eef2f6;--muted:#8fa1b5;--gold:#e8c66a;--red:#e0453a;--red-deep:#5b0f0b;--green:#5fcf8f;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default}
+.board{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.2fr) minmax(0,.85fr);gap:calc(18px*var(--scale));height:100vh;padding:calc(18px*var(--scale))}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:calc(16px*var(--scale)) calc(20px*var(--scale));min-height:0;overflow:hidden;display:flex;flex-direction:column}
+h2{margin:0 0 calc(10px*var(--scale));font-size:calc(18px*var(--scale));letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.board-alert{position:relative;padding:0;justify-content:center}
+.board-status{padding:calc(20px*var(--scale)) calc(28px*var(--scale))}
+.board-kicker{margin:0;color:var(--muted);font-size:calc(22px*var(--scale))}
+.board-clear{margin:calc(6px*var(--scale)) 0;font-size:calc(64px*var(--scale));font-weight:700;color:var(--green);line-height:1.05}
+.board-fight{margin:0;font-size:calc(26px*var(--scale));color:var(--gold);font-variant-numeric:tabular-nums}
+.board-critical{position:absolute;inset:0;border:0;border-radius:14px;background:var(--red);color:#fff;font:inherit;text-align:left;padding:calc(22px*var(--scale)) calc(28px*var(--scale));display:flex;flex-direction:column;justify-content:center;gap:calc(8px*var(--scale));cursor:pointer;animation:pulse 1s ease-in-out infinite;touch-action:manipulation}
+.board-critical[hidden]{display:none}
+.board-critical-label{font-size:calc(68px*var(--scale));font-weight:800;line-height:1.02;text-transform:uppercase;overflow-wrap:anywhere}
+.board-critical-more{font-size:calc(24px*var(--scale));opacity:.92}
+.board-critical-hint{font-size:calc(20px*var(--scale));opacity:.8}
+@keyframes pulse{0%,100%{background:var(--red)}50%{background:var(--red-deep)}}
+@media (prefers-reduced-motion:reduce){.board-critical{animation:none}}
+.board-timer-list{display:grid;grid-auto-rows:minmax(0,1fr);gap:calc(10px*var(--scale));flex:1;min-height:0}
+.board-timer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:10px;background:#111b27;overflow:hidden;padding:0 calc(18px*var(--scale));min-height:calc(48px*var(--scale))}
+.board-timer-fill{position:absolute;inset:0 auto 0 0;width:var(--fill,0%);background:var(--timer-color,#3f8f6a);opacity:.42;transition:width .25s linear}
+.board-timer-label,.board-timer-value{position:relative;font-size:calc(30px*var(--scale));font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-timer-value{font-variant-numeric:tabular-nums;color:var(--gold);flex:none}
+.board-timer.is-paused{opacity:.55}
+.board-empty{color:var(--muted);font-size:calc(24px*var(--scale));margin:auto 0}
+.board-notice{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.board-notice div{background:#1d2a3a;border-left:4px solid var(--gold);padding:6px 10px;border-radius:6px;font-size:calc(22px*var(--scale))}
+.board-recent-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(6px*var(--scale));overflow:hidden}
+.board-recent-list li{display:flex;justify-content:space-between;gap:10px;font-size:calc(22px*var(--scale));padding:4px 0;border-bottom:1px solid #18222e}
+.board-recent-list li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.board-recent-list li span:last-child{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.board-recent-list li.critical span:first-child{color:#ff8a7f;font-weight:700}
+.board-recent-list li.high span:first-child{color:var(--gold)}
+/* Tall or narrow screens stack the columns. */
+@media (max-aspect-ratio:3/2){.board{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.board-alert{min-height:30vh}}

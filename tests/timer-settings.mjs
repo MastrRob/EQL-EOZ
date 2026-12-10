@@ -23,13 +23,14 @@ function fixture({ session, engine = new TimerEngine({ now:() => 100000 }) } = {
     const root = new Element();
     const editor = form(['label', 'type', 'durationSeconds', 'zone', 'trigger', 'match', 'overlap', 'repeat', 'enabled', 'timerEnabled', 'ignorePunctuation',
         'displayLabel', 'cooldownSeconds', 'notificationSeconds', 'warningSeconds', 'lowSeconds', 'color', 'warningColor', 'lowColor',
-        'action', 'sound', 'speech', 'volume', 'warningAction', 'warningSound', 'warningSpeech', 'endAction', 'endSound', 'endSpeech']);
+        'action', 'sound', 'speech', 'volume', 'warningAction', 'warningSound', 'warningSpeech', 'endAction', 'endSound', 'endSpeech',
+        'priority', 'repeatSeconds', 'collapseSeconds', 'stops', 'countUp']);
     editor.contains = element => Object.values(editor.fields).includes(element);
     const quick = form(['label', 'durationSeconds', 'repeat']);
     const kill = form(['durationSeconds']);
     const selectors = ['data-timer-status', 'data-editor-title', 'data-save-definition', 'data-trigger-field', 'data-match-field', 'data-trigger-title', 'data-editor-help',
         'data-active-timers', 'data-saved-timers', 'data-last-kill', 'data-swing-enabled', 'data-swing-delay', 'data-swing-summary', 'data-start-spawn',
-        'data-timer-options', 'data-trigger-search', 'data-test-line', 'data-test-result'];
+        'data-timer-options', 'data-trigger-search', 'data-test-line', 'data-test-result', 'data-trigger-import', 'data-log-check', 'data-active-alerts'];
     const elements = Object.fromEntries(selectors.map(name => [`[${name}]`, new Element()]));
     elements['[data-timer-editor]'] = editor; elements['[data-quick-timer]'] = quick; elements['[data-kill-timer]'] = kill;
     root.querySelector = selector => elements[selector];
