@@ -35,6 +35,7 @@ import { compactParseSnapshot, createOverlaySession } from './overlay-session.js
 import { mountOverlayController } from './overlay-controller.js';
 import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
+import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { createMapDataLoader } from './map-overlay-data.js';
 import { createTimerAlerts } from './timer-alerts.js';
 import { createWikiDiscovery } from './wiki-discovery.js';
@@ -2753,6 +2754,7 @@ Promise.resolve(window.eyeOfZommOverlays?.getState?.()).then(next => {
 }).catch(() => {});
 const overlayController = mountOverlayController({ root:document.getElementById('overlay-controller'), api:window.eyeOfZommOverlays });
 const alertBoardSettings = mountAlertBoardSettings();
+const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => overlaySession.setSpellCatalog(spells, info) });
 const timerSettings = mountTimerSettings({ root:document.getElementById('timer-settings'), session:overlaySession, readLogTail:() => api('/api/log-tail') });
 const appUpdatesUi = mountAppUpdates({
     openSettings:async () => {
@@ -2784,7 +2786,7 @@ const settingsNavigation=mountSettingsNavigation();
 const featureSettings=mountFeatureControls({root:$('#feature-settings'),api:featureApi,initial:featureState,beforeChange:patch=>captureWorkspace.prepareFeatureChange?.(patch),onChange:applyFeatureAvailability});
 applyFeatureAvailability(featureState);
 void renderObservationStatus();
-window.addEventListener('pagehide', () => { clearTimeout(liveEntriesTimer);stopLiveWikiEntries?.();clearTimeout(observationRetry);observationSettingsUi.dispose();wikiDiscovery.dispose();void discoveryContributionFlow.dispose();featureSettings.dispose();featureVisibility.dispose();settingsNavigation.dispose();captureWorkspace.dispose();void characterStorage.flush();whatsNew.dispose(); appUpdatesUi.dispose(); timerSettings.dispose();alertBoardSettings.dispose(); overlaySession.dispose(); overlayController.dispose(); timerAlerts.dispose(); }, { once:true });
+window.addEventListener('pagehide', () => { clearTimeout(liveEntriesTimer);stopLiveWikiEntries?.();clearTimeout(observationRetry);observationSettingsUi.dispose();wikiDiscovery.dispose();void discoveryContributionFlow.dispose();featureSettings.dispose();featureVisibility.dispose();settingsNavigation.dispose();captureWorkspace.dispose();void characterStorage.flush();whatsNew.dispose(); appUpdatesUi.dispose(); timerSettings.dispose();alertBoardSettings.dispose();spellTimerSettings.dispose(); overlaySession.dispose(); overlayController.dispose(); timerAlerts.dispose(); }, { once:true });
 setView(settings.lastView || 'overview', { remember:false });
 loadPack();
 connectBridge();

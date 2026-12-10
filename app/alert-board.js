@@ -29,6 +29,27 @@ export function headline(state = {}) {
     return { who, fight };
 }
 
+export function effectRow(effect, kind, elapsed = 0) {
+    const remaining = Math.max(0, effect.remainingMs - elapsed);
+    const fill = effect.durationMs ? Math.min(100, remaining / effect.durationMs * 100) : 0;
+    const low = kind === 'buff' && remaining <= 60000;
+    const label = kind === 'mine' ? `${escapeHtml(effect.name)} <span class="est">→</span> ${escapeHtml(effect.target)}` : escapeHtml(effect.name);
+    const estimate = effect.ambiguous || effect.estimated ? '<span class="est">~</span>' : '';
+    return `<div class="board-effect ${kind}${effect.fresh ? ' fresh' : ''}${low ? ' low' : ''}" style="--fill:${fill.toFixed(1)}%"><i class="board-effect-fill"></i><span class="name">${label}</span><span class="value">${estimate}${clock(remaining)}</span></div>`;
+}
+export function effectList(list = [], kind, elapsed = 0, limit = 8) {
+    const shown = list.filter(effect => effect.remainingMs - elapsed > 0);
+    return shown.slice(0, limit).map(effect => effectRow(effect, kind, elapsed)).join('') + (shown.length > limit ? `<p class="board-more">+${shown.length - limit} more</p>` : '');
+}
+export function statsList(stats) {
+    if (!stats?.active) return '';
+    const ttl = stats.toLevelMinutes === null ? '—' : stats.toLevelMinutes >= 600 ? '10h+' : `${Math.floor(stats.toLevelMinutes / 60)}h ${stats.toLevelMinutes % 60}m`;
+    const coin = copper => { const value = Math.max(0, Math.round(copper)); const p = Math.floor(value / 1000); return p ? `${p.toLocaleString()}p` : `${Math.floor(value / 100)}g`; };
+    const rows = [['XP / hour', `${stats.xpPerHour}%`], [stats.toLevelKnown ? 'To level' : 'Per level', `${stats.toLevelKnown ? '' : '~'}${ttl}`],
+        ['Kills / hour', String(stats.killsPerHour)], ['Coin / hour', coin(stats.coinPerHour)]];
+    return rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
+}
+
 export function mountBoard({ document = globalThis.document, api = globalThis.eyeOfZommBoard, now = () => Date.now(), setInterval = globalThis.setInterval } = {}) {
     const $ = id => document.getElementById(id);
     let state = { available:false, alerts:[], timers:[], recent:[], notifications:[] }, receivedAt = now();
@@ -37,7 +58,18 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
         document.documentElement.style.setProperty('--scale', String(state.fontScale || 1));
         const { who, fight } = headline(state);
         $('board-who').textContent = who; $('board-fight').textContent = fight;
-        $('board-clear').textContent = state.available ? 'All clear' : 'Offline';
+        const harmful = state.onYou?.harmful || [], buffs = state.onYou?.buffs || [], mine = state.mine || [];
+        $('board-harmful').innerHTML = effectList(harmful, 'harmful', elapsed, 5);
+        $('board-buffs').innerHTML = effectList(buffs, 'buff', elapsed, harmful.length ? 6 : 9);
+        const anyOnYou = harmful.concat(buffs).some(effect => effect.remainingMs - elapsed > 0);
+        $('board-clear').hidden = anyOnYou;
+        $('board-clear').textContent = !state.available ? 'Offline' : state.spellsReady === false ? 'Spell list loading…' : 'Nothing on you';
+        $('board-mine').innerHTML = effectList(mine, 'mine', elapsed, 6);
+        $('board-mine-title').hidden = !mine.some(effect => effect.remainingMs - elapsed > 0);
+        $('board-stats').innerHTML = statsList(state.stats);
+        const tell = state.lastTell;
+        $('board-tell').hidden = !tell;
+        if (tell) $('board-tell').innerHTML = `<strong>${escapeHtml(tell.from)}</strong> <span class="est">${ago(tell.at, at)} ago</span><br>${escapeHtml(tell.text)}`;
         // Alerts clear on their own; hide one locally the moment its time is up.
         const shown = (state.alerts || []).filter(item => !item.expiresAt || item.expiresAt > at - 0);
         const alert = shown.at(-1), button = $('board-critical');
@@ -51,7 +83,7 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
             $('board-critical-hint').textContent = left ? `Clears in ${left}s · tap to clear now` : 'Tap to clear';
         }
         const timers = state.timers || [];
-        $('board-timers').innerHTML = timers.length ? timers.map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';
+        $('board-timers').innerHTML = timers.length ? timers.slice(0, mine.length ? 4 : 8).map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';
         $('board-notice').innerHTML = (state.notifications || []).filter(item => item.expiresAt > at - elapsed).map(item => `<div>${escapeHtml(item.label)}</div>`).join('');
         $('board-recent').innerHTML = recentList(state.recent || [], at);
     }
