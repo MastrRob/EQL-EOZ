@@ -175,9 +175,9 @@ export function renderTimerRows(timers = [], now = Date.now()) {
     return timers.length ? timers.map(source => {
         const timer = timerView(source, now);
         const validColor = (value,fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
-        const color = timer.remainingMs <= number(timer.lowSeconds ?? 5)*1000 ? validColor(timer.lowColor,'#dc7777') : timer.warningSeconds && timer.remainingMs <= number(timer.warningSeconds)*1000 ? validColor(timer.warningColor,'#d8b75c') : validColor(timer.color,'#80b892');
+        const color = timer.countUp ? validColor(timer.color,'#80b892') : timer.remainingMs <= number(timer.lowSeconds ?? 5)*1000 ? validColor(timer.lowColor,'#dc7777') : timer.warningSeconds && timer.remainingMs <= number(timer.warningSeconds)*1000 ? validColor(timer.warningColor,'#d8b75c') : validColor(timer.color,'#80b892');
         const status = timer.status === 'paused' ? ' · paused' : timer.status === 'ended' ? ' · ended' : '';
-        return `<div class="timer-row ${timer.status === 'ended' ? 'is-ended' : ''}" style="--remaining:${(timer.fraction * 100).toFixed(1)}%;--timer-color:${color}" title="${attr(timer.label)}${timer.source === 'spawn' ? ' · estimated respawn' : ''}${status}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${escapeHtml(timer.label || 'Timer')}${timer.status === 'paused' ? ' Ⅱ' : ''}</span><span class="timer-value">${durationLabel(timer.remainingMs)}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
+        return `<div class="timer-row ${timer.status === 'ended' ? 'is-ended' : ''}" style="--remaining:${(timer.fraction * 100).toFixed(1)}%;--timer-color:${color}" title="${attr(timer.label)}${timer.source === 'spawn' ? ' · estimated respawn' : ''}${status}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${escapeHtml(timer.label || 'Timer')}${timer.status === 'paused' ? ' Ⅱ' : ''}</span><span class="timer-value">${timer.countUp ? `+${durationLabel(Math.max(0, timer.durationMs - timer.remainingMs))}` : durationLabel(timer.remainingMs)}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
     }).join('') : empty('No active countdowns');
 }
 export function renderTimerNotifications(notifications = [], now = Date.now()) {

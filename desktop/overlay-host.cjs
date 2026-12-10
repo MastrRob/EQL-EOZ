@@ -137,7 +137,8 @@ function sessionCommand(action, payload) {
 }
 
 class OverlayHost {
-    constructor({ electron, origin, getMainWindow, showMain, openAppLogs, readPreferences, writePreferences, trayIcon, now = Date.now, warn = console.warn, platform = process.platform, isPanelEnabled=()=>true, getFeatureState=()=>({}) }) {
+    constructor({ electron, origin, getMainWindow, showMain, openAppLogs, readPreferences, writePreferences, trayIcon, now = Date.now, warn = console.warn, platform = process.platform, isPanelEnabled=()=>true, getFeatureState=()=>({}), onSnapshot=()=>{}, onUnavailable=()=>{} }) {
+        this.onSnapshot = onSnapshot; this.onUnavailable = onUnavailable;
         this.electron = electron;this.isPanelEnabled=isPanelEnabled;this.getFeatureState=getFeatureState;this.featureSuspended=new Set();
         this.platform = platform;
         this.origin = origin.replace(/\/$/, '');
@@ -242,6 +243,7 @@ class OverlayHost {
             const snapshot = jsonObject(value, MAX_SNAPSHOT_BYTES);
             if (snapshot.schemaVersion !== 1 || !snapshot.session || typeof snapshot.session !== 'object') throw new Error('Invalid overlay snapshot.');
             this.snapshot = snapshot;
+            try { this.onSnapshot(snapshot); } catch (error) { this.warn(error); }
             this.fitTimerWindow();
             this.snapshotAt = this.now();
             this.sessionAvailable = true;
@@ -568,6 +570,14 @@ class OverlayHost {
 
     // Overlays leave the screen while another app is in front, without changing
     // the user's saved Show/Lock choices; they return when EverQuest is active.
+    // Forward a fixed session command (for example timer:acknowledge from the
+    // alert board or hotkey) to the one main-renderer session.
+    sendSessionCommand({ action, payload = {} }) {
+        if (action !== 'timer:acknowledge') throw new Error('Unsupported session command.');
+        const main = this.getMainWindow();
+        if (!main || main.isDestroyed()) throw new Error('The main window is unavailable.');
+        main.webContents.send('eye-of-zomm:overlay-command', { panel:'timers', action, payload:jsonObject(payload, MAX_COMMAND_BYTES) });
+    }
     hiddenForFocus() { return Boolean(this.preferences?.autoHideUnfocused) && !this.gameFocused && this.moveGestures.size === 0; }
     setGameFocus(focused) {
         const next = focused !== false;
@@ -589,6 +599,7 @@ class OverlayHost {
     hasRecoveryControl() { return Boolean(this.tray || this.recoveryShortcutRegistered); }
     markSessionUnavailable() {
         this.sessionAvailable = false;
+        try { this.onUnavailable(); } catch (error) { this.warn(error); }
         for (const pending of this.pendingReplies.values()) { clearTimeout(pending.timeout); pending.reject(new Error('The shared session is unavailable. Retry after reconnecting.')); }
         this.pendingReplies.clear();
         if (this.preferences) this.broadcast();
