@@ -80,6 +80,9 @@ export function parseSpellPage(wikitext, title = '') {
         name, title:clean(title || name).slice(0, 160),
         harmful:/detriment/i.test(type), type:type.slice(0, 40),
         duration:parseDuration(fields.duration),
+        // "Permanent"/"until cancelled" buffs still have a wear-off line; they
+        // are shown as "on" until it arrives, and the real time is learned.
+        open:/permanent|until (?:cancel|death|zoned?)/i.test(clean(fields.duration)),
         castOnYou:clean(fields.msg_cast_on_you), castOnOther, wearsOff:clean(fields.msg_wears_off),
         classes:parseClasses(fields.classes), npcOnly:/cast by .*NPCs? only|npc only/i.test(String(fields.classes || ''))
     };
@@ -88,18 +91,23 @@ export function parseSpellPage(wikitext, title = '') {
 // Lookup tables keyed by folded message text. Several spells can share a
 // message; callers receive every candidate and resolve ambiguity themselves.
 export function buildSpellIndex(spells = []) {
-    const byYou = new Map(), byOther = new Map(), byWearOff = new Map(), byName = new Map();
+    const byYou = new Map(), byOther = new Map(), byWearOff = new Map(), byName = new Map(), bySquash = new Map();
+    // Messages that instant spells (nukes, heals) also use: "You feel your skin
+    // freeze." is both a frost nuke and a lasting debuff, so it proves nothing.
+    const instantYou = new Map();
     const add = (map, key, spell) => { if (!key || key.length < 6) return; const list = map.get(key) || []; if (list.length < 24) list.push(spell); map.set(key, list); };
     for (const spell of spells) {
-        if (!spell?.name || !spell.duration) continue;
+        if (!spell?.name) continue;
+        if (!spell.duration && !spell.open) { const key = foldMessage(spell.castOnYou); if (key && !instantYou.has(key)) instantYou.set(key, spell.name); continue; }
         byName.set(spell.name.toLowerCase(), spell);
+        bySquash.set(squashName(spell.name), spell);
         add(byYou, foldMessage(spell.castOnYou), spell);
         add(byOther, foldMessage(spell.castOnOther), spell);
         add(byWearOff, foldMessage(spell.wearsOff), spell);
     }
     // Longest "other" suffixes first so "is engulfed in a swarm" wins over shorter matches.
     const otherSuffixes = [...byOther.keys()].sort((a, b) => b.length - a.length);
-    return { byYou, byOther, byWearOff, byName, otherSuffixes, size:byName.size };
+    return { byYou, byOther, byWearOff, byName, bySquash, instantYou, otherSuffixes, size:byName.size };
 }
 
 // Word similarity for the wiki-vs-game wording drift ("resistant from fire"
@@ -114,6 +122,9 @@ export function similarity(left, right) {
     let shared = 0; for (const word of a) if (b.has(word)) shared += 1;
     return shared / Math.max(a.size, b.size);
 }
+
+// "IceBoneFrostBurst" on the wiki vs "Ice Bone Frost Burst" in the log.
+export function squashName(name) { return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
 
 export const SPELL_RANK = /\s+(?:I{1,3}|IV|V|VI{0,3}|IX|X|Rk\.?\s*I{1,3})$/i;
 export function baseSpellName(name) { return String(name || '').replace(SPELL_RANK, '').trim(); }

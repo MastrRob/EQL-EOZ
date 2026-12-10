@@ -25,17 +25,19 @@ export function recentList(recent = [], now = Date.now()) {
 export function headline(state = {}) {
     if (!state.available) return { who:'Waiting for Eye of Zomm…', fight:'' };
     const who = [state.character, state.zone].filter(Boolean).join(' · ') || 'Eye of Zomm';
-    const fight = state.fight ? `${state.fight.name} · ${state.fight.dps.toLocaleString()} DPS · ${clock(state.fight.duration * 1000)}` : state.sessionDps ? `Session ${state.sessionDps.toLocaleString()} DPS` : '';
+    const f = state.fight;
+    const dps = f ? (f.petDps ? `You ${f.youDps.toLocaleString()} · Pet ${f.petDps.toLocaleString()} · Total ${f.dps.toLocaleString()} DPS` : `${f.dps.toLocaleString()} DPS`) : '';
+    const fight = f ? `${f.active === false ? 'Last: ' : ''}${f.name} · ${dps} · ${clock(f.duration * 1000)}` : state.sessionDps ? `Session ${state.sessionDps.toLocaleString()} DPS` : '';
     return { who, fight };
 }
 
 export function effectRow(effect, kind, elapsed = 0) {
     const remaining = Math.max(0, effect.remainingMs - elapsed);
-    const fill = effect.durationMs ? Math.min(100, remaining / effect.durationMs * 100) : 0;
-    const low = kind === 'buff' && remaining <= 60000;
+    const fill = effect.open ? 100 : effect.durationMs ? Math.min(100, remaining / effect.durationMs * 100) : 0;
+    const low = !effect.open && kind === 'buff' && remaining <= 60000;
     const label = kind === 'mine' ? `${escapeHtml(effect.name)} <span class="est">→</span> ${escapeHtml(effect.target)}` : escapeHtml(effect.name);
     const estimate = effect.ambiguous || effect.estimated ? '<span class="est">~</span>' : '';
-    return `<div class="board-effect ${kind}${effect.fresh ? ' fresh' : ''}${low ? ' low' : ''}" style="--fill:${fill.toFixed(1)}%"><i class="board-effect-fill"></i><span class="name">${label}</span><span class="value">${estimate}${clock(remaining)}</span></div>`;
+    return `<div class="board-effect ${kind}${effect.fresh ? ' fresh' : ''}${low ? ' low' : ''}" style="--fill:${fill.toFixed(1)}%"><i class="board-effect-fill"></i><span class="name">${label}</span><span class="value">${effect.open ? 'on' : `${estimate}${clock(remaining)}`}</span></div>`;
 }
 export function effectList(list = [], kind, elapsed = 0, limit = 8) {
     // Least time left on top, re-sorted on every draw.
