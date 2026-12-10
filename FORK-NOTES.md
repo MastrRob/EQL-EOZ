@@ -52,3 +52,9 @@ the new upstream release and rebuild to keep the features.
 - **Triggers overlay** now also lists spell timers: harmful on me, buffs on me, my spells on mobs — each with a checkbox in Settings → Spell timers.
 - **Spell list fixes**: "Permanent" buffs (Firefist, Shielding) show "on" until their wear-off line, then the real length is learned. Messages an instant spell also uses ("You feel your skin freeze.") need a matching cast before a timer starts. Quick Buff landings count as your own casts. Wiki names without spaces match. The saved list format changed, so the app re-downloads the full list (including Spellpagesmart pages) on first start.
 - **Check my log** lists spell-looking lines no spell in the list recognizes, with counts.
+
+### Follow-up (your target only, DoTs, kills)
+- NPC focus and the fight name follow only your own swings and direct spells. Damage shield hits, ripostes, cleave splash, DoT ticks, your pet and mobs hitting you no longer move it (they only name a fight you haven't acted in yet).
+- DoTs that log no landing line (Drifting Death) start their timer from the first "has taken N damage from your …" tick, backdated to the cast.
+- "You have slain X!" / "X has been slain by …" clears your timers on X, except mez and charm (a same-named add may still be mezzed).
+- Wording whose words all match the wiki's ("resistant to cold" vs "resistant from cold") is accepted without a cast.
