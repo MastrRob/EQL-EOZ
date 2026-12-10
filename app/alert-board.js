@@ -50,6 +50,21 @@ export function statsList(stats) {
     return rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
 }
 
+// Show as many rows as the pane has room for. Lists are given in priority
+// order (harmful before buffs); rows are trimmed from the last list first and
+// replaced by a "+N more" line only when the pane is genuinely full.
+export function fitLists(pane, lists, elapsed = 0) {
+    const visible = lists.map(list => list.items.filter(item => item.remainingMs - elapsed > 0).length);
+    const limits = [...visible];
+    const draw = () => lists.forEach((list, index) => { list.element.innerHTML = effectList(list.items, list.kind, elapsed, limits[index]); });
+    const over = () => pane.scrollHeight > pane.clientHeight + 1;
+    draw();
+    for (let index = lists.length - 1; index >= 0 && over(); index -= 1) {
+        while (limits[index] > (index === 0 ? 1 : 0) && over()) { limits[index] -= 1; draw(); }
+    }
+    return limits;
+}
+
 export function mountBoard({ document = globalThis.document, api = globalThis.eyeOfZommBoard, now = () => Date.now(), setInterval = globalThis.setInterval } = {}) {
     const $ = id => document.getElementById(id);
     let state = { available:false, alerts:[], timers:[], recent:[], notifications:[] }, receivedAt = now();
@@ -59,13 +74,12 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
         const { who, fight } = headline(state);
         $('board-who').textContent = who; $('board-fight').textContent = fight;
         const harmful = state.onYou?.harmful || [], buffs = state.onYou?.buffs || [], mine = state.mine || [];
-        $('board-harmful').innerHTML = effectList(harmful, 'harmful', elapsed, 5);
-        $('board-buffs').innerHTML = effectList(buffs, 'buff', elapsed, harmful.length ? 6 : 9);
+        fitLists($('board-harmful').closest('section'), [{ element:$('board-harmful'), items:harmful, kind:'harmful' }, { element:$('board-buffs'), items:buffs, kind:'buff' }], elapsed);
         const anyOnYou = harmful.concat(buffs).some(effect => effect.remainingMs - elapsed > 0);
         $('board-clear').hidden = anyOnYou;
         $('board-clear').textContent = !state.available ? 'Offline' : state.spellsReady === false ? 'Spell list loading…' : 'Nothing on you';
-        $('board-mine').innerHTML = effectList(mine, 'mine', elapsed, 6);
-        $('board-mine-title').hidden = !mine.some(effect => effect.remainingMs - elapsed > 0);
+        const mineShown = mine.some(effect => effect.remainingMs - elapsed > 0);
+        $('board-mine-title').hidden = !mineShown;
         $('board-stats').innerHTML = statsList(state.stats);
         const tell = state.lastTell;
         $('board-tell').hidden = !tell;
@@ -83,7 +97,8 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
             $('board-critical-hint').textContent = left ? `Clears in ${left}s · tap to clear now` : 'Tap to clear';
         }
         const timers = state.timers || [];
-        $('board-timers').innerHTML = timers.length ? timers.slice(0, mine.length ? 4 : 8).map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';
+        $('board-timers').innerHTML = timers.length ? timers.slice(0, mineShown ? 4 : 8).map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';
+        fitLists($('board-mine').closest('section'), [{ element:$('board-mine'), items:mine, kind:'mine' }], elapsed);
         $('board-notice').innerHTML = (state.notifications || []).filter(item => item.expiresAt > at - elapsed).map(item => `<div>${escapeHtml(item.label)}</div>`).join('');
         $('board-recent').innerHTML = recentList(state.recent || [], at);
     }
