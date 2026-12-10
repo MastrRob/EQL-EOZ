@@ -51,7 +51,7 @@ function boardSnapshot(snapshot, now = Date.now()) {
         notifications:(timers.notifications || []).slice(-4).map(item => ({ id:text(item.id, 100), label:text(item.label), expiresAt:number(item.expiresAt) })),
         recent:(timers.recent || []).slice(-10).reverse().map(item => ({ id:text(item.id, 100), label:text(item.label), priority:['high', 'critical'].includes(item.priority) ? item.priority : 'normal', at:number(item.at) })),
         fight:active ? { name:text(active.name, 120), dps:Math.round(number(active.dps)), damage:Math.round(number(active.damage)), duration:Math.round(number(active.duration)) } : null,
-        onYou:{ harmful:effects(session.spells?.harmful, 10), buffs:effects(session.spells?.buffs, 16) }, mine:effects(session.spells?.mine, 14),
+        onYou:{ harmful:effects(session.spells?.harmful, 12), buffs:effects(session.spells?.buffs, 30) }, mine:effects(session.spells?.mine, 24),
         spellsReady:Number(session.spells?.catalog?.count) > 0,
         stats:session.stats ? { xpPerHour:number(session.stats.xpPerHour), toLevelMinutes:session.stats.toLevelMinutes === null ? null : Math.round(number(session.stats.toLevelMinutes)),
             toLevelKnown:session.stats.toLevelKnown === true, killsPerHour:Math.round(number(session.stats.killsPerHour)), coinPerHour:Math.round(number(session.stats.coinPerHour)), active:session.stats.active === true } : null,
