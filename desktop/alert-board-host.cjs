@@ -37,7 +37,7 @@ function boardSnapshot(snapshot, now = Date.now()) {
     const active = (parse.encounters || []).find(encounter => encounter.active);
     return {
         at:now, available:Boolean(snapshot), character:text(session.character, 80), zone:text(session.zone, 120),
-        alerts:(timers.alerts || []).slice(-8).map(alert => ({ id:text(alert.id, 100), label:text(alert.label), count:Math.max(1, Math.round(number(alert.count))), createdAt:number(alert.createdAt) })),
+        alerts:(timers.alerts || []).slice(-8).map(alert => ({ id:text(alert.id, 100), label:text(alert.label), count:Math.max(1, Math.round(number(alert.count))), createdAt:number(alert.createdAt), expiresAt:number(alert.expiresAt) })),
         timers:(timers.timers || []).filter(timer => timer.visible !== false && timer.status !== 'ended').slice(0, MAX_TIMERS).map(timer => ({
             id:text(timer.id, 100), label:text(timer.label), status:timer.status === 'paused' ? 'paused' : 'running',
             durationMs:number(timer.durationSeconds) * 1000, remainingMs:number(timer.remainingMs), countUp:timer.countUp === true,
@@ -138,7 +138,7 @@ class AlertBoardHost {
     }
 
     flashTest() {
-        this.state = { ...this.state, alerts:[...this.state.alerts, { id:`test-${this.now()}`, label:'Test alert: tap to acknowledge', count:1, createdAt:this.now() }].slice(-8) };
+        this.state = { ...this.state, alerts:[...this.state.alerts, { id:`test-${this.now()}`, label:'Test alert', count:1, createdAt:this.now(), expiresAt:this.now() + 8000 }].slice(-8) };
         this.push();
     }
 
@@ -146,7 +146,7 @@ class AlertBoardHost {
         if (this.disposed) return;
         const next = boardSnapshot(snapshot, this.now());
         // Keep a pending local test alert until it is tapped.
-        const tests = this.state.alerts.filter(alert => alert.id.startsWith('test-'));
+        const tests = this.state.alerts.filter(alert => alert.id.startsWith('test-') && alert.expiresAt > this.now());
         next.alerts = [...next.alerts, ...tests].slice(-8);
         this.state = next;
         this.push();
