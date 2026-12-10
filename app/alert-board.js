@@ -38,14 +38,17 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
         const { who, fight } = headline(state);
         $('board-who').textContent = who; $('board-fight').textContent = fight;
         $('board-clear').textContent = state.available ? 'All clear' : 'Offline';
-        const alert = state.alerts?.at(-1), button = $('board-critical');
+        // Alerts clear on their own; hide one locally the moment its time is up.
+        const shown = (state.alerts || []).filter(item => !item.expiresAt || item.expiresAt > at - 0);
+        const alert = shown.at(-1), button = $('board-critical');
         button.hidden = !alert;
         if (alert) {
             button.dataset.alertId = alert.id;
             $('board-critical-label').textContent = alert.label + (alert.count > 1 ? ` ×${alert.count}` : '');
-            const others = state.alerts.length - 1;
+            const others = shown.length - 1;
             $('board-critical-more').textContent = others > 0 ? `+${others} more critical alert${others === 1 ? '' : 's'}` : `${ago(alert.createdAt, at)} ago`;
-            $('board-critical-hint').textContent = `Tap to acknowledge${state.shortcut ? ` · ${state.shortcut}` : ''}`;
+            const left = alert.expiresAt ? Math.max(0, Math.ceil((alert.expiresAt - at) / 1000)) : 0;
+            $('board-critical-hint').textContent = left ? `Clears in ${left}s · tap to clear now` : 'Tap to clear';
         }
         const timers = state.timers || [];
         $('board-timers').innerHTML = timers.length ? timers.map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';

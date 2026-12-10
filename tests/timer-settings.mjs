@@ -24,7 +24,7 @@ function fixture({ session, engine = new TimerEngine({ now:() => 100000 }) } = {
     const editor = form(['label', 'type', 'durationSeconds', 'zone', 'trigger', 'match', 'overlap', 'repeat', 'enabled', 'timerEnabled', 'ignorePunctuation',
         'displayLabel', 'cooldownSeconds', 'notificationSeconds', 'warningSeconds', 'lowSeconds', 'color', 'warningColor', 'lowColor',
         'action', 'sound', 'speech', 'volume', 'warningAction', 'warningSound', 'warningSpeech', 'endAction', 'endSound', 'endSpeech',
-        'priority', 'repeatSeconds', 'collapseSeconds', 'stops', 'countUp']);
+        'priority', 'alertSeconds', 'repeatSeconds', 'collapseSeconds', 'stops', 'countUp']);
     editor.contains = element => Object.values(editor.fields).includes(element);
     const quick = form(['label', 'durationSeconds', 'repeat']);
     const kill = form(['durationSeconds']);

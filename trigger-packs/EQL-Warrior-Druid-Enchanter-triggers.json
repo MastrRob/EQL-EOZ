@@ -1,7 +1,7 @@
 {
   "format": "eye-of-zomm-triggers",
   "version": 1,
-  "exportedAt": "2026-12-10T00:03:10.971Z",
+  "exportedAt": "2026-12-10T14:15:14.216Z",
   "triggers": [
     {
       "type": "text",
@@ -17,7 +17,7 @@
       "label": "Charm break",
       "trigger": "^Your (Allure|Beguile|Cajoling Whispers|Charm|Dictate|Boltran's Agacerie|Ordinance|Charm Animals|Beguile Animals|Allure of the Wild|Call of Karana|Tunare's Request|Beguile Plants)(?: [IVX]+)? spell has worn off of (.+)\\.",
       "speech": "Charm broke!",
-      "repeatSeconds": 6,
+      "alertSeconds": 8,
       "stops": "Charm held"
     },
     {

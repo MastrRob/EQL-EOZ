@@ -6,7 +6,7 @@ const MAX_DURATION_SECONDS = 7 * 24 * 60 * 60;
 const MAX_DEFINITIONS = 256;
 const MAX_ALERTS = 8;
 const MAX_RECENT = 20;
-const ALERT_LIFETIME_MS = 3 * 60 * 1000;
+const MAX_ALERT_SECONDS = 120;
 const PRIORITIES = ['normal', 'high', 'critical'];
 const MAX_TIMERS = 100;
 const SWING_VERBS = new Set(['hit', 'slash', 'crush', 'pierce', 'punch', 'claw', 'bite', 'maul']);
@@ -60,7 +60,10 @@ function definition(input, id) {
         // Alert behavior. Critical alerts repeat until acknowledged; collapse
         // folds a burst of the same trigger into one spoken alert plus a count.
         priority:PRIORITIES.includes(input.priority) ? input.priority : 'normal',
-        repeatSeconds:Math.max(3, Math.min(60, Math.round(Number(input.repeatSeconds) || 8))),
+        // Critical alerts show on the alert board for alertSeconds, then clear
+        // on their own. Spoken repeats are off unless repeatSeconds is set.
+        alertSeconds:Math.max(3, Math.min(MAX_ALERT_SECONDS, Math.round(Number(input.alertSeconds) || 8))),
+        repeatSeconds:Number(input.repeatSeconds) > 0 ? Math.max(3, Math.min(60, Math.round(Number(input.repeatSeconds)))) : 0,
         collapseSeconds:Math.max(0, Math.min(60, input.collapseSeconds === undefined ? 0 : Number(input.collapseSeconds) || 0)),
         stops:normalize(input.stops).slice(0, 80), countUp:Boolean(input.countUp)
     };
@@ -225,7 +228,7 @@ export class TimerEngine {
     raiseAlert(item, label, at, values = {}) {
         this.alerts = this.alerts.filter(entry => entry.definitionId !== item.id);
         this.alerts.push({ id:this.id('alert'), definitionId:item.id, label:normalize(label).slice(0, 240), createdAt:at, count:1,
-            nextAt:at + item.repeatSeconds * 1000, repeatSeconds:item.repeatSeconds,
+            expiresAt:at + item.alertSeconds * 1000, nextAt:item.repeatSeconds ? at + item.repeatSeconds * 1000 : Infinity, repeatSeconds:item.repeatSeconds,
             cue:{ ...item, label, speech:fillTriggerTemplate(item.speech, { ...values, label }) } });
         if (this.alerts.length > MAX_ALERTS) this.alerts.splice(0, this.alerts.length - MAX_ALERTS);
     }
@@ -305,9 +308,9 @@ export class TimerEngine {
         if(!this.enabled)return;
         if (!finite(at)) throw new Error('Timer clock must be a finite timestamp.');
         this.notifications = this.notifications.filter(item => item.expiresAt > at);
-        this.alerts = this.alerts.filter(alert => at - alert.createdAt < ALERT_LIFETIME_MS);
+        this.alerts = this.alerts.filter(alert => at < alert.expiresAt);
         for (const alert of this.alerts) {
-            if (at < alert.nextAt) continue;
+            if (!alert.repeatSeconds || at < alert.nextAt) continue;
             // Missed repeats during sleep collapse into one reminder, never a backlog.
             alert.nextAt = at + alert.repeatSeconds * 1000;
             this.cue(alert.cue, 'repeat', at);

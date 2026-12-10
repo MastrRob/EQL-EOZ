@@ -13,7 +13,7 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
     if (!root) return { refresh() {}, dispose() {} };
     root.innerHTML = `<style>#alert-board-settings .board-settings-grid{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:10px 0}#alert-board-settings select{min-width:260px}#alert-board-settings .overlay-controller-note{font-size:calc(10px * var(--ui-font-scale,1));color:#9ba8b8;line-height:1.5;margin:8px 0}</style>
         <h2>Alert board</h2>
-        <p class="overlay-controller-note">A full-screen, high-contrast board on a second monitor such as a Corsair XENEON EDGE: critical alerts flash red until you tap them, timers show as big bars, and recent alerts are listed. It never covers the game.</p>
+        <p class="overlay-controller-note">A full-screen, high-contrast board on a second monitor such as a Corsair XENEON EDGE: critical alerts flash red for a few seconds, timers show as big bars, and recent alerts are listed. It never covers the game.</p>
         <div class="board-settings-grid">
             <label class="check-control"><input type="checkbox" data-board-enabled> Show the alert board</label>
             <label>Display <select data-board-display></select></label>
@@ -33,7 +33,7 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
         $('[data-board-display]').innerHTML = boardDisplayOptions(state);
         $('[data-board-scale]').value = String([0.85, 1, 1.25, 1.5].reduce((best, value) => Math.abs(value - state.fontScale) < Math.abs(best - state.fontScale) ? value : best, 1));
         $('[data-board-test]').disabled = !state.enabled || state.displayId === null;
-        $('[data-board-shortcut]').textContent = state.shortcutRegistered ? `Acknowledge critical alerts from anywhere with ${state.shortcut}, or tap the board. Double-tap empty space to open Eye of Zomm.` : 'The acknowledge hotkey is unavailable (another app may use it). Tap the board to acknowledge.';
+        $('[data-board-shortcut]').textContent = state.shortcutRegistered ? `Critical alerts clear on their own. To clear one early, tap it or press ${state.shortcut}. Double-tap empty space to open Eye of Zomm.` : 'Critical alerts clear on their own. The clear-early hotkey is unavailable (another app may use it).';
     }
     async function refresh() { if (disposed || !api?.getState) { render(); return; } try { state = await api.getState(); } catch { state = null; } if (!disposed) render(); }
     async function set(value, message) {
@@ -50,7 +50,7 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
     }
     async function click(event) {
         if (!event.target.closest?.('[data-board-test]')) return;
-        try { state = await api.test(); status('Test alert sent. Tap it on the board to clear it.'); } catch (error) { status(error?.message || 'The test could not be sent.'); }
+        try { state = await api.test(); status('Test alert sent. It clears on its own after 8 seconds.'); } catch (error) { status(error?.message || 'The test could not be sent.'); }
     }
     root.addEventListener('change', change); root.addEventListener('click', click);
     void refresh();
