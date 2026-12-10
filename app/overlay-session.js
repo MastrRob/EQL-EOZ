@@ -1,3 +1,5 @@
+import { SpellTracker } from './spell-tracker.js';
+import { SessionStats } from './session-stats.js';
 import { TimerEngine } from './timer-engine.js';
 import {featureEnabled,normalizeFeatures} from './feature-registry.js';
 import { compactCombatants } from './combatants.js';
@@ -112,7 +114,7 @@ export function fitOverlaySnapshot(snapshot) {
     // Defensive fallback for malformed dataset text. Keep timer deadlines and
     // player totals; defer details to the complete app.
     return { ...snapshot, session:{ character:text(session.character), zone:text(session.zone),
-        logStatus:'Open the main app for full session details.', timers:session.timers, notice:session.notice,
+        logStatus:'Open the main app for full session details.', timers:session.timers, spells:session.spells, stats:session.stats, notice:session.notice,
         parse:{ character:text(parse.character || session.character),totalDamage:parse.totalDamage, totalHealing:parse.totalHealing, totalRuneCapacity:parse.totalRuneCapacity,
             sessionNumber:parse.sessionNumber, sessionStartedAt:parse.sessionStartedAt, sessionDps:parse.sessionDps, sessionSeconds:parse.sessionSeconds,
             totalTaken:parse.totalTaken, totalTakenHits:parse.totalTakenHits, takenSeconds:parse.takenSeconds, sessionTakenPerSecond:parse.sessionTakenPerSecond,
@@ -135,11 +137,13 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         if (raw && raw.length <= 1024 * 1024) saved = JSON.parse(raw);
     } catch { /* Invalid local preferences should not stop log parsing. */ }
     const engine = new TimerEngine({ now, state:saved });
+    // Automatic spell timers and session stats read the same live lines.
+    const spells = new SpellTracker({ now, storage }), stats = new SessionStats({ now });
     let availability=normalizeFeatures(features);engine.setEnabled(featureEnabled(availability,'triggers'));
     const sessionId = `session-${now()}-${Math.random().toString(36).slice(2)}`;
     let sequence = 0, disposed = false, busy = false, publishPending = false, lastSaved = '', storageWarning = false, notice = null, flushQueued = false;
     let requestTimer = null, lastPublishedAt = -Infinity;
-    function cues() { const pending = engine.drainCues(); if (pending.length&&featureEnabled(availability,'triggers')) { try { onCues(pending); } catch { /* A device failure cannot interrupt parsing. */ } } }
+    function cues() { const pending = [...engine.drainCues(), ...spells.drainCues()]; if (pending.length&&featureEnabled(availability,'triggers')) { try { onCues(pending); } catch { /* A device failure cannot interrupt parsing. */ } } }
     function scheduleFlush() {
         if (disposed || flushQueued) return;
         flushQueued = true;
@@ -185,7 +189,9 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             cues();
             persist();
             emitTimers(timers);
-            if (api?.publish&&featureEnabled(availability,'overlays')) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, notice } }));
+            const spellState = spells.snapshot(now()), statState = stats.snapshot(now());
+            cues();
+            if (api?.publish&&featureEnabled(availability,'overlays')) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, notice } }));
         } catch { /* A closing renderer or unavailable panel cannot stop the owner. */ }
         finally { busy = false; if (publishPending && !disposed) { publishPending = false; requestPublish(); } }
     }
@@ -235,7 +241,16 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (!featureEnabled(availability,'triggers')) throw new Error('Triggers are disabled in Settings.');
             return engine.scanLines(String(text || '').split('\n'));
         },
+        getSpells:() => spells.snapshot(now()),
+        getStats:() => stats.snapshot(now()),
+        setSpellCatalog(list, info) { spells.setCatalog(list, info); },
+        setSpellSettings(value) { const result = spells.setSettings(value); void publish(); return result; },
         consume(event, context) {
+            if (context?.live && featureEnabled(availability,'triggers') && typeof context.text === 'string') {
+                const at = Number.isFinite(context.at) ? context.at : now();
+                const changed = spells.consume(context.text, at); stats.consume(context.text, at);
+                if (changed) scheduleFlush();
+            }
             const result = engine.consume(event, context);
             if (result?.then) void result.then(scheduleFlush).catch(scheduleFlush);
         },

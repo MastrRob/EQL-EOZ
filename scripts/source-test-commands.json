@@ -125,6 +125,7 @@
   ["tests/native-overlays.mjs"],
   ["tests/game-focus-watcher.mjs"],
   ["tests/alert-upgrades.mjs"],
+  ["tests/spell-timers.mjs"],
   ["tests/overlay-docking.mjs"],
   ["tests/timer-engine.mjs"],
   ["tests/timer-settings.mjs"],
