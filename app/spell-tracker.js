@@ -5,13 +5,17 @@
 // Durations come from the EQL wiki catalog (see spell-catalog-core.js) and
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
-import { buildSpellIndex, durationAt, foldMessage, baseSpellName } from './spell-catalog-core.js';
+import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity } from './spell-catalog-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
 const MAX_LEARNED = 600;
 const SETTINGS_KEY = 'eye-of-zomm-spell-timers-v1';
 const LEARNED_KEY = 'eye-of-zomm-spell-learned-v1';
+const MESSAGES_KEY = 'eye-of-zomm-spell-messages-v1';
+const MAX_MESSAGES = 400;
+const FUZZY_CAST_MS = 8000;
+const FADE_LINE = /^(?:your|the) .*\b(?:fades?|leaves you|returns? to normal|departs?|falls? away|come into focus|wears? off)\.?$/i;
 const STAMP = /^\[[^\]]+\]\s*/;
 const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0 };
 const text = (value, limit = 160) => String(value ?? '').slice(0, limit);
@@ -33,6 +37,11 @@ export class SpellTracker {
         // Landing times outlive the displayed timer, so a too-short wiki
         // duration can still be corrected when the real wear-off line arrives.
         this.landings = new Map();
+        // Game wording that differs from the wiki, learned on this PC:
+        // folded log line → spell name, for landings and for wear-offs.
+        const messages = this.read(MESSAGES_KEY) || {};
+        const learnedMap = value => new Map(Object.entries(value && typeof value === 'object' ? value : {}).filter(([key, name]) => typeof name === 'string' && key.length < 300).slice(0, MAX_MESSAGES));
+        this.messages = { you:learnedMap(messages.you), off:learnedMap(messages.off) };
         this.settings = normalizeSpellSettings(this.read(SETTINGS_KEY) || DEFAULT_SETTINGS);
         const learned = this.read(LEARNED_KEY);
         this.learned = new Map(Object.entries(learned && typeof learned === 'object' ? learned : {}).filter(([, ms]) => Number.isFinite(ms) && ms > 0 && ms < 4 * 3600000).slice(0, MAX_LEARNED));
@@ -101,11 +110,53 @@ export class SpellTracker {
         if (/^You have entered /.test(message)) { this.clear(['mine']); return true; }
         if (!this.index.size) return false;
         const folded = foldMessage(message);
-        const landed = this.index.byYou.get(folded);
+        const landed = this.index.byYou.get(folded) || this.learnedSpell(this.messages.you.get(folded));
         if (landed) return this.landOnYou(landed, folded, at);
-        const faded = this.index.byWearOff.get(folded);
+        const faded = this.index.byWearOff.get(folded) || this.learnedSpell(this.messages.off.get(folded));
         if (faded) return this.fadeOnYou(faded, at);
-        return this.landOnOther(message, folded, at);
+        return this.landOnOther(message, folded, at) || this.fuzzyFade(message, folded, at) || this.fuzzyLand(message, folded, at);
+    }
+
+    learnedSpell(name) { const spell = name && this.index.byName.get(name.toLowerCase()); return spell ? [spell] : null; }
+    remember(kind, folded, name) {
+        const map = this.messages[kind];
+        if (map.get(folded) === name) return;
+        map.delete(folded); map.set(folded, name);
+        while (map.size > MAX_MESSAGES) map.delete(map.keys().next().value);
+        this.write(MESSAGES_KEY, { you:Object.fromEntries(this.messages.you), off:Object.fromEntries(this.messages.off) });
+    }
+
+    // You cast a spell and, within a few seconds, a "You…/Your…" line arrives
+    // that is close to the wiki's wording but not identical (e.g. "resistant
+    // to fire" vs the wiki's "resistant from fire"). Accept and remember it.
+    fuzzyLand(message, folded, at) {
+        if (!/^you(?:r)?\b/i.test(message) || FADE_LINE.test(message) || /\(\w+\)|damage|hit points|healed/i.test(message)) return false;
+        for (let index = this.myCasts.length - 1; index >= 0; index -= 1) {
+            const cast = this.myCasts[index];
+            if (at - cast.at > FUZZY_CAST_MS) break;
+            const spell = this.index.byName.get(cast.name.toLowerCase()) || this.index.byName.get(cast.base.toLowerCase());
+            if (!spell?.castOnYou || similarity(message, spell.castOnYou) < 0.6) continue;
+            this.remember('you', folded, spell.name);
+            return this.landOnYou([spell], folded, at);
+        }
+        return false;
+    }
+
+    // A "…fades." line the wiki words differently: pick the active effect on
+    // you whose wiki wear-off text or name shares the most words with it.
+    fuzzyFade(message, folded, at) {
+        if (!FADE_LINE.test(message)) return false;
+        let best = null, score = 0;
+        for (const effect of this.effects.values()) {
+            if (effect.target !== 'You') continue;
+            const spell = this.index.byName.get((effect.spell || effect.name).toLowerCase());
+            const value = Math.max(similarity(message, spell?.wearsOff || ''), similarity(message.replace(FADE_LINE, ''), effect.name), similarity(message, effect.name));
+            if (value > score) { score = value; best = spell; }
+        }
+        // Only a strong match is used and remembered; a wrong guess would stick.
+        if (!best || score < 0.75) return false;
+        this.remember('off', folded, best.name);
+        return this.fadeOnYou([best], at);
     }
 
     landOnYou(candidates, folded, at) {
