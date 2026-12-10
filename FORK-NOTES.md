@@ -9,8 +9,9 @@ Built on Eye of Zomm 1.0.21. Two branches:
 
 ## `alert-upgrades` (includes auto-hide)
 - **Trigger priority.** Normal; High (attention tone first, full volume); Critical (distinct voice,
-  repeats every few seconds until acknowledged, expires after 3 minutes).
-- **Acknowledge** by tapping the alert board, the global hotkey Ctrl+Alt+A, or Triggers → Running.
+  spoken once, flashes on the alert board and clears on its own after `alertSeconds`, default 8).
+  Repeating the voice is optional per trigger (`repeatSeconds`, 0 = off, the default).
+- **Clear early** (optional) by tapping the alert board, Ctrl+Alt+A, or Triggers → Running.
 - **Collapse repeats**: a burst of the same trigger speaks once and shows "×N".
 - **Stop countdown of another trigger** (e.g. Charm break ends "Charm held").
 - **Count-up timers** (show time elapsed), used for "Charm held".
@@ -19,7 +20,7 @@ Built on Eye of Zomm 1.0.21. Two branches:
   reports hits, last match and never-matched triggers. Nothing fires. Uses a new read-only
   `/api/log-tail` route that does not touch the live reader.
 - **Alert board** (Settings → Alert board): opaque full-screen window on a chosen monitor
-  (built for a Corsair XENEON EDGE, 2560×720). Critical alerts flash red until tapped, timers as
+  (built for a Corsair XENEON EDGE, 2560×720). Critical alerts flash red for a few seconds, timers as
   big bars, recent alerts list, current fight DPS. Double-tap empty space opens the main app.
 - `trigger-packs/EQL-Warrior-Druid-Enchanter-triggers.json`: starter pack using EverQuest Legends
   wording (charm spells, "worn off of <target>", "too far away", etc.).
