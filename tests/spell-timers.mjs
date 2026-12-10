@@ -119,14 +119,16 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     const board = boardSnapshot({ session:{ spells:{ catalog:{ count:3 }, harmful:[{ id:'1', name:'<b>', target:'You', remainingMs:5000, durationMs:9000, estimated:true, fresh:true, message:'secret' }],
         buffs:Array.from({ length:30 }, (_, i) => ({ id:`b${i}`, name:`Buff ${i}`, target:'You', remainingMs:1000 * i, durationMs:60000 })), mine:[] },
         stats:{ active:true, xpPerHour:6.8, toLevelMinutes:626, toLevelKnown:true, killsPerHour:14, coinPerHour:25974, lastTell:{ from:'Bob', text:'hi', at:4 } } } });
-    assert.equal(board.onYou.buffs.length, 16, 'Lists are bounded');
+    assert.equal(board.onYou.buffs.length, 30, 'Lists are bounded');
     assert(!('message' in board.onYou.harmful[0]), 'Internal match text never reaches the board');
     assert.equal(board.spellsReady, true); assert.equal(board.lastTell.from, 'Bob'); assert.equal(board.stats.coinPerHour, 25974);
     const row = effectRow(board.onYou.harmful[0], 'harmful');
     assert(row.includes('&lt;b&gt;') && row.includes('fresh') && row.includes('~</span>0:05'));
-    assert.match(effectList(board.onYou.buffs, 'buff', 0, 3), /\+12 more/, 'Expired rows are skipped and the rest summarized');
+    assert.match(effectList(board.onYou.buffs, 'buff', 0, 3), /\+26 more/, 'Expired rows are skipped and the rest summarized');
     assert.match(statsList(board.stats), /XP \/ hour<\/dt><dd>6.8%.*To level<\/dt><dd>10h\+.*25p/);
     assert.equal(statsList({ active:false }), '');
+    const sorted = effectList([{ id:'a', name:'Long', remainingMs:900000, durationMs:960000 }, { id:'b', name:'Short', remainingMs:30000, durationMs:960000 }, { id:'c', name:'Mid', remainingMs:300000, durationMs:960000 }], 'buff');
+    assert.deepEqual([...sorted.matchAll(/class="name">(\w+)</g)].map(match => match[1]), ['Short', 'Mid', 'Long'], 'Least time left is on top');
 }
 
 // --- Catalog download (fake wiki) ----------------------------------------------------
