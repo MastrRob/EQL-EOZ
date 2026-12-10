@@ -6,6 +6,7 @@
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
 import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName, stems } from './spell-catalog-core.js';
+import { splitRank, rankDurationFactor, healingKind, durationTicksAt, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
@@ -76,9 +77,23 @@ export class SpellTracker {
 
     // Longest of: the wiki value at this caster level, and the longest this
     // spell has actually lasted here (wiki pages are sometimes too short).
-    duration(spell, mine) {
-        const wiki = durationAt(spell.duration, mine ? this.level() : 0);
+    // castName carries the rank ("Entrancing Lights III"): +10% per rank, or
+    // +5% for heals, nukes and DoTs (rules from the game client, see spellbook-core).
+    duration(spell, mine, castName = '') {
+        const bookSpell = this.book?.get(spell.name.toLowerCase()) || null;
+        let wiki = durationAt(spell.duration, mine ? this.level() : 0);
+        if (!wiki && bookSpell && !spell.open) {
+            const ticks = durationTicksAt(bookSpell.durationFormula, bookSpell.durationTicks, (mine && this.level()) || 60);
+            if (ticks && ticks < PERMANENT_TICKS) wiki = ticks * TICK_MS;
+        }
+        const { base, rank } = splitRank(castName);
+        if (wiki && rank && base.toLowerCase() === spell.name.toLowerCase()) wiki = Math.round(wiki * rankDurationFactor(rank, bookSpell ? healingKind(bookSpell) : false));
         return Math.max(wiki, this.learned.get(spell.name.toLowerCase()) || 0);
+    }
+    setBook(book) {
+        const map = new Map();
+        for (const spell of Object.values(book?.spells || {})) if (spell?.name) map.set(String(spell.name).toLowerCase(), spell);
+        this.book = map.size ? map : null;
     }
     spellNamed(name) { return this.index.byName.get(String(name || '').toLowerCase()) || this.index.bySquash?.get(squashName(name)) || null; }
     castSpell(cast) { return this.spellNamed(cast.name) || this.spellNamed(cast.base); }
@@ -97,6 +112,7 @@ export class SpellTracker {
         for (let index = list.length - 1; index >= 0; index -= 1) {
             const cast = list[index];
             if (at - cast.at > CAST_WINDOW_MS) break;
+            if (names.has(cast.name.toLowerCase()) || names.has(cast.base.toLowerCase())) this.matchedCast = cast.name;
             if (names.has(cast.name.toLowerCase()) || names.has(cast.base.toLowerCase())) return candidates.find(spell => spell.name.toLowerCase() === cast.name.toLowerCase() || spell.name.toLowerCase() === cast.base.toLowerCase());
         }
         return null;
@@ -200,7 +216,7 @@ export class SpellTracker {
         // Started at the cast when we saw it, otherwise at this first tick.
         const cast = [...this.myCasts].reverse().find(item => at - item.at <= CAST_WINDOW_MS && (this.castSpell(item) === spell));
         const startedAt = cast ? cast.at : at;
-        const durationMs = this.duration(spell, true);
+        const durationMs = this.duration(spell, true, cast?.name || spellName);
         if (!durationMs || startedAt + durationMs <= at) return false;
         this.put({ key, id:`effect-${at}-${this.sequence += 1}`, group:'mine', name:spellName, spell:spell.name, target, startedAt, endsAt:startedAt + durationMs, durationMs,
             estimated:!cast, ambiguous:false, alternatives:[], reminded:true, message:'' });
@@ -218,6 +234,7 @@ export class SpellTracker {
     }
 
     landOnYou(candidates, folded, at) {
+        this.matchedCast = '';
         const mine = this.recentCast(this.myCasts, candidates, at);
         const theirs = mine ? null : this.recentCast(this.otherCasts, candidates, at);
         // Quick Buff lands your own buffs without "You begin casting" lines.
@@ -228,7 +245,7 @@ export class SpellTracker {
         const names = [...new Set(candidates.map(item => item.name))];
         const ambiguous = !mine && !theirs && !quick && names.length > 1;
         const group = spell.harmful ? 'harmful' : 'buffs';
-        const known = this.duration(spell, Boolean(mine || quick));
+        const known = this.duration(spell, Boolean(mine || quick), mine ? this.matchedCast : '');
         const open = !known && spell.open === true;
         const durationMs = known || (open ? OPEN_MS : 0);
         if (!durationMs) return false;
@@ -267,7 +284,7 @@ export class SpellTracker {
             const target = message.slice(0, Math.max(0, message.length - spell.castOnOther.length)).trim().replace(/[.!]+$/, '').trim() ||
                 message.slice(0, message.toLowerCase().lastIndexOf(suffix.split(' ')[0])).trim();
             if (!target || target.length > 80 || /^you$/i.test(target)) continue;
-            const known = this.duration(spell, true), open = !known && spell.open === true, durationMs = known || (open ? OPEN_MS : 0);
+            const known = this.duration(spell, true, cast.name), open = !known && spell.open === true, durationMs = known || (open ? OPEN_MS : 0);
             if (!durationMs) return false;
             this.put({ key:`mine:${baseSpellName(spell.name).toLowerCase()}:${target.toLowerCase()}`, id:`effect-${at}-${this.sequence += 1}`, group:'mine',
                 name:cast.name, spell:spell.name, target, startedAt:at, endsAt:at + durationMs, durationMs, open, estimated:false, ambiguous:false, alternatives:[], reminded:true, message:'' });
