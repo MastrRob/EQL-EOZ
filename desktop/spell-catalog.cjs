@@ -5,7 +5,8 @@
 
 const fsp = require('node:fs/promises');
 
-const SCHEMA = 1;
+// 2: adds Spellpagesmart pages and permanent/instant flags; older copies are re-downloaded.
+const SCHEMA = 2;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_LIST_PAGES = 30;       // 30 × 500 titles
 const BATCH = 50;                // MediaWiki anonymous title limit per query
