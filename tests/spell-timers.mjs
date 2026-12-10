@@ -96,6 +96,32 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125 });
 }
 
+// --- Wiki-vs-game wording and the second template --------------------------------
+{
+    const smart = parseSpellPage("{{Spellpagesmart|\n| spellname = Test Resist\n| spell_type = Resist Buff\n| duration = 1 hour 12 minutes 24 seconds\n| msg_cast_on_you = You feel resistant from frost.\n| msg_cast_on_other = Someone is resistant to frost.\n| msg_wears_off = Your resist frost fades.\n}}");
+    assert.equal(smart.name, 'Test Resist', 'Spellpagesmart pages are read too');
+    assert.equal(smart.duration.maxMs, (3600 + 12 * 60 + 24) * 1000, 'Hours, minutes and seconds add up');
+    const memo = new Map(), store = { getItem:key => memo.get(key) ?? null, setItem:(key, value) => memo.set(key, value) };
+    const t = new SpellTracker({ now:() => clock, storage:store }); t.setCatalog([...spells, smart]);
+    say(t, 'You begin casting Test Resist.'); clock += 2000;
+    assert.equal(say(t, 'Your Test Bracer (Exaltation) feels alive with frost.'), false, 'Item proc lines are never learned');
+    assert.equal(say(t, 'You feel resistant to frost.'), true, 'Close wording after your own cast is accepted');
+    assert.equal(t.snapshot().buffs[0].name, 'Test Resist');
+    clock += 5000; assert.equal(say(t, 'Your frost resistance fades.'), true, 'A differently worded fade matches by its words');
+    assert.equal(t.snapshot().buffs.length, 0);
+    const saved = JSON.parse(memo.get('eye-of-zomm-spell-messages-v1'));
+    assert.equal(saved.you['you feel resistant to frost'], 'Test Resist'); assert.equal(saved.off['your frost resistance fades'], 'Test Resist');
+    // Learned wording works later without a cast, and survives a restart.
+    const again = new SpellTracker({ now:() => clock, storage:store }); again.setCatalog([...spells, smart]);
+    clock += 60000; assert.equal(say(again, 'You feel resistant to frost.'), true);
+    assert.equal(say(again, 'Your frost resistance fades.'), true);
+    // Unrelated "fades" lines with no matching effect are ignored.
+    assert.equal(say(again, 'Your aura of nothing fades.'), false);
+    // Close wording without a recent cast is not guessed.
+    const fresh = new SpellTracker({ now:() => clock }); fresh.setCatalog([...spells, smart]);
+    assert.equal(say(fresh, 'You feel resistant to frost.'), false);
+}
+
 // --- Session stats -----------------------------------------------------------------
 {
     let now = 0; const stats = new SessionStats({ now:() => now });
@@ -145,6 +171,7 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     const status = await store.refresh();
     assert.equal(status.count, 3); assert.equal(status.stale, false);
     assert.equal(requests[0].eititle, 'Template:Spellpage'); assert.equal(requests[1].eicontinue, '0|3', 'Follows continuation');
+    assert(requests.some(item => item.eititle === 'Template:Spellpagesmart'), 'Both spell templates are listed');
     assert.equal(requests.filter(item => item.prop === 'revisions').length, 1, 'Pages are fetched in batches');
     assert.equal(files.get('/spells.json').spells[0].name, 'Test Slow');
     assert(requests.every(item => !('token' in item) && !item.action?.startsWith('edit')), 'Read-only queries');
