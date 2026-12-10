@@ -18,6 +18,10 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
         <div class="spell-grid">
             <label class="check-control"><input type="checkbox" data-spell="enabled"> Track spells automatically</label>
             <label class="check-control"><input type="checkbox" data-spell="announceHarmful"> Say harmful effects on me</label>
+            <fieldset class="spell-overlay-groups"><legend>Show in the Triggers overlay</legend>
+            <label class="check-control"><input type="checkbox" data-spell="overlayHarmful"> Harmful on me</label>
+            <label class="check-control"><input type="checkbox" data-spell="overlayBuffs"> Buffs on me</label>
+            <label class="check-control"><input type="checkbox" data-spell="overlayMine"> My spells on mobs</label></fieldset>
             <label>Buff ending reminder <select data-spell="buffReminderSeconds"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label>
             <label>My level <input type="number" min="0" max="125" data-spell="level" placeholder="Auto"></label>
         </div>
@@ -30,6 +34,7 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
         const settings = state.settings || {};
         $('[data-spell="enabled"]').checked = settings.enabled !== false;
         $('[data-spell="announceHarmful"]').checked = settings.announceHarmful !== false;
+        for (const name of ['overlayHarmful', 'overlayBuffs', 'overlayMine']) $(`[data-spell="${name}"]`).checked = settings[name] !== false;
         $('[data-spell="buffReminderSeconds"]').value = String(settings.buffReminderSeconds ?? 60);
         const level = $('[data-spell="level"]');
         if (root.ownerDocument?.activeElement !== level) level.value = settings.level ? String(settings.level) : '';
