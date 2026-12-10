@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eye of Zomm alert board</title>
+<link rel="stylesheet" href="./alert-board.css">
+</head>
+<body>
+<main id="board" class="board" aria-label="Eye of Zomm alert board">
+    <section class="board-alert" id="board-alert" aria-live="assertive">
+        <div class="board-status" id="board-status">
+            <p class="board-kicker" id="board-who">Waiting for Eye of Zomm…</p>
+            <p class="board-clear" id="board-clear">All clear</p>
+            <p class="board-fight" id="board-fight"></p>
+        </div>
+        <button type="button" class="board-critical" id="board-critical" hidden>
+            <span class="board-critical-label" id="board-critical-label"></span>
+            <span class="board-critical-more" id="board-critical-more"></span>
+            <span class="board-critical-hint" id="board-critical-hint">Tap to acknowledge</span>
+        </button>
+    </section>
+    <section class="board-timers" aria-label="Countdowns">
+        <h2>Timers</h2>
+        <div id="board-timers" class="board-timer-list"></div>
+    </section>
+    <section class="board-recent" aria-label="Recent alerts">
+        <h2>Recent</h2>
+        <div id="board-notice" class="board-notice"></div>
+        <ol id="board-recent" class="board-recent-list"></ol>
+    </section>
+</main>
+<script type="module" src="./alert-board.js"></script>
+</body>
+</html>

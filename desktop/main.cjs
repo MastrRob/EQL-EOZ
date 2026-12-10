@@ -36,6 +36,7 @@ const { DropObservationHost } = require('./drop-observation-host.cjs');
 const { createObservationStartup } = require('./drop-observation-startup.cjs');
 const { IconFinderHost } = require('./icon-finder-host.cjs');
 const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
+const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { RendererDrain } = require('./renderer-drain.cjs');
 const { ShareHost } = require('./share-host.cjs');
 const { CharacterStorage } = require('./character-storage.cjs');
@@ -71,6 +72,7 @@ let port = DEFAULT_PORT;
 let appUpdater = null;
 let overlayHost = null;
 let gameFocusWatcher = null;
+let alertBoardHost = null;
 let featureControls=null,featureRegistry=null;
 const featureEnabled=id=>featureControls?featureControls.enabled(id):false;
 const featureLease=id=>featureControls?featureControls.lease(id):()=>false;
@@ -261,6 +263,8 @@ function configPath() {
 function packStatePath() {
     return path.join(userDataDir(), 'eye-of-zomm-pack-state.json');
 }
+
+function alertBoardPreferencesPath() { return path.join(userDataDir(), 'eye-of-zomm-alert-board.json'); }
 
 function overlayPreferencesPath() {
     return path.join(userDataDir(), 'eye-of-zomm-overlays.json');
@@ -741,6 +745,22 @@ async function readLogWindow(offsetValue) {
     }
 }
 
+// Check my log: a read-only tail of the active log for the trigger scanner.
+// It never moves the live reader's offset, context history or contributions.
+const LOG_TAIL_BYTES = 2 * 1024 * 1024;
+async function readLogTail() {
+    const logPath = await resolveLogPath();
+    if (!logPath || !fs.existsSync(logPath)) return { logExists:false, text:'' };
+    const handle = await fsp.open(logPath, 'r');
+    try {
+        const length = (await handle.stat()).size;
+        const startOffset = Math.max(0, length - LOG_TAIL_BYTES);
+        const { text } = await readLogBytes(handle, { startOffset, length, maxBytes:LOG_TAIL_BYTES });
+        // Drop a partial first line when the window starts mid-file.
+        return { logExists:true, text:startOffset ? text.slice(text.indexOf('\n') + 1) : text, truncated:startOffset > 0 };
+    } finally { await handle.close(); }
+}
+
 async function automaticWikiCatalog(){
     const installed=productionPackPath(),file=fs.existsSync(installed)?installed:bundledBootstrapPath();
     const stat=await fsp.stat(file).catch(()=>null);
@@ -968,6 +988,7 @@ async function requestHandler(req, res) {
         if(['/api/eq-files','/api/eq-file'].includes(pathname)&&!featureEnabled('map'))return sendJson(res,403,{code:'feature-disabled',error:'Live Map is disabled in Settings.'});
         if (pathname === '/api/info') return sendJson(res, 200, await apiInfo());
         if (pathname === '/api/log') return sendJson(res, 200, await readLogWindow(url.searchParams.get('offset')));
+        if (pathname === '/api/log-tail') { if(!featureEnabled('triggers'))return sendJson(res,403,{code:'feature-disabled',error:'Triggers are disabled in Settings.'}); return sendJson(res, 200, await readLogTail()); }
         if (pathname === '/api/eq-files') return sendJson(res, 200, await eqFileManifest());
         if (pathname === '/api/eq-file') {
             const body = await readEqFile(url.searchParams.get('path'), {mapOnly:url.searchParams.get('surface') === 'overlay-map'});
@@ -1223,12 +1244,20 @@ async function bootstrap() {
         readPreferences:() => readJson(overlayPreferencesPath(), {}),
         isPanelEnabled:id=>featureRegistry.featurePanelEnabled(featureControls.snapshot().features,id),
         getFeatureState:()=>featureControls.snapshot().features,
-        writePreferences:preferences => atomicWriteJson(overlayPreferencesPath(), preferences)
+        writePreferences:preferences => atomicWriteJson(overlayPreferencesPath(), preferences),
+        onSnapshot:snapshot => alertBoardHost?.update(snapshot),
+        onUnavailable:() => alertBoardHost?.markUnavailable()
     });
     await overlayHost.initialize();
     // Hide overlays while another app is in front (Settings → Native overlays).
     gameFocusWatcher = new GameFocusWatcher({ onChange:focused => overlayHost?.setGameFocus(focused), warn:message => console.warn(message) });
     gameFocusWatcher.start();
+    // Opaque full-screen alert board on a chosen monitor (Settings → Alert board).
+    alertBoardHost = new AlertBoardHost({ electron, origin:`http://${HOST}:${port}`, getMainWindow:() => windowRef, showMain:showMainWindow,
+        sendCommand:command => overlayHost?.sendSessionCommand(command),
+        readPreferences:() => readJson(alertBoardPreferencesPath(), {}), writePreferences:preferences => atomicWriteJson(alertBoardPreferencesPath(), preferences),
+        warn:message => console.warn(message) });
+    await alertBoardHost.initialize().catch(error => console.warn('[Eye of Zomm] alert board:', error));
     // Previous releases cached unversioned HTML/JS for an hour. Discard that
     // cache on upgrade so the new executable also displays its new interface.
     recordStartupStage('frontend-cache');
@@ -1419,7 +1448,7 @@ app.on('before-quit', event => {
             quitting=false;rendererDrain.resume();
             dialog.showErrorBox('Eye of Zomm could not save pending observations','The app has been left open. Check available disk space and try closing it again.');return;
         }
-        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
+        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();alertBoardHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
         try { server?.close(); } catch {}
         await Promise.allSettled([windowPlacement?.dispose(),configWriteQueue,overlayHost?.writeQueue,captureHost?.dispose(),wikiHost?.client.persistChain,characterRepository?.close(),characterStorage?.close(),observationHost?.close()]);
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();

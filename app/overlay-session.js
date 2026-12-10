@@ -5,7 +5,7 @@ import { compactCombatants } from './combatants.js';
 const STORAGE_KEY = 'eql-eye-of-zomm-timers-v1';
 const text = (value, limit = 240) => String(value ?? '').slice(0, limit);
 const amount = value => Number.isFinite(Number(value)) ? Number(value) : 0;
-const TIMER_ACTIONS = new Set(['save-definition', 'remove-definition', 'fire-definition', 'start', 'pause', 'resume', 'reset', 'cancel', 'delete', 'create-spawn', 'reset-swing', 'set-swing-enabled', 'set-swing-delay', 'set-zone', 'cancel-all']);
+const TIMER_ACTIONS = new Set(['acknowledge', 'import-definitions', 'save-definition', 'remove-definition', 'fire-definition', 'start', 'pause', 'resume', 'reset', 'cancel', 'delete', 'create-spawn', 'reset-swing', 'set-swing-enabled', 'set-swing-delay', 'set-zone', 'cancel-all']);
 
 function eventSummary(event) {
     const result = {};
@@ -229,6 +229,12 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             return snapshot;
         },
         testTimer:(definition,line) => engine.preview(definition,line),
+        exportTriggers:() => engine.exportDefinitions(),
+        async scanLog(text) {
+            if (disposed) throw new Error('The timer session has closed.');
+            if (!featureEnabled(availability,'triggers')) throw new Error('Triggers are disabled in Settings.');
+            return engine.scanLines(String(text || '').split('\n'));
+        },
         consume(event, context) {
             const result = engine.consume(event, context);
             if (result?.then) void result.then(scheduleFlush).catch(scheduleFlush);
