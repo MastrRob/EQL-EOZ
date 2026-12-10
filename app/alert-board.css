@@ -6,10 +6,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 .board{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.2fr) minmax(0,.85fr);gap:calc(18px*var(--scale));height:100vh;padding:calc(18px*var(--scale))}
 section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:calc(16px*var(--scale)) calc(20px*var(--scale));min-height:0;overflow:hidden;display:flex;flex-direction:column}
 h2{margin:0 0 calc(10px*var(--scale));font-size:calc(18px*var(--scale));letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
-.board-alert{position:relative;padding:0;justify-content:center}
-.board-status{padding:calc(20px*var(--scale)) calc(28px*var(--scale))}
+.board-onyou{position:relative}
+.board-head{margin-bottom:calc(8px*var(--scale))}
 .board-kicker{margin:0;color:var(--muted);font-size:calc(22px*var(--scale))}
-.board-clear{margin:calc(6px*var(--scale)) 0;font-size:calc(64px*var(--scale));font-weight:700;color:var(--green);line-height:1.05}
+.board-clear{margin:auto 0;font-size:calc(52px*var(--scale));font-weight:700;color:var(--green);line-height:1.05}
+.board-clear[hidden]{display:none}
 .board-fight{margin:0;font-size:calc(26px*var(--scale));color:var(--gold);font-variant-numeric:tabular-nums}
 .board-critical{position:absolute;inset:0;border:0;border-radius:14px;background:var(--red);color:#fff;font:inherit;text-align:left;padding:calc(22px*var(--scale)) calc(28px*var(--scale));display:flex;flex-direction:column;justify-content:center;gap:calc(8px*var(--scale));cursor:pointer;animation:pulse 1s ease-in-out infinite;touch-action:manipulation}
 .board-critical[hidden]{display:none}
@@ -18,7 +19,7 @@ h2{margin:0 0 calc(10px*var(--scale));font-size:calc(18px*var(--scale));letter-s
 .board-critical-hint{font-size:calc(20px*var(--scale));opacity:.8}
 @keyframes pulse{0%,100%{background:var(--red)}50%{background:var(--red-deep)}}
 @media (prefers-reduced-motion:reduce){.board-critical{animation:none}}
-.board-timer-list{display:grid;grid-auto-rows:minmax(0,1fr);gap:calc(10px*var(--scale));flex:1;min-height:0}
+.board-timer-list{display:grid;grid-auto-rows:minmax(calc(48px*var(--scale)),auto);gap:calc(8px*var(--scale));flex:none}
 .board-timer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:10px;background:#111b27;overflow:hidden;padding:0 calc(18px*var(--scale));min-height:calc(48px*var(--scale))}
 .board-timer-fill{position:absolute;inset:0 auto 0 0;width:var(--fill,0%);background:var(--timer-color,#3f8f6a);opacity:.42;transition:width .25s linear}
 .board-timer-label,.board-timer-value{position:relative;font-size:calc(30px*var(--scale));font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -35,3 +36,31 @@ h2{margin:0 0 calc(10px*var(--scale));font-size:calc(18px*var(--scale));letter-s
 .board-recent-list li.high span:first-child{color:var(--gold)}
 /* Tall or narrow screens stack the columns. */
 @media (max-aspect-ratio:3/2){.board{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}.board-alert{min-height:30vh}}
+
+/* On-you effects and your spells on targets */
+.board-effects{display:flex;flex-direction:column;gap:calc(5px*var(--scale));margin-bottom:calc(8px*var(--scale))}
+.board-effect{position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:calc(5px*var(--scale)) calc(12px*var(--scale));border-radius:8px;background:#111b27;overflow:hidden;font-size:calc(24px*var(--scale))}
+.board-effect-fill{position:absolute;inset:0 auto 0 0;width:var(--fill,0%);background:var(--fx,#2d6a4f);opacity:.35}
+.board-effect span{position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.board-effect .name{flex:1}
+.board-effect .value{flex:none;font-variant-numeric:tabular-nums;color:var(--gold);font-weight:650}
+.board-effect.harmful{--fx:#b3392f;border-left:5px solid var(--red)}
+.board-effect.harmful .name{color:#ffb3ab;font-weight:700}
+.board-effect.harmful.fresh{animation:fxpulse .8s ease-in-out 4}
+.board-effect.buff{--fx:#2d6a4f}
+.board-effect.buff.low .value{color:#ff8a7f}
+.board-effect.mine{--fx:#3f6fa8}
+.board-effect .est{color:var(--muted);font-weight:400}
+.board-more{color:var(--muted);font-size:calc(18px*var(--scale));margin:0}
+@keyframes fxpulse{50%{background:#5b0f0b}}
+.board-mine{overflow:hidden}
+#board-mine-title{margin-top:calc(12px*var(--scale))}
+#board-mine-title[hidden]{display:none}
+/* Session stats and last tell */
+.board-tell{margin-top:auto;background:#1a2433;border-left:4px solid #6aa7e8;border-radius:6px;padding:6px 10px;font-size:calc(20px*var(--scale))}
+.board-tell[hidden]{display:none}
+.board-tell strong{color:#9cc8f5}
+.board-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;margin:10px 0 0;font-size:calc(19px*var(--scale))}
+.board-stats div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid #18222e;padding-top:4px}
+.board-stats dt{color:var(--muted)}
+.board-stats dd{margin:0;font-variant-numeric:tabular-nums;font-weight:650}
