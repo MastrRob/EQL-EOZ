@@ -247,6 +247,8 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             return spells.catalogInfo?.count ? { ...report, spellLines:spells.unrecognized(lines, 30) } : report;
         },
         getSpells:() => spells.snapshot(now()),
+        getSpellKnowledge:() => ({ learned:Object.fromEntries(spells.learned), you:Object.fromEntries(spells.messages.you), off:Object.fromEntries(spells.messages.off) }),
+        setSpellBook(book) { spells.setBook(book); },
         getStats:() => stats.snapshot(now()),
         setSpellCatalog(list, info) { spells.setCatalog(list, info); },
         setSpellSettings(value) { const result = spells.setSettings(value); void publish(); return result; },

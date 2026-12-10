@@ -6,7 +6,7 @@ export const FEATURE_CATALOG = Object.freeze([
     {id:'items',label:'Item browser',description:'Browse and compare cached wiki items.',views:['items'],panels:[]},
     {id:'drops',label:'Drop history',description:'Record and display this session’s personal loot history.',views:['drops'],panels:[]},
     {id:'combat',label:'Combat parsing',description:'Damage, healing, encounters and the Parse overlay.',views:['combat'],panels:['parse']},
-    {id:'triggers',label:'Triggers and timers',description:'Log triggers, countdowns, alerts and the Timers overlay.',views:['timers'],panels:['timers']},
+    {id:'triggers',label:'Triggers and timers',description:'Log triggers, countdowns, alerts and the Timers overlay.',views:['timers','spells'],panels:['timers']},
     {id:'contributions',label:'Wiki contributions',description:'Discoveries, contribution drafts and automatic or reviewed wiki publishing.',views:['contribute'],panels:[]},
     {id:'character',label:'Character',description:'Private inventories, Character statistics and sharing.',views:['character'],panels:[]},
     {id:'overlays',label:'Overlay windows',description:'All independent native overlay windows.',views:[],panels:[]},
