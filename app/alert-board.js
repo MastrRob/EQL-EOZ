@@ -38,7 +38,8 @@ export function effectRow(effect, kind, elapsed = 0) {
     return `<div class="board-effect ${kind}${effect.fresh ? ' fresh' : ''}${low ? ' low' : ''}" style="--fill:${fill.toFixed(1)}%"><i class="board-effect-fill"></i><span class="name">${label}</span><span class="value">${estimate}${clock(remaining)}</span></div>`;
 }
 export function effectList(list = [], kind, elapsed = 0, limit = 8) {
-    const shown = list.filter(effect => effect.remainingMs - elapsed > 0);
+    // Least time left on top, re-sorted on every draw.
+    const shown = list.filter(effect => effect.remainingMs - elapsed > 0).sort((left, right) => left.remainingMs - right.remainingMs);
     return shown.slice(0, limit).map(effect => effectRow(effect, kind, elapsed)).join('') + (shown.length > limit ? `<p class="board-more">+${shown.length - limit} more</p>` : '');
 }
 export function statsList(stats) {
