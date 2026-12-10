@@ -121,9 +121,11 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.equal(say(again, 'Your frost resistance fades.'), true);
     // Unrelated "fades" lines with no matching effect are ignored.
     assert.equal(say(again, 'Your aura of nothing fades.'), false);
-    // Close wording without a recent cast is not guessed.
+    // Without a recent cast, only wording whose every word matches is accepted;
+    // partly similar lines are not guessed.
     const fresh = new SpellTracker({ now:() => clock }); fresh.setCatalog([...spells, smart]);
-    assert.equal(say(fresh, 'You feel resistant to frost.'), false);
+    assert.equal(say(fresh, 'You feel resistant to frost.'), true);
+    assert.equal(say(fresh, 'You feel resistant to ice.'), false);
 }
 
 // --- Session stats -----------------------------------------------------------------
@@ -232,6 +234,21 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert(html.includes('Lingering Chill') && !html.includes('Hidden'), 'Groups follow their checkboxes');
     assert(html.includes('a &lt;gnoll&gt;') && /Charm → a gnoll pup<\/span><span class="timer-value">on/.test(html), 'Escaped, permanent shows on');
     assert(html.indexOf('Mesmerize') < html.indexOf('Charm'), 'Least time left first');
+    // DoT with no landing line starts at its first tick; kills clear timers but keep mez.
+    const dots = parseSpellPage(smart('Bug Swarm', 'Detrimental', '1 minute', 'You are stung.', 'The bugs leave.'));
+    const mez = parseSpellPage(smart('Entrancing Glow', 'Detrimental', '24 seconds', 'You see lights.', 'The lights fade.'));
+    const resist = parseSpellPage(smart('Frost Guard', 'Resist Buff', '36 minutes', 'You feel resistant from cold.', 'Your cold resistance fades.'));
+    const t2 = new SpellTracker({ now:() => now }); t2.setCatalog([dots, mez, resist]);
+    t2.consume('You begin casting Bug Swarm.', now);
+    t2.consume('A gnoll has taken 200 damage from your Bug Swarm.', now += 6000);
+    const swarm = t2.snapshot(now).mine.find(effect => effect.name === 'Bug Swarm');
+    assert(swarm && swarm.remainingMs <= 54000 && swarm.estimated === false, 'DoT timer starts from the cast');
+    t2.effects.set('mine:entrancing glow:a gnoll', { key:'mine:entrancing glow:a gnoll', id:'m', group:'mine', name:'Entrancing Glow', spell:'Entrancing Glow', target:'a gnoll', startedAt:now, endsAt:now + 20000, durationMs:24000, alternatives:[] });
+    t2.consume('A gnoll has been slain by Pet00!', now += 1000);
+    assert.deepEqual(t2.snapshot(now).mine.map(effect => effect.name), ['Entrancing Glow'], 'DoT cleared on death; mez kept (could be a same-named add)');
+    t2.consume('You feel resistant to cold.', now += 1000);
+    assert.equal(t2.snapshot(now).buffs[0]?.name, 'Frost Guard', 'Same words with different glue still match');
+
     assert.equal(renderSpellGroups({ enabled:false, harmful:[{ name:'x', remainingMs:1 }] }), '');
 }
 
@@ -246,16 +263,21 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     step('A gnoll pup told you, \'Attacking a gnoll pup Master.\'');
     assert.equal(fight.target(at), 'a gnoll pup', 'Pet attacking a same-named mob names the mob');
     step('', { type:'combatant-damage', actor:'a gnoll pup', target:'a gnoll scout', amount:100 });
-    assert.equal(fight.target(at), 'a gnoll scout');
-    step('', { type:'damage', victim:'a gnoll guard', amount:50 });
+    assert.equal(fight.target(at), 'a gnoll pup', 'The pet only names the fight until you act');
+    step('', { type:'damage', victim:'a gnoll archer', amount:5, kind:'damage-shield' });
+    assert.equal(fight.target(at), 'a gnoll pup', 'Damage shield hits on attackers are not your target');
+    step('', { type:'damage', victim:'a gnoll guard', amount:50, kind:'melee', skill:'slash' });
     assert.equal(fight.target(at), 'a gnoll guard', 'Your own target wins');
     step('', { type:'combatant-damage', actor:'a gnoll pup', target:'a gnoll scout', amount:100 });
     assert.equal(fight.target(at), 'a gnoll guard', 'The pet does not steal focus while you are hitting');
     step('', { type:'combatant-damage', actor:'a gnoll archer', target:'a gnoll pup', amount:30 });
-    const snap = fight.snapshot(at);
-    assert.equal(snap.pet, 'a gnoll pup');
-    assert.deepEqual([snap.fight.you, snap.fight.pet], [50, 200], 'Pet damage is split out');
-    assert.equal(snap.fight.totalDps, Math.round(250 / snap.fight.seconds));
+    assert.equal(fight.snapshot(at).pet, 'a gnoll pup');
+    step('You cleave a gnoll archer for 9 points of damage.', { type:'damage', victim:'a gnoll archer', amount:9, kind:'melee', skill:'cleave' });
+    step('You slash a gnoll archer for 9 points of damage. (Riposte)', { type:'damage', victim:'a gnoll archer', amount:9, kind:'melee', skill:'slash' });
+    assert.equal(fight.target(at), 'a gnoll guard', 'Cleave splash and ripostes do not move your target');
+    const snap2 = fight.snapshot(at);
+    assert.deepEqual([snap2.fight.you, snap2.fight.pet], [73, 200], 'Pet damage is split out; all your damage counts');
+    assert.equal(snap2.fight.totalDps, Math.round(273 / snap2.fight.seconds));
     step('Your Allure spell has worn off of a gnoll pup.');
     assert.equal(fight.petName(), '', 'Charm break forgets the pet');
     step('', { type:'taken', attacker:'a gnoll pup', amount:20 });
