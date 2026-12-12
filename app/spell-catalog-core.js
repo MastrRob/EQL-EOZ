@@ -99,8 +99,9 @@ export function buildSpellIndex(spells = []) {
     for (const spell of spells) {
         if (!spell?.name) continue;
         if (!spell.duration && !spell.open) { const key = foldMessage(spell.castOnYou); if (key && !instantYou.has(key)) instantYou.set(key, spell.name); continue; }
-        byName.set(spell.name.toLowerCase(), spell);
-        bySquash.set(squashName(spell.name), spell);
+        // First wins: callers list the likeliest version of a name first.
+        if (!byName.has(spell.name.toLowerCase())) byName.set(spell.name.toLowerCase(), spell);
+        if (!bySquash.has(squashName(spell.name))) bySquash.set(squashName(spell.name), spell);
         add(byYou, foldMessage(spell.castOnYou), spell);
         add(byOther, foldMessage(spell.castOnOther), spell);
         add(byWearOff, foldMessage(spell.wearsOff), spell);
@@ -108,6 +109,20 @@ export function buildSpellIndex(spells = []) {
     // Longest "other" suffixes first so "is engulfed in a swarm" wins over shorter matches.
     const otherSuffixes = [...byOther.keys()].sort((a, b) => b.length - a.length);
     return { byYou, byOther, byWearOff, byName, bySquash, instantYou, otherSuffixes, size:byName.size };
+}
+
+// The game's own spell files (desktop/game-spells.cjs) as tracker spells.
+// Player spells first, then by id, so the likeliest spell leads each message.
+export function gameCatalogSpells(list = [], instantMessages = []) {
+    const spells = (Array.isArray(list) ? list : []).filter(entry => entry && entry.n).map(entry => ({
+        id:Number(entry.i) || 0, name:String(entry.n).slice(0, 120), title:String(entry.n).slice(0, 120), harmful:!entry.b, player:Boolean(entry.p),
+        type:entry.b ? 'Beneficial' : 'Detrimental', open:Number(entry.f) === 50,
+        duration:Number(entry.f) === 50 ? null : { formula:Number(entry.f) || 0, ticks:Number(entry.t) || 0, rate:Number.isFinite(Number(entry.r)) ? Number(entry.r) : 10 },
+        castOnYou:String(entry.y || '').slice(0, 200), castOnOther:String(entry.o || '').slice(0, 200), wearsOff:String(entry.w || '').slice(0, 200)
+    })).sort((a, b) => (b.player - a.player) || a.id - b.id);
+    // Instant spells only contribute their landing text, for the guard above.
+    const instants = (Array.isArray(instantMessages) ? instantMessages : []).slice(0, 50000).map(message => ({ name:'(instant)', castOnYou:String(message).slice(0, 200) }));
+    return [...spells, ...instants];
 }
 
 // Word similarity for the wiki-vs-game wording drift ("resistant from fire"

@@ -2,17 +2,18 @@
 // (what each spell replaces and what replaces it), and the log messages the
 // timers listen for. Spell data: eqlegends.tools (cached on this PC). Messages:
 // the EQL wiki spell list plus wording this PC has learned from your log.
-import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank } from './spellbook-core.js';
+import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank, effectLines, fillDescription, targetName, skillName, isBeneficial } from './spellbook-core.js';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const PREFS_KEY = 'eye-of-zomm-spellbook-view-v1';
 const FILTERS = [['all', 'All spells'], ['buff', 'Buffs'], ['debuff', 'Debuffs'], ['cc', 'Mez, charm, root, stun'], ['damage', 'Damage & DoTs'], ['heal', 'Heals'], ['pet', 'Pets'], ['utility', 'Utility']];
 
 export function spellCategory(spell) {
-    const effects = (spell.effects || []).join(' ').toLowerCase(), type = String(spell.type || '').toLowerCase();
+    const lines = Array.isArray(spell.slots) && spell.slots.length ? effectLines(spell) : (spell.effects || []);
+    const effects = lines.join(' ').toLowerCase(), type = spell.beneficial !== undefined ? (isBeneficial(spell) ? 'buff' : 'debuff') : String(spell.type || '').toLowerCase();
     if (/mesmeriz|charm|root|stun|pacify|fear/.test(effects)) return 'cc';
     if (/summons a pet|pet\b/.test(effects) || /pet/.test(type)) return 'pet';
-    if ((spell.effects || []).some(line => /\bheal|^(?:current )?hp: \+|^hit points: \+|hp regen|hit point regen/i.test(line)) && !/debuff/.test(type)) return 'heal';
+    if (lines.some(line => /\bheal|^(?:current )?hp: \+|^hit points: \+|hp regen|hit point regen/i.test(line)) && !/debuff/.test(type)) return 'heal';
     if (/damage|hp: -|dot\b|hit points: -|decrease hit points/.test(effects)) return 'damage';
     if (/debuff|detriment/.test(type)) return 'debuff';
     if (/buff/.test(type)) return 'buff';
@@ -24,7 +25,7 @@ export function statusLine(status = {}, now = Date.now()) {
     if (!status.count) return status.error ? `Spell data could not be downloaded: ${escapeHtml(status.error)}` : 'Spell data downloads from eqlegends.tools shortly after Eye of Zomm starts.';
     const days = Math.floor((now - (Number(status.checkedAt || status.fetchedAt) || 0)) / 86400000);
     const size = status.bytes ? ` · ${Math.max(1, Math.round(status.bytes / 1024))} KB on disk` : '';
-    return `${status.count.toLocaleString()} spells for ${status.classCount} classes · checked ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}${size}${status.error ? ` · last check failed: ${escapeHtml(status.error)}` : ''}`;
+    return `${status.count.toLocaleString()} spells for ${status.classCount} ${status.classCount === 1 ? "class" : "classes"} · checked ${days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}${size}${status.error ? ` · last check failed: ${escapeHtml(status.error)}` : ''}`;
 }
 
 export function historyList(history = []) {
@@ -45,38 +46,45 @@ export function spellRow(item, { level, rank, cls, showClass, selected }) {
     return `<button type="button" class="sb-row${selected ? ' is-selected' : ''}" data-spell-id="${item.spell.id}" data-class="${escapeHtml(cls)}">
         <span class="sb-level">${item.level}</span>
         <span class="sb-main"><strong>${escapeHtml(rankedName(item.spell.name, rank))}</strong>${showClass ? ` <span class="sb-class">${escapeHtml(cls)}</span>` : ''}
-            <small>${escapeHtml(at.effects.slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}</span>
+            <small>${escapeHtml(at.effects.filter(line => !/^Stacking/.test(line)).slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}</span>
         <span class="sb-dur">${escapeHtml(duration)}</span></button>`;
 }
 
 // Detail panel for one spell.
+const RESISTS = ['Unresistable', 'Magic', 'Fire', 'Cold', 'Poison', 'Disease', 'Chromatic', 'Prismatic', 'Physical', 'Corruption'];
 export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classesFor = [] }) {
-    const spell = item.spell, at = spellAt(spell, { level:Math.max(level, item.level), rank }), base = spellAt(spell, { level:Math.max(level, item.level), rank:0 });
-    const duration = at.permanent ? 'Permanent' : at.instant ? 'Instant' : `${formatMs(at.durationMs)}${rank ? ` <span class="note">(rank 0: ${formatMs(base.durationMs)})</span>` : ''}`;
-    const msg = (label, value, seen = []) => `<tr><th>${label}</th><td>${value ? escapeHtml(value) : '<span class="sb-missing">Not on the wiki</span>'}${
+    const spell = item.spell, lvl = Math.max(level, item.level), at = spellAt(spell, { level:lvl, rank }), base = spellAt(spell, { level:lvl, rank:0 });
+    const durationText = at.permanent ? 'Permanent' : at.instant ? 'Instant' : formatMs(at.durationMs);
+    const duration = at.permanent || at.instant ? durationText : `${durationText}${rank && base.durationMs !== at.durationMs ? ` <span class="note">(rank 0: ${formatMs(base.durationMs)})</span>` : ''}`;
+    const msg = (label, value, seen = []) => `<tr><th>${label}</th><td>${value ? escapeHtml(value) : '<span class="sb-missing">None in the game files</span>'}${
         seen.length ? `<div class="sb-seen">Seen in your log: ${seen.map(line => `“${escapeHtml(line)}”`).join(', ')}</div>` : ''}</td></tr>`;
     const chain = (item.line || [item]).map(member => member === item ? `<strong>${escapeHtml(member.spell.name)} (${member.level})</strong>` : `${escapeHtml(member.spell.name)} (${member.level})`).join(' → ');
     const learnedMs = learned.durationMs ? `<tr><th>Longest seen</th><td>${formatMs(learned.durationMs)} <span class="note">(timers use this when it is longer)</span></td></tr>` : '';
+    const youText = spell.castOnYou || wiki?.castOnYou || '', otherText = spell.castOnOther || wiki?.castOnOther || '', offText = spell.wearsOff || wiki?.wearsOff || '';
+    const description = Array.isArray(spell.slots) ? fillDescription(spell, { level:lvl, rank, durationText }) : spell.description;
+    const resist = RESISTS[spell.resist] ?? (spell.resist ?? '—');
+    const notRanked = rank && !at.effectsRanked ? `<p class="note">The game's spell window can't list this spell's effects, so they don't change with rank.</p>` : '';
     return `<h2>${escapeHtml(at.name)}</h2>
-        <p class="note">${escapeHtml(classesFor.map(([name, lvl]) => `${name} ${lvl}`).join(' · ') || `${cls} ${item.level}`)}${spell.skill ? ` · ${escapeHtml(spell.skill)}` : ''}</p>
-        ${spell.description ? `<p>${escapeHtml(spell.description)}</p>` : ''}
+        <p class="note">${escapeHtml(classesFor.map(([name, value]) => `${name} ${value}`).join(' · ') || `${cls} ${item.level}`)}${skillName(spell) ? ` · ${escapeHtml(skillName(spell))}` : ''}</p>
+        ${description ? `<p>${escapeHtml(description)}</p>` : ''}
         <table class="sb-table">
             <tr><th>Duration</th><td>${duration}</td></tr>
             <tr><th>Mana</th><td>${at.mana}</td></tr>
             <tr><th>Cast / recovery / recast</th><td>${(at.castMs / 1000).toFixed(2)}s / ${(at.recoveryMs / 1000).toFixed(2)}s / ${(at.reuseMs / 1000).toFixed(2)}s</td></tr>
-            <tr><th>Target · range</th><td>${escapeHtml(spell.target || '—')}${spell.rangeUnits ? ` · ${spell.rangeUnits}` : ''}</td></tr>
-            <tr><th>Resist</th><td>${escapeHtml(['Unresistable', 'Magic', 'Fire', 'Cold', 'Poison', 'Disease'][spell.resist] ?? (spell.resist ?? '—'))}${spell.resistAdj ? ` (${spell.resistAdj})` : ''}</td></tr>
-            <tr><th>Effects</th><td>${at.effects.map(escapeHtml).join('<br>') || '—'}</td></tr>
+            <tr><th>Target · range</th><td>${escapeHtml(targetName(spell))}${spell.rangeUnits ? ` · ${spell.rangeUnits}` : ''}</td></tr>
+            <tr><th>Resist</th><td>${escapeHtml(resist)}${at.resistAdj ? ` (${at.resistAdj})` : ''}</td></tr>
+            <tr><th>Effects at level ${lvl}</th><td>${at.effects.map(escapeHtml).join('<br>') || '—'}</td></tr>
             ${learnedMs}
-        </table>
+        </table>${notRanked}
         <h3>Spell line</h3><p class="sb-chain">${chain}</p>
         <h3>Log messages</h3>
         <table class="sb-table">
-            ${msg('Lands on you', wiki?.castOnYou, learned.you)}
-            ${msg('Lands on others', wiki?.castOnOther ? `<target> ${wiki.castOnOther}` : '', [])}
-            ${msg('Wears off', wiki?.wearsOff, learned.off)}
+            ${msg('Lands on you', youText, learned.you)}
+            ${msg('Lands on others', otherText ? `<target> ${otherText}` : '', [])}
+            ${msg('Wears off', offText, learned.off)}
         </table>
-        <p class="note">Ranks: duration +${at.healing ? 5 : 10}% per rank, mana −${at.healing ? 2 : 4}%, recovery and recast −2%, damage +3% (measured in game; heals not measured yet). Spell data: eqlegends.tools · messages: EQL wiki.</p>`;
+        <p class="note">Per rank: duration +${at.durationRate}%, mana −${at.manaRate}%, recovery and recast −2%, damage +6% (nukes) or +3% (DoTs), heals +3%, mez/charm level cap +1.
+        Rank rules from eqlegends.tools (read from the game client); spell data from your game files.</p>`;
 }
 
 export function mountSpellbook({ root = globalThis.document?.getElementById('spellbook-view'), api, getProfile = () => ({}), getKnowledge = () => ({}), onBook = () => {},
@@ -131,7 +139,8 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             (!q || item.spell.name.toLowerCase().includes(q) || (item.spell.effects || []).join(' ').toLowerCase().includes(q) || String(item.spell.description || '').toLowerCase().includes(q)));
     }
     function classesFor(spellId) {
-        return Object.entries(book?.classes || {}).flatMap(([name, list]) => list.filter(([id]) => id === spellId).map(([, level]) => [name, level]));
+        const listed = Object.entries(book?.classes || {}).flatMap(([name, list]) => list.filter(([id]) => id === spellId).map(([, level]) => [name, level]));
+        return listed.length ? listed : Object.entries(book?.spells?.[spellId]?.levels || {});
     }
 
     function renderList() {
@@ -169,7 +178,11 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
 
     function render() {
         if (disposed) return;
-        $('[data-sb-status]').innerHTML = `${statusLine(status, now())} · <span class="note">Spell data from eqlegends.tools (unofficial fan project), messages from the EQL wiki.</span>`;
+        const source = book?.dataSource === 'game'
+            ? (book.unfiltered ? 'Spell data from your game files. eqlegends.tools could not be reached, so this shows every spell in the game file up to level 60, including ones Legends does not have.'
+                : 'Spell data and messages from your game files · which spells Legends has, from eqlegends.tools (unofficial fan project).')
+            : `Spell data from eqlegends.tools (unofficial fan project)${book?.gameError ? ` · game files not read: ${escapeHtml(book.gameError)}` : ''}.`;
+        $('[data-sb-status]').innerHTML = `${statusLine(status, now())} · <span class="note">${source}</span>`;
         $('[data-sb-classes]').innerHTML = CLASS_LIST.map(name => `<button type="button" class="sb-chip" data-sb-class="${escapeHtml(name)}" aria-pressed="${state.classes.includes(name)}"${book?.classes && !book.classes[name]?.length ? ' disabled' : ''}>${escapeHtml(name)}</button>`).join('');
         const max = Number(book?.gate?.maxLevel) || 60;
         const levelInput = $('[data-sb="level"]'); levelInput.max = String(max); state.level = Math.min(Math.max(1, state.level), max); levelInput.value = String(state.level);
