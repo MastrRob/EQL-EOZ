@@ -1,0 +1,159 @@
+'use strict';
+// Reads EverQuest Legends' own spell files from the game folder (read-only):
+//   spells_us.txt                 every spell: levels, mana, times, duration, effects
+//   spells_us_str.txt             the text the game prints when a spell lands or fades
+//   dbstr_us.txt (type 6)         spell descriptions
+//   Resources/SpellStackingGroups.txt  which spells replace which
+// The parsed result is cached in the app's data folder and rebuilt only when
+// one of those files changes (after a game patch).
+
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const readline = require('node:readline');
+const zlib = require('node:zlib');
+const { promisify } = require('node:util');
+const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
+
+const SCHEMA = 3;
+// Field positions in spells_us.txt (EverQuest Legends client, 191 fields).
+const F = { id:0, name:1, range:4, cast:8, recovery:9, reuse:10, formula:11, ticks:12, mana:14, beneficial:28, resist:29, target:30, skill:32,
+    classes:36, icon:76, resistAdj:79, desc:86, slots:-1 };
+const CLASS_NAMES = ['Warrior', 'Cleric', 'Paladin', 'Ranger', 'Shadow Knight', 'Druid', 'Monk', 'Bard', 'Rogue', 'Shaman', 'Necromancer', 'Wizard', 'Magician', 'Enchanter', 'Beastlord', 'Berserker'];
+const FILES = { spells:'spells_us.txt', strings:'spells_us_str.txt', db:'dbstr_us.txt', stacking:path.join('Resources', 'SpellStackingGroups.txt') };
+const PERMANENT_FORMULA = 50;
+const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+const text = (value, limit) => String(value ?? '').slice(0, limit);
+
+async function eachLine(file, onLine) {
+    const stream = fs.createReadStream(file, { encoding:'latin1' });
+    const lines = readline.createInterface({ input:stream, crlfDelay:Infinity });
+    for await (const line of lines) onLine(line);
+}
+
+// "1|79|-113|0|100|113$2|4|-5|0|101|30" → [[1,79,-113,0,100,113],[2,4,-5,0,101,30]]
+function parseSlots(value) {
+    return String(value || '').split('$').map(part => part.split('|').map(Number)).filter(slot => slot.length >= 6 && slot.every(Number.isFinite)).slice(0, 16).map(slot => slot.slice(0, 6));
+}
+
+function parseSpellLine(line) {
+    const p = line.split('^');
+    if (p.length < 60 || !/^\d+$/.test(p[0])) return null;
+    const levels = {};
+    CLASS_NAMES.forEach((name, index) => { const level = num(p[F.classes + index]); if (level > 0 && level < 254) levels[name] = level; });
+    return {
+        id:num(p[F.id]), name:text(p[F.name], 120), rangeUnits:num(p[F.range]), castMs:num(p[F.cast]), recoveryMs:num(p[F.recovery]), reuseMs:num(p[F.reuse]),
+        durationFormula:num(p[F.formula]), durationTicks:num(p[F.ticks]), manaNum:num(p[F.mana]), beneficial:p[F.beneficial] === '1',
+        resist:num(p[F.resist]), targetType:num(p[F.target]), skillId:num(p[F.skill]), icon:num(p[F.icon]), resistAdj:num(p[F.resistAdj]), descId:num(p[F.desc]),
+        levels, slots:parseSlots(p[p.length - 1])
+    };
+}
+
+// Duration % per rank, as app/spellbook-core.js durationRatePct: 0 for spells
+// that cast another on fade, 5 for the "healing kind", else 10.
+function durationRate(spell) {
+    if (spell.slots.some(slot => slot[1] === 289)) return 0;
+    for (const slot of spell.slots) {
+        if ([0, 55, 79, 100, 147, 334, 524].includes(slot[1])) return spell.beneficial && slot[2] < 0 ? 10 : 5;
+        if (slot[1] === 40 || slot[1] === 232) return 5;
+    }
+    return 10;
+}
+
+function stamp(stats) { return stats.map(item => item ? `${item.size}:${Math.round(item.mtimeMs)}` : '-').join('|'); }
+
+class GameSpellStore {
+    constructor({ getRoot, cacheFile, warn = console.warn }) {
+        Object.assign(this, { getRoot, cacheFile, warn });
+        this.data = null; this.loading = null; this.lastError = '';
+    }
+
+    async fileStats(root) {
+        return Promise.all(Object.values(FILES).map(name => fsp.stat(path.join(root, name)).catch(() => null)));
+    }
+
+    async status() {
+        const data = await this.get().catch(() => null);
+        return { available:Boolean(data), root:this.getRoot() || '', spells:data ? data.count : 0, timed:data ? data.catalog.length : 0, error:this.lastError, builtAt:data?.builtAt || 0 };
+    }
+
+    // Parsed data, rebuilt when the game files change.
+    get() {
+        if (this.loading) return this.loading;
+        this.loading = (async () => {
+            const root = this.getRoot();
+            if (!root) throw new Error('The game folder is not set.');
+            const stats = await this.fileStats(root);
+            if (!stats[0] || !stats[1]) throw new Error('spells_us.txt was not found in the game folder.');
+            const key = stamp(stats);
+            if (this.data?.key === key) return this.data;
+            try {
+                const saved = JSON.parse((await gunzip(await fsp.readFile(this.cacheFile))).toString('utf8'));
+                if (saved?.schemaVersion === SCHEMA && saved.key === key) { this.data = saved; return saved; }
+            } catch { /* Build it. */ }
+            const built = await this.build(root, key);
+            this.data = built; this.lastError = '';
+            try {
+                const temp = `${this.cacheFile}.${process.pid}.tmp`;
+                await fsp.writeFile(temp, await gzip(Buffer.from(JSON.stringify(built))));
+                await fsp.rename(temp, this.cacheFile);
+            } catch (error) { this.warn(`Could not cache game spell data: ${error.message}`); }
+            return built;
+        })().catch(error => { this.lastError = text(error?.message || error, 300); throw error; }).finally(() => { this.loading = null; });
+        return this.loading;
+    }
+
+    async build(root, key) {
+        const messages = new Map();
+        await eachLine(path.join(root, FILES.strings), line => {
+            const p = line.split('^');
+            if (p.length < 6 || !/^\d+$/.test(p[0])) return;
+            const you = text(p[3].trim(), 200), other = text(p[4], 200), off = text(p[5].trim(), 200);
+            if (you || other.trim() || off) messages.set(Number(p[0]), { castOnYou:you, castOnOther:other.replace(/^\s+/, ''), wearsOff:off });
+        });
+        const stacking = new Map();
+        await eachLine(path.join(root, FILES.stacking), line => {
+            const p = line.split('^');
+            if (/^\d+$/.test(p[0])) stacking.set(Number(p[0]), { group:num(p[1]), rank:num(p[2]), type:num(p[3]) });
+        }).catch(() => {});
+        // Player spells (any class can learn them) are kept whole; every spell
+        // with a duration and a message goes into the timer catalog.
+        const player = {}, catalog = [], catalogIndex = new Map(), descIds = new Set(), instantYou = new Set();
+        await eachLine(path.join(root, FILES.spells), line => {
+            const spell = parseSpellLine(line);
+            if (!spell) return;
+            const msg = messages.get(spell.id);
+            const lasting = spell.durationFormula === PERMANENT_FORMULA || spell.durationTicks > 0;
+            const isPlayer = Object.keys(spell.levels).length > 0;
+            if (isPlayer) {
+                const stack = stacking.get(spell.id);
+                player[spell.id] = { ...spell, ...(msg || {}), ...(stack ? { stackGroup:stack.group, stackRank:stack.rank } : {}) };
+                if (spell.descId) descIds.add(spell.descId);
+            }
+            // Messages instant spells also print ("You feel your skin freeze."), so a
+            // landing line alone cannot prove a lasting effect.
+            if (!lasting && msg?.castOnYou) instantYou.add(msg.castOnYou);
+            if (lasting && msg && (msg.castOnYou || msg.castOnOther || msg.wearsOff)) {
+                // Compact: i id, n name, b beneficial, f formula, t ticks, y/o/w messages,
+                // p player spell, r duration % per rank (see app/spellbook-core.js).
+                const entry = { i:spell.id, n:spell.name, b:spell.beneficial ? 1 : 0, f:spell.durationFormula, t:spell.durationTicks,
+                    y:msg.castOnYou, o:msg.castOnOther, w:msg.wearsOff, p:isPlayer ? 1 : 0, r:durationRate(spell) };
+                const key = [entry.n, entry.y, entry.o, entry.w, entry.f, entry.t, entry.b].join('|');
+                const seen = catalogIndex.get(key);
+                if (seen === undefined) { catalogIndex.set(key, catalog.length); catalog.push(entry); }
+                else if (entry.p && !catalog[seen].p) catalog[seen] = entry;
+            }
+        });
+        const descriptions = {};
+        await eachLine(path.join(root, FILES.db), line => {
+            const first = line.indexOf('^'), second = line.indexOf('^', first + 1);
+            if (first < 1 || second < 0 || line.slice(first + 1, second) !== '6') return;
+            const id = Number(line.slice(0, first));
+            if (descIds.has(id)) descriptions[id] = text(line.slice(second + 1).replace(/\^[^^]*\^?$/, ''), 1000);
+        }).catch(() => {});
+        for (const spell of Object.values(player)) { if (descriptions[spell.descId]) spell.description = descriptions[spell.descId]; delete spell.descId; }
+        return { schemaVersion:SCHEMA, key, builtAt:Date.now(), count:Object.keys(player).length, spells:player, catalog, instantYou:[...instantYou] };
+    }
+}
+
+module.exports = { GameSpellStore, parseSpellLine, parseSlots, CLASS_NAMES, FILES };
