@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import zlib from 'node:zlib';
-import { durationTicksAt, spellAt, splitRank, rankedName, classBook, levelView, normalizeClass, healingKind, rankDurationFactor, formatMs } from '../app/spellbook-core.js';
+import { rankEffectLine, rankDamage, durationTicksAt, spellAt, splitRank, rankedName, classBook, levelView, normalizeClass, healingKind, rankDurationFactor, formatMs } from '../app/spellbook-core.js';
 import { spellRow, spellDetail, statusLine, historyList, spellCategory } from '../app/spellbook-view.js';
 import { SpellTracker } from '../app/spell-tracker.js';
 import { parseSpellPage } from '../app/spell-catalog-core.js';
@@ -32,6 +32,11 @@ const { SpellBookStore, diffBooks, compactSpell } = require('../desktop/spell-bo
     assert.equal(healingKind({ type:'Buff', slots:[[1, 0, -20, 0, 100, 0]] }), false, 'beneficial spell with negative HP slot is not');
     assert.equal(rankDurationFactor(10), 2);
     assert.equal(spellAt({ name:'Ward', durationFormula:50, durationTicks:0, type:'Buff', duration:'Permanent' }).permanent, true);
+    assert.equal(rankDamage(88, 5), 101, 'Measured in game: 88 → 101 per tick at rank 5');
+    assert.equal(rankEffectLine('Damage: 86 to 89 per tick', 5), 'Damage: 99 to 102 per tick');
+    assert.equal(rankEffectLine('Heal: 600', 5), 'Heal: 600', 'Heals unchanged until measured');
+    assert.deepEqual(spellAt({ name:'Choke', effects:['Damage: 88 per tick', 'STR: -28', 'Max HP: +100', 'AC: +15', 'Haste: 30%', 'Mesmerize (up to level 55)'], type:'Debuff' }, { rank:5 }).effects,
+        ['Damage: 101 per tick', 'STR: -31', 'Max HP: +150', 'AC: +17', 'Haste: 35%', 'Mesmerize (up to level 55)'], 'Client effect rules per rank');
     assert.equal(formatMs(960000), '16m'); assert.equal(formatMs(7800), '8s');
     assert.equal(normalizeClass('ENC'), 'Enchanter'); assert.equal(normalizeClass('shadow knight'), 'Shadow Knight');
 }
