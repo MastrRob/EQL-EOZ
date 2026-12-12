@@ -45,7 +45,7 @@ export function spellRow(item, { level, rank, cls, showClass, selected }) {
     return `<button type="button" class="sb-row${selected ? ' is-selected' : ''}" data-spell-id="${item.spell.id}" data-class="${escapeHtml(cls)}">
         <span class="sb-level">${item.level}</span>
         <span class="sb-main"><strong>${escapeHtml(rankedName(item.spell.name, rank))}</strong>${showClass ? ` <span class="sb-class">${escapeHtml(cls)}</span>` : ''}
-            <small>${escapeHtml((item.spell.effects || []).slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}</span>
+            <small>${escapeHtml(at.effects.slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}</span>
         <span class="sb-dur">${escapeHtml(duration)}</span></button>`;
 }
 
@@ -66,7 +66,7 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
             <tr><th>Cast / recovery / recast</th><td>${(at.castMs / 1000).toFixed(2)}s / ${(at.recoveryMs / 1000).toFixed(2)}s / ${(at.reuseMs / 1000).toFixed(2)}s</td></tr>
             <tr><th>Target · range</th><td>${escapeHtml(spell.target || '—')}${spell.rangeUnits ? ` · ${spell.rangeUnits}` : ''}</td></tr>
             <tr><th>Resist</th><td>${escapeHtml(['Unresistable', 'Magic', 'Fire', 'Cold', 'Poison', 'Disease'][spell.resist] ?? (spell.resist ?? '—'))}${spell.resistAdj ? ` (${spell.resistAdj})` : ''}</td></tr>
-            <tr><th>Effects</th><td>${(spell.effects || []).map(escapeHtml).join('<br>') || '—'}</td></tr>
+            <tr><th>Effects</th><td>${at.effects.map(escapeHtml).join('<br>') || '—'}</td></tr>
             ${learnedMs}
         </table>
         <h3>Spell line</h3><p class="sb-chain">${chain}</p>
@@ -76,7 +76,7 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
             ${msg('Lands on others', wiki?.castOnOther ? `<target> ${wiki.castOnOther}` : '', [])}
             ${msg('Wears off', wiki?.wearsOff, learned.off)}
         </table>
-        <p class="note">Ranks: duration +${at.healing ? 5 : 10}% per rank, mana −${at.healing ? 2 : 4}%, recovery and recast −2%. Spell data: eqlegends.tools · messages: EQL wiki.</p>`;
+        <p class="note">Ranks: duration +${at.healing ? 5 : 10}% per rank, mana −${at.healing ? 2 : 4}%, recovery and recast −2%, damage +3% (measured in game; heals not measured yet). Spell data: eqlegends.tools · messages: EQL wiki.</p>`;
 }
 
 export function mountSpellbook({ root = globalThis.document?.getElementById('spellbook-view'), api, getProfile = () => ({}), getKnowledge = () => ({}), onBook = () => {},

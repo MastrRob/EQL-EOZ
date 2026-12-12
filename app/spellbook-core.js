@@ -9,6 +9,27 @@
 //   mana -4%/rank (-2% healing kind); cast -4%/rank (-2% for harmful direct
 //   spells such as nukes); recovery and reuse -2%/rank each.
 // Durations by caster level follow the classic EQ buff duration formulas.
+//
+// Damage: measured in game, not in the client rules above. Gasping Embrace's
+// DoT went from 88 to 101 per tick at rank 5, which is exactly
+// 88 + round(5 × 3% × 88). So damage effects get +3% per rank. Heals are not
+// measured yet and are left unchanged.
+export const DAMAGE_RANK_STEP = 0.03;
+export function rankDamage(value, rank) { const v = Number(value) || 0, r = clampRank(rank); return v + Math.round(r * DAMAGE_RANK_STEP * v); }
+// "Damage: 86 to 89 per tick" → "Damage: 99 to 102 per tick" at rank 5.
+// Other effects follow the client's rules: AC and attack +3%/rank; stats,
+// resists and damage shields +2%; max HP and mana +10%; haste +1 point/rank.
+const EFFECT_STEPS = [[/^\s*damage\b(?! shield)/i, DAMAGE_RANK_STEP], [/^\s*(?:ac|attack|atk)\b/i, 0.03],
+    [/^\s*(?:str|sta|agi|dex|wis|int|cha|strength|stamina|agility|dexterity|wisdom|intelligence|charisma)\b|resist|damage shield/i, 0.02],
+    [/^\s*max (?:hp|mana|hit points)\b/i, 0.10]];
+export function rankEffectLine(line, rank) {
+    const text = String(line || ''), r = clampRank(rank);
+    if (!r) return text;
+    if (/^\s*(?:melee )?haste\b/i.test(text) && !/-/.test(text)) return text.replace(/\d+/g, number => String(Number(number) + r));
+    const step = EFFECT_STEPS.find(([pattern]) => pattern.test(text))?.[1];
+    if (!step) return text;
+    return text.replace(/\d+/g, number => String(Number(number) + Math.round(r * step * Number(number))));
+}
 
 export const MAX_RANK = 10;
 export const TICK_MS = 6000;
@@ -83,6 +104,7 @@ export function spellAt(spell, { level = 60, rank = 0 } = {}) {
     const durationMs = permanent || !baseTicks ? 0 : Math.round(baseTicks * TICK_MS * rankDurationFactor(r, healing));
     const pct = (value, step) => Math.max(0, Math.round((Number(value) || 0) * (1 - step * r)));
     return {
+        effects:(spell.effects || []).map(line => rankEffectLine(line, r)),
         name:rankedName(spell.name, r), rank:r, healing, permanent, instant:!permanent && !baseTicks, durationMs,
         mana:pct(spell.manaNum, healing ? 0.02 : 0.04), castMs:pct(spell.castMs, harmfulDirect(spell) ? 0.02 : 0.04),
         recoveryMs:pct(spell.recoveryMs, 0.02), reuseMs:pct(spell.reuseMs, 0.02)
