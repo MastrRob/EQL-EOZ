@@ -10,7 +10,12 @@ const PREFERENCE_KEYS = Object.freeze([
     'eql-eye-of-zomm-wiki-discovery-ignored-v1',
     'eql-eye-of-zomm-ocr-areas-v1',
     'eql-eye-of-zomm-contribution-filters-v1',
-    'eql-eye-of-zomm-release-seen-v1'
+    'eql-eye-of-zomm-release-seen-v1',
+    // Fork: spell timer settings, learned durations and wording, Spells screen view.
+    'eye-of-zomm-spell-timers-v1',
+    'eye-of-zomm-spell-learned-v1',
+    'eye-of-zomm-spell-messages-v1',
+    'eye-of-zomm-spellbook-view-v1'
 ]);
 const arrayPreferences = new Set(['eql-eye-of-zomm-ocr-areas-v1', 'eql-eye-of-zomm-contribution-filters-v1']);
 const MAX_VALUE_LENGTH = 5 * 1024 * 1024;

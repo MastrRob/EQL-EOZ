@@ -64,3 +64,6 @@ the new upstream release and rebuild to keep the features.
 - Data: class spell lists from eqlegends.tools (unofficial fan project; data read from the game client), saved once as a gzip file (~80 KB, each spell stored once) in the app data folder. Every 3 days the app checks the site's data version with one small request and only downloads again when it changed; each update records what was added, changed or removed ("What changed in spell updates").
 - Ranks: duration +10%/rank (+5% for heals, nukes, DoTs), mana −4% (−2%), cast −4%, recovery/recast −2% — rules worked out from the client by eqlegends.tools (tier.js), reimplemented here.
 - Timers are rank-aware: a cast of "Entrancing Lights III" gets +30%. Spells with no wiki duration use the spell book's duration.
+
+## Rebased on upstream 1.0.23
+- 1.0.23 moves saved settings and triggers into a preferences file so they survive local port changes. The fork's spell timer settings, learned spell durations and wording, and Spells screen view are added to that file's key list, so they are kept (and copied over from the old storage on first start) too.
