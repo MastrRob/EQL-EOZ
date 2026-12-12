@@ -67,3 +67,4 @@ the new upstream release and rebuild to keep the features.
 
 ## Rebased on upstream 1.0.23
 - 1.0.23 moves saved settings and triggers into a preferences file so they survive local port changes. The fork's spell timer settings, learned spell durations and wording, and Spells screen view are added to that file's key list, so they are kept (and copied over from the old storage on first start) too.
+- Rank effects on the Spells screen: damage +3%/rank (measured: Gasping Embrace DoT 88 → 101 at rank 5, = 88 + round(5 × 3% × 88)); AC/attack +3%, stats/resists/damage shields +2%, max HP/mana +10%, haste +1 point (client rules). Heals unchanged until measured.
