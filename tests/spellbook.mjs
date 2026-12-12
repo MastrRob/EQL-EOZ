@@ -4,41 +4,59 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import zlib from 'node:zlib';
-import { rankEffectLine, rankDamage, durationTicksAt, spellAt, splitRank, rankedName, classBook, levelView, normalizeClass, healingKind, rankDurationFactor, formatMs } from '../app/spellbook-core.js';
+import { durationTicksAt, spellAt, splitRank, rankedName, classBook, levelView, normalizeClass, healingKind, formatMs, effectValue, fillDescription, targetName, skillName } from '../app/spellbook-core.js';
 import { spellRow, spellDetail, statusLine, historyList, spellCategory } from '../app/spellbook-view.js';
 import { SpellTracker } from '../app/spell-tracker.js';
 import { parseSpellPage } from '../app/spell-catalog-core.js';
 const require = createRequire(import.meta.url);
 const { SpellBookStore, diffBooks, compactSpell } = require('../desktop/spell-book.cjs');
 
-// --- Ranks, levels and formulas (synthetic spells) --------------------------
+// --- Ranks, levels and formulas (synthetic records in game-file shape) -------
 {
     assert.deepEqual(splitRank('Glow Lights III'), { base:'Glow Lights', rank:3 });
     assert.deepEqual(splitRank('Calm'), { base:'Calm', rank:0 });
     assert.equal(rankedName('Calm', 10), 'Calm X');
     assert.equal(durationTicksAt(10, 205, 50), 160, 'level*3+10 capped');
     assert.equal(durationTicksAt(10, 205, 70), 205, 'cap');
-    assert.equal(durationTicksAt(9, 20, 3), 16);
+    assert.equal(durationTicksAt(1, 8, 47), 8);
     assert.equal(durationTicksAt(0, 0, 50), 0, 'instant');
-    const charm = { name:'Mind Leash', durationTicks:205, durationFormula:10, manaNum:250, castMs:5000, recoveryMs:1500, reuseMs:2000, type:'Debuff', slots:[[1, 22, 16, 0, 100, 51]] };
-    const at0 = spellAt(charm, { level:50, rank:0 }), at3 = spellAt(charm, { level:50, rank:3 });
-    assert.equal(at0.durationMs, 960000);
-    assert.equal(at3.durationMs, Math.round(960000 * 1.3), '+10% per rank');
-    assert.equal(at3.mana, Math.round(250 * 0.88), '-4% mana per rank');
-    assert.equal(at3.reuseMs, Math.round(2000 * 0.94), '-2% recast per rank');
-    const dot = { name:'Sting Cloud', durationTicks:10, durationFormula:11, type:'Debuff', slots:[[1, 0, -50, 0, 100, 0]] };
-    assert.equal(healingKind(dot), true, 'DoTs are the healing kind');
-    assert.equal(spellAt(dot, { level:50, rank:2 }).durationMs, Math.round(60000 * 1.1), '+5% per rank for DoTs');
-    assert.equal(healingKind({ type:'Buff', slots:[[1, 0, -20, 0, 100, 0]] }), false, 'beneficial spell with negative HP slot is not');
-    assert.equal(rankDurationFactor(10), 2);
-    assert.equal(spellAt({ name:'Ward', durationFormula:50, durationTicks:0, type:'Buff', duration:'Permanent' }).permanent, true);
-    assert.equal(rankDamage(88, 5), 101, 'Measured in game: 88 → 101 per tick at rank 5');
-    assert.equal(rankEffectLine('Damage: 86 to 89 per tick', 5), 'Damage: 99 to 102 per tick');
-    assert.equal(rankEffectLine('Heal: 600', 5), 'Heal: 600', 'Heals unchanged until measured');
-    assert.deepEqual(spellAt({ name:'Choke', effects:['Damage: 88 per tick', 'STR: -28', 'Max HP: +100', 'AC: +15', 'Haste: 30%', 'Mesmerize (up to level 55)'], type:'Debuff' }, { rank:5 }).effects,
-        ['Damage: 101 per tick', 'STR: -31', 'Max HP: +150', 'AC: +17', 'Haste: 35%', 'Mesmerize (up to level 55)'], 'Client effect rules per rank');
+    assert.equal(effectValue({ base1:-39, calc:102, max:91 }, 49), -88, 'base + level, capped');
+    assert.equal(effectValue({ base1:-39, calc:102, max:91 }, 60), -91);
+    assert.equal(effectValue({ base1:-5, calc:101, max:30 }, 49), -29);
+    // A made-up choke spell shaped like the game file: nuke slot 79, stat slots, DoT slot 0.
+    const choke = { id:900, name:'Throat Grip', beneficial:false, durationFormula:1, durationTicks:8, manaNum:150, castMs:3000, recoveryMs:1500, reuseMs:1500,
+        slots:[[1, 79, -113, 0, 100, 113], [2, 4, -5, 0, 101, 30], [3, 0, -39, 0, 102, 91]], targetType:5, skillId:5, resist:1,
+        description:'Hits for #1 then @3 every six seconds for %z.' };
+    const r0 = spellAt(choke, { level:49, rank:0 }), r5 = spellAt(choke, { level:49, rank:5 });
+    assert.deepEqual(r0.effects, ['Damage: 113', 'STR: -29', 'Damage: 88 per tick']);
+    assert.deepEqual(r5.effects, ['Damage: 146', 'STR: -32', 'Damage: 101 per tick'], 'nuke +6%/rank, DoT +3%/rank truncated (88 → 101 measured in game), stats +2% rounded');
+    assert.deepEqual(spellAt(choke, { level:50, rank:6 }).effects[2], 'Damage: 105 per tick', 'rank 6 at level 50');
+    assert.equal(r5.mana, 135, 'healing kind: mana -2%/rank');
+    assert.equal(r5.ticks, 10, 'healing kind: duration +5%/rank: 8 + trunc((5*5*8+50)/100)');
+    assert.equal(r5.castMs, 2400, 'has a DoT slot: cast -4%/rank (eqlegends.tools shows 2.4s for this shape)');
+    assert.equal(spellAt({ ...choke, durationFormula:0, durationTicks:0, slots:[[1, 79, -113, 0, 100, 113]] }, { rank:5 }).castMs, 2700, 'pure nuke: cast -2%/rank');
+    assert.equal(spellAt(choke, { level:49, rank:2 }).ticks, 9);
+    assert.equal(fillDescription(choke, { level:49, durationText:'48s' }), 'Hits for 113 then 88 every six seconds for 48s.');
+    const charm = { id:901, name:'Mind Leash', beneficial:false, durationFormula:10, durationTicks:205, manaNum:250, castMs:5000, recoveryMs:1500, reuseMs:2000, slots:[[1, 22, 16, 0, 100, 51]] };
+    assert.deepEqual(spellAt(charm, { level:50, rank:10 }).effects, ['Charm (up to level 61)'], 'level cap +1 per rank');
+    assert.equal(spellAt(charm, { level:50, rank:0 }).durationMs, 960000);
+    assert.equal(spellAt(charm, { level:50, rank:3 }).ticks, 160 + Math.trunc((10 * 3 * 160 + 50) / 100), '+10%/rank ticks');
+    assert.equal(spellAt(charm, { level:50, rank:3 }).castMs, 5000 - Math.trunc(4 * 3 * 5000 / 100));
+    assert.equal(spellAt(charm, { rank:2 }).resistAdj, -30);
+    const heal = { id:902, name:'Mend', beneficial:true, durationFormula:0, durationTicks:0, manaNum:100, slots:[[1, 0, 250, 0, 100, 250]] };
+    assert.deepEqual(spellAt(heal, { rank:10 }).effects, ['Heal: 324'], 'heal +3%/rank, float truncates (250 → 324 at X)');
+    const shield = { id:903, name:'Ward', beneficial:true, durationFormula:50, slots:[[1, 69, 100, 0, 100, 100], [2, 1, 60, 0, 100, 60], [3, 11, 130, 0, 100, 130]] };
+    assert.deepEqual(spellAt(shield, { rank:5 }).effects, ['Max HP: +150', 'AC: +69', 'Haste: 35%'], 'max HP +10%, AC +3%, haste +1 point per rank');
+    assert.equal(spellAt(shield).permanent, true);
+    const blossom = { id:904, name:'Bloom', beneficial:true, durationFormula:12, durationTicks:4, manaNum:240, slots:[[1, 100, 150, 0, 103, 150], [2, 289, 1, 0, 100, 0], [3, 537, 1, 0, 100, 0]] };
+    const b6 = spellAt(blossom, { level:50, rank:6 });
+    assert.equal(b6.durationMs, 24000, 'casts another on fade: duration fixed');
+    assert.equal(b6.effects[0], 'Heal: 150 per tick', 'window cannot list effect 537: no ranked numbers');
+    assert.equal(b6.effectsRanked, false);
+    assert.equal(healingKind(choke), true); assert.equal(healingKind(charm), false);
     assert.equal(formatMs(960000), '16m'); assert.equal(formatMs(7800), '8s');
     assert.equal(normalizeClass('ENC'), 'Enchanter'); assert.equal(normalizeClass('shadow knight'), 'Shadow Knight');
+    assert.equal(targetName(choke), 'Single'); assert.equal(skillName(choke), 'Alteration');
 }
 
 // --- Spell lines and the level view ----------------------------------------
@@ -69,7 +87,7 @@ const book = {
         learned:{ you:['You feel a cool breeze.'], off:[], durationMs:700000 }, classesFor:[['Enchanter', 14], ['Druid', 9]] });
     assert(detail.includes('Breeze &lt;b&gt;') && detail.includes('Cool &lt;i&gt;air&lt;/i&gt;.') && !detail.includes('<i>'), 'Escaped');
     assert.match(detail, /Enchanter 14 · Druid 9/);
-    assert.match(detail, /You feel a &lt;breeze&gt;\./); assert.match(detail, /Not on the wiki/); assert.match(detail, /Seen in your log: “You feel a cool breeze\.”/);
+    assert.match(detail, /You feel a &lt;breeze&gt;\./); assert.match(detail, /None in the game files/); assert.match(detail, /Seen in your log: “You feel a cool breeze\.”/);
     assert.match(detail, /Longest seen<\/th><td>11m 40s/);
     assert.match(statusLine({ count:4, classCount:2, checkedAt:0, bytes:82000 }, 86400000 * 3), /4 spells for 2 classes · checked 3 days ago · 80 KB on disk/);
     assert.match(historyList([{ at:0, added:['A<'], changed:[], removed:['B'] }]), /Added 1<\/span> A&lt;[\s\S]*Removed 1/);
@@ -113,6 +131,54 @@ const book = {
     await fs.rm(dir, { recursive:true, force:true });
     assert.deepEqual(diffBooks({ spells:{ 1:{ name:'A' } }, classes:{} }, { spells:{ 2:{ name:'B' } }, classes:{} }), { added:['B'], changed:[], removed:['A'] });
     assert.equal(compactSpell({ id:'5', name:'x'.repeat(300) }).name.length, 120);
+}
+
+// --- Game spell files (synthetic files in the game's format) -----------------
+{
+    const { GameSpellStore } = require('../desktop/game-spells.cjs');
+    const { gameCatalogSpells } = await import('../app/spell-catalog-core.js');
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'eoz-game-'));
+    await fs.mkdir(path.join(root, 'Resources'));
+    const line = (id, name, { formula = 0, ticks = 0, mana = 10, beneficial = 0, levels = {}, slots = '', desc = 0 }) => {
+        const f = new Array(191).fill('0'); f[0] = String(id); f[1] = name; f[3] = ''; f[4] = '200'; f[8] = '3000'; f[9] = '1500'; f[10] = '1500';
+        f[11] = String(formula); f[12] = String(ticks); f[14] = String(mana); f[28] = String(beneficial); f[29] = '1'; f[30] = '5'; f[32] = '5';
+        for (let i = 0; i < 16; i += 1) f[36 + i] = '255';
+        for (const [index, level] of Object.entries(levels)) f[36 + Number(index)] = String(level);
+        f[86] = String(desc); f[190] = slots; return f.join('^');
+    };
+    await fs.writeFile(path.join(root, 'spells_us.txt'), [
+        line(1, 'Throat Grip', { formula:1, ticks:8, mana:150, levels:{ 13:47 }, slots:'1|79|-113|0|100|113$2|0|-39|0|102|91', desc:1 }),
+        line(2, 'Mob Chill', { formula:12, ticks:20 }),
+        line(3, 'Frost Jab', { slots:'1|0|-50|0|100|50' }),
+        line(4, 'Mob Chill', { formula:12, ticks:20 })
+    ].join('\r\n') + '\r\n');
+    await fs.writeFile(path.join(root, 'spells_us_str.txt'), '#SPELLINDEX^CASTERMETXT^CASTEROTHERTXT^CASTEDMETXT^CASTEDOTHERTXT^SPELLGONE^\r\n' +
+        '1^^^You choke.^ begins to choke.^You can breathe again.^\r\n2^^^You feel a chill.^ shivers.^The chill fades.^\r\n3^^^You feel a chill.^^^\r\n4^^^You feel a chill.^ shivers.^The chill fades.^\r\n');
+    await fs.writeFile(path.join(root, 'dbstr_us.txt'), '1^6^Chokes for #1 then @2 for %z.^0^\r\n1^5^Not a description^0^\r\n');
+    await fs.writeFile(path.join(root, 'Resources', 'SpellStackingGroups.txt'), '#SPELL_ID^SPELL_STACKING_GROUP^STACKING_RANK^SPELL_STACKING_TYPE^\r\n1^77^2^1^\r\n');
+    const store = new GameSpellStore({ getRoot:() => root, cacheFile:path.join(root, 'cache.json.gz') });
+    const data = await store.get();
+    const grip = data.spells[1];
+    assert.deepEqual(grip.levels, { Enchanter:47 }); assert.equal(grip.manaNum, 150); assert.equal(grip.durationFormula, 1);
+    assert.deepEqual(grip.slots[1], [2, 0, -39, 0, 102, 91]);
+    assert.equal(grip.castOnOther, 'begins to choke.'); assert.equal(grip.wearsOff, 'You can breathe again.');
+    assert.equal(grip.description, 'Chokes for #1 then @2 for %z.'); assert.equal(grip.stackGroup, 77);
+    assert.equal(data.count, 1, 'Only spells a class can learn are kept whole');
+    assert.equal(data.catalog.length, 2, 'Timer catalog: duplicate mob spells merged, instant spells left out');
+    assert.deepEqual(data.instantYou, ['You feel a chill.']);
+    assert.equal(data.catalog.find(entry => entry.n === 'Throat Grip').r, 5, 'DoT: +5% duration per rank');
+    const again = await new GameSpellStore({ getRoot:() => root, cacheFile:path.join(root, 'cache.json.gz') }).get();
+    assert.equal(again.builtAt, data.builtAt, 'Unchanged files: cached copy reused');
+
+    let now = 0;
+    const tracker = new SpellTracker({ now:() => now }); tracker.setCatalog(gameCatalogSpells(data.catalog, data.instantYou), { source:'game' });
+    tracker.setSettings({ level:49 });
+    assert.equal(tracker.catalogInfo.source, 'game');
+    tracker.consume('You feel a chill.', now);
+    assert.equal(tracker.snapshot(now).harmful.length, 0, 'An instant spell prints the same text: not trusted alone');
+    tracker.consume('You begin casting Throat Grip V.', now); tracker.consume('a gnoll begins to choke.', now += 3000);
+    assert.equal(tracker.snapshot(now).mine[0].durationMs, 10 * 6000, 'Game formula at your level, rank V: 8 ticks → 10');
+    await fs.rm(root, { recursive:true, force:true });
 }
 
 // Fork settings survive local port changes (1.0.23 preferences file).
