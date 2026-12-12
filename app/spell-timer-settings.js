@@ -39,7 +39,10 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
         const level = $('[data-spell="level"]');
         if (root.ownerDocument?.activeElement !== level) level.value = settings.level ? String(settings.level) : '';
         level.placeholder = state.level && !settings.level ? `Auto (${state.level})` : 'Auto';
-        $('[data-spell-catalog]').innerHTML = catalogLine(status, now());
+        const tracker = session.getSpells?.()?.catalog || {};
+        $('[data-spell-catalog]').innerHTML = tracker.source === 'game'
+            ? `Timers use your game's own spell files: ${Number(tracker.count || 0).toLocaleString()} timed spells with their exact land and wear-off text. The EQL wiki list is only a backup.`
+            : catalogLine(status, now());
         $('[data-spell-refresh]').disabled = Boolean(status.refreshing);
     }
     async function load(full = false) {

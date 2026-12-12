@@ -46,6 +46,7 @@ import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
 import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
+import { gameCatalogSpells } from './spell-catalog-core.js';
 import { createMapDataLoader } from './map-overlay-data.js';
 import { createTimerAlerts } from './timer-alerts.js';
 import { createWikiDiscovery } from './wiki-discovery.js';
@@ -3084,7 +3085,16 @@ Promise.resolve(window.eyeOfZommOverlays?.getState?.()).then(next => {
 const overlayController = mountOverlayController({ root:document.getElementById('overlay-controller'), api:window.eyeOfZommOverlays, enabled:features.overlays });
 const alertBoardSettings = mountAlertBoardSettings();
 spellbookView = mountSpellbook({ api, storage:preferences.storage, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book) });
-const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { overlaySession.setSpellCatalog(spells, info); spellbookView.setWikiSpells(spells); } });
+// Timers read the game's own spell files when the game folder is known; the
+// EQL wiki list is the backup when it is not.
+let gameSpellCatalog = false;
+const loadGameSpellCatalog = () => api('/api/game-spells/catalog').then(data => {
+    if (!Array.isArray(data?.spells) || !data.spells.length) return false;
+    overlaySession.setSpellCatalog(gameCatalogSpells(data.spells, data.instantYou), { source:'game', fetchedAt:data.builtAt });
+    gameSpellCatalog = true; return true;
+}).catch(() => false);
+const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { if (!gameSpellCatalog) overlaySession.setSpellCatalog(spells, info); spellbookView.setWikiSpells(spells); } });
+void loadGameSpellCatalog();
 // Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.
 const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
 void loadSpellBookForTimers().then(count => { if (!count) setTimeout(() => void loadSpellBookForTimers(), 90000); });
