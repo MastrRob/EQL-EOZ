@@ -39,6 +39,7 @@ const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
+const { GameSpellStore } = require('./game-spells.cjs');
 const { RendererDrain } = require('./renderer-drain.cjs');
 const { ShareHost } = require('./share-host.cjs');
 const { CharacterStorage } = require('./character-storage.cjs');
@@ -79,6 +80,9 @@ let gameFocusWatcher = null;
 let alertBoardHost = null;
 let spellCatalog = null;
 let spellBook = null;
+let gameSpells = null;
+// Legends' current level cap when eqlegends.tools has not said which spells exist.
+const FALLBACK_LEVEL_CAP = 60;
 let featureControls=null,featureRegistry=null;
 const featureEnabled=id=>featureControls?featureControls.enabled(id):false;
 const featureLease=id=>featureControls?featureControls.lease(id):()=>false;
@@ -1009,7 +1013,15 @@ async function requestHandler(req, res) {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
             if (!spellBook) return sendJson(res, 503, { error:'The spell book is not ready yet.' });
             if (pathname === '/api/spell-book/refresh') return sendJson(res, 200, await spellBook.refresh({ force:url.searchParams.get('force') === '1' }));
-            return sendJson(res, 200, url.searchParams.get('status') === '1' ? await spellBook.status() : await spellBook.get());
+            if (url.searchParams.get('status') === '1') return sendJson(res, 200, await spellBook.status());
+            return sendJson(res, 200, await mergedSpellBook());
+        }
+        // Every timed spell with its land/fade text, from the game's own files.
+        if (pathname === '/api/game-spells/catalog') {
+            if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
+            if (!gameSpells) return sendJson(res, 503, { error:'Not ready yet.' });
+            try { const data = await gameSpells.get(); return sendJson(res, 200, { source:'game', builtAt:data.builtAt, spells:data.catalog, instantYou:data.instantYou }); }
+            catch (error) { return sendJson(res, 404, { error:String(error?.message || error).slice(0, 300) }); }
         }
         if (pathname === '/api/log-tail') { if(!featureEnabled('triggers'))return sendJson(res,403,{code:'feature-disabled',error:'Triggers are disabled in Settings.'}); return sendJson(res, 200, await readLogTail()); }
         if (pathname === '/api/eq-files') return sendJson(res, 200, await eqFileManifest());
@@ -1319,6 +1331,8 @@ async function bootstrap() {
         readJson, writeJson:atomicWriteJson, warn:message => console.warn(message) });
     // Download or refresh the spell list in the background once the app is up.
     setTimeout(() => { if (featureEnabled('triggers')) void spellCatalog.refreshIfStale(); }, 20000).unref?.();
+    gameSpells = new GameSpellStore({ getRoot:() => String(config.eqRootPath || inferEqRootPath(config.logPath) || ''), cacheFile:path.join(userDataDir(), 'eye-of-zomm-game-spells.json.gz'),
+        warn:message => console.warn(message) });
     spellBook = new SpellBookStore({ filePath:path.join(userDataDir(), 'eye-of-zomm-spellbook.json.gz'), userAgent:`EyeOfZomm/${app.getVersion?.() || ''}`, warn:message => console.warn(message) });
     setTimeout(() => { if (featureEnabled('triggers')) void spellBook.refreshIfStale(); }, 30000).unref?.();
     const sourceReceipt=result=>{if(windowRef&&!windowRef.isDestroyed())windowRef.webContents.send('eye-of-zomm:automatic-source-result',{
@@ -1521,3 +1535,33 @@ app.on('before-quit', event => {
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();
     })().finally(()=>{quitFlush=null;});
 });
+
+
+// Spells screen data: which spells exist in Legends (and at what level) from
+// eqlegends.tools, with every number and message from the game's own files.
+// Without the site's list, every player spell in the game file up to the
+// level cap is shown and marked as unfiltered.
+async function mergedSpellBook() {
+    const site = spellBook ? await spellBook.get().catch(() => null) : null;
+    const game = gameSpells ? await gameSpells.get().catch(() => null) : null;
+    const gameError = gameSpells?.lastError || '';
+    if (!game) return { ...(site || { count:0, classes:{}, spells:{} }), dataSource:'site', gameError };
+    const classes = {}, spells = {};
+    let unfiltered = false;
+    if (site?.count) {
+        for (const [cls, list] of Object.entries(site.classes || {})) {
+            classes[cls] = list;
+            for (const [id] of list) spells[id] = game.spells[id] ? { ...game.spells[id], era:site.spells[id]?.era } : { ...site.spells[id], fromSite:true };
+        }
+    } else {
+        unfiltered = true;
+        for (const spell of Object.values(game.spells)) {
+            for (const [cls, level] of Object.entries(spell.levels || {})) {
+                if (level > FALLBACK_LEVEL_CAP) continue;
+                (classes[cls] ||= []).push([spell.id, level]); spells[spell.id] = spell;
+            }
+        }
+        for (const list of Object.values(classes)) list.sort((a, b) => a[1] - b[1]);
+    }
+    return { ...(site || {}), count:Object.keys(spells).length, classes, spells, dataSource:'game', unfiltered, gameBuiltAt:game.builtAt, gameError:'' };
+}
