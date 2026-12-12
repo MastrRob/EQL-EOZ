@@ -6,7 +6,7 @@
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
 import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName, stems } from './spell-catalog-core.js';
-import { splitRank, rankDurationFactor, healingKind, durationTicksAt, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
+import { splitRank, durationTicksAt, durationRatePct, ticksAtRank, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
@@ -69,7 +69,7 @@ export class SpellTracker {
         for (const [map, source] of [[this.stemYou, this.index.byYou], [this.stemOff, this.index.byWearOff]]) {
             for (const list of source.values()) { const k = stemKey(list[0].castOnYou && source === this.index.byYou ? list[0].castOnYou : list[0].wearsOff); if (k && !map.has(k)) map.set(k, list); else if (k && map.get(k) !== list) map.set(k, null); }
         }
-        this.catalogInfo = { count:this.index.size, fetchedAt:Number(info.fetchedAt) || 0 };
+        this.catalogInfo = { count:this.index.size, fetchedAt:Number(info.fetchedAt) || 0, source:info.source === 'game' ? 'game' : 'wiki' };
     }
     setSettings(value = {}) { this.settings = normalizeSpellSettings({ ...this.settings, ...value }); this.write(SETTINGS_KEY, this.settings); if (!this.settings.enabled) this.clear(); return this.settings; }
     level() { return this.settings.level || this.loggedLevel || 0; }
@@ -77,18 +77,25 @@ export class SpellTracker {
 
     // Longest of: the wiki value at this caster level, and the longest this
     // spell has actually lasted here (wiki pages are sometimes too short).
-    // castName carries the rank ("Entrancing Lights III"): +10% per rank, or
-    // +5% for heals, nukes and DoTs (rules from the game client, see spellbook-core).
+    // castName carries the rank ("Entrancing Lights III"). Game-file spells
+    // use the game's duration formula at your level plus the exact per-rank
+    // tick rule; wiki spells use the wiki time. The longest time seen in your
+    // log wins either way.
     duration(spell, mine, castName = '') {
-        const bookSpell = this.book?.get(spell.name.toLowerCase()) || null;
-        let wiki = durationAt(spell.duration, mine ? this.level() : 0);
-        if (!wiki && bookSpell && !spell.open) {
-            const ticks = durationTicksAt(bookSpell.durationFormula, bookSpell.durationTicks, (mine && this.level()) || 60);
-            if (ticks && ticks < PERMANENT_TICKS) wiki = ticks * TICK_MS;
-        }
         const { base, rank } = splitRank(castName);
-        if (wiki && rank && base.toLowerCase() === spell.name.toLowerCase()) wiki = Math.round(wiki * rankDurationFactor(rank, bookSpell ? healingKind(bookSpell) : false));
-        return Math.max(wiki, this.learned.get(spell.name.toLowerCase()) || 0);
+        const r = rank && base.toLowerCase() === spell.name.toLowerCase() ? rank : 0;
+        const level = (mine && this.level()) || 65;
+        const bookSpell = this.book?.get(spell.name.toLowerCase()) || null;
+        let ms = 0;
+        const formula = spell.duration?.formula !== undefined ? spell.duration : bookSpell && !spell.duration?.minMs ? { formula:bookSpell.durationFormula, ticks:bookSpell.durationTicks, rate:durationRatePct(bookSpell) } : null;
+        if (formula) {
+            const ticks = durationTicksAt(formula.formula, formula.ticks, level);
+            if (ticks && ticks < PERMANENT_TICKS) ms = ticksAtRank(ticks, r, formula.rate ?? 10) * TICK_MS;
+        } else {
+            ms = durationAt(spell.duration, mine ? this.level() : 0);
+            if (ms && r) ms = Math.round(ms * (1 + r * (bookSpell ? durationRatePct(bookSpell) : 10) / 100));
+        }
+        return Math.max(ms, this.learned.get(spell.name.toLowerCase()) || 0);
     }
     setBook(book) {
         const map = new Map();
