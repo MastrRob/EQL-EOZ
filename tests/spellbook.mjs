@@ -110,4 +110,11 @@ const book = {
     assert.equal(compactSpell({ id:'5', name:'x'.repeat(300) }).name.length, 120);
 }
 
+// Fork settings survive local port changes (1.0.23 preferences file).
+{
+    const { checkedValues } = require('../desktop/profile-preferences.cjs');
+    const values = { 'eye-of-zomm-spell-timers-v1':'{"enabled":true}', 'eye-of-zomm-spell-learned-v1':'{"doze":30000}', 'eye-of-zomm-spell-messages-v1':'{"you":{},"off":{}}', 'eye-of-zomm-spellbook-view-v1':'{"level":20}' };
+    assert.deepEqual(checkedValues(values), values, 'Spell settings are saved in the preferences file');
+}
+
 console.log('Spell book: rank rules, level formulas, spell lines, level view, escaping, rank-aware timers and the cached download passed.');
