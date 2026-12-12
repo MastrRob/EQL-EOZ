@@ -2986,7 +2986,7 @@ Promise.resolve(window.eyeOfZommOverlays?.getState?.()).then(next => {
 }).catch(() => {});
 const overlayController = mountOverlayController({ root:document.getElementById('overlay-controller'), api:window.eyeOfZommOverlays, enabled:features.overlays });
 const alertBoardSettings = mountAlertBoardSettings();
-spellbookView = mountSpellbook({ api, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book) });
+spellbookView = mountSpellbook({ api, storage:preferences.storage, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book) });
 const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { overlaySession.setSpellCatalog(spells, info); spellbookView.setWikiSpells(spells); } });
 // Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.
 const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
