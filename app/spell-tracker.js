@@ -186,7 +186,8 @@ export class SpellTracker {
         // DoTs like Drifting Death often log no landing line, only their ticks.
         if ((match = /^(.+?) has taken \d+ damage from your (.+?)\.$/.exec(message))) return this.dotTick(match[1], match[2], at);
         if ((match = /^You have slain (.+?)!$/.exec(message)) || (match = /^(.+?) has been slain by .+!$/.exec(message))) return this.died(match[1]);
-        if (/^You have been slain by /.test(message)) { this.clear(['harmful', 'buffs']); return true; }
+        // Dying clears everything on you. A kill by a DoT logs only "You died."
+        if (/^You have been slain by |^You died\.$/.test(message)) { this.clear(['harmful', 'buffs']); return true; }
         if (/^You have entered /.test(message)) { this.clear(['mine']); return true; }
         if (!this.index.size) return false;
         const folded = foldMessage(message);
