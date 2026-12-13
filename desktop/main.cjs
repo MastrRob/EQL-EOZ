@@ -40,6 +40,8 @@ const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
 const { GameSpellStore } = require('./game-spells.cjs');
+const { SpellUsage } = require('./spell-usage.cjs');
+const spellUsage = new SpellUsage();
 const { RendererDrain } = require('./renderer-drain.cjs');
 const { ShareHost } = require('./share-host.cjs');
 const { CharacterStorage } = require('./character-storage.cjs');
@@ -1117,6 +1119,14 @@ async function requestHandler(req, res) {
                     return sendJson(res, 200, { file:name, character:match[1], server:match[2], lines });
                 } finally { await handle.close(); }
             } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
+        }
+        // Your casts from the log: count, last cast and highest rank per spell.
+        if (pathname === '/api/spell-usage') {
+            if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
+            const logPath = await resolveLogPath(config).catch(() => '');
+            if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
+            try { const data = await spellUsage.read(logPath); return sendJson(res, 200, { file:path.basename(data.file), bytes:data.bytes, spells:data.spells }); }
+            catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
         }
         // Every timed spell with its land/fade text, from the game's own files.
         if (pathname === '/api/game-spells/catalog') {
