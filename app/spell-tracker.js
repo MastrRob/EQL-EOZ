@@ -43,7 +43,7 @@ export class SpellTracker {
     constructor({ now = Date.now, storage = null } = {}) {
         this.now = now; this.storage = storage;
         this.index = buildSpellIndex([]); this.catalogInfo = { count:0, fetchedAt:0 };
-        this.effects = new Map(); this.myCasts = []; this.otherCasts = []; this.cues = [];
+        this.effects = new Map(); this.myCasts = []; this.otherCasts = []; this.mentions = []; this.cues = [];
         this.loggedLevel = 0; this.sequence = 0; this.quickBuffAt = -Infinity;
         // Landing times outlive the displayed timer, so a too-short wiki
         // duration can still be corrected when the real wear-off line arrives.
@@ -114,6 +114,36 @@ export class SpellTracker {
         this.write(LEARNED_KEY, Object.fromEntries(this.learned));
     }
 
+    mention(name, at) { this.mentions.push({ name:String(name).trim().slice(0, 120), at }); this.mentions = this.mentions.slice(-12); }
+    // A candidate a nearby line named (within 6 s before the landing).
+    recentMention(candidates, at) {
+        for (let index = this.mentions.length - 1; index >= 0; index -= 1) {
+            const mention = this.mentions[index];
+            if (at - mention.at > 6000) break;
+            const found = candidates.find(spell => spell.name.toLowerCase() === mention.name.toLowerCase());
+            if (found) return found;
+        }
+        return null;
+    }
+    // A DoT tick names the spell: fix an effect that was announced under another
+    // spell with the same landing text, and give it that spell's duration.
+    relabel(name, at) {
+        const spell = this.spellNamed(name);
+        if (!spell?.castOnYou) return false;
+        const folded = foldMessage(spell.castOnYou);
+        for (const [key, effect] of this.effects) {
+            if (effect.target !== 'You' || effect.message !== folded || effect.name.toLowerCase() === spell.name.toLowerCase()) continue;
+            const durationMs = this.duration(spell, false) || effect.durationMs;
+            this.effects.delete(key);
+            const landing = this.landings.get(key);
+            if (landing) { this.landings.delete(key); landing.spell = spell.name; this.landings.set(`you:${spell.name.toLowerCase()}`, landing); }
+            this.effects.set(`you:${spell.name.toLowerCase()}`, { ...effect, key:`you:${spell.name.toLowerCase()}`, name:spell.name, durationMs, endsAt:effect.startedAt + durationMs,
+                ambiguous:false, alternatives:[], group:spell.harmful ? 'harmful' : 'buffs' });
+            return true;
+        }
+        return false;
+    }
+
     recentCast(list, candidates, at) {
         const names = new Set(candidates.map(spell => spell.name.toLowerCase()));
         for (let index = list.length - 1; index >= 0; index -= 1) {
@@ -146,6 +176,11 @@ export class SpellTracker {
         if ((match = /^Welcome to level (\d+)!?$/i.exec(message)) || (match = /You have gained a level! Welcome to level (\d+)!/i.exec(message))) { this.loggedLevel = Number(match[1]); return true; }
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.myCasts.push({ name:match[1], base:baseSpellName(match[1]), at }); this.myCasts = this.myCasts.slice(-6); return true; }
         if (/^You activate Quick Buff\.?$/i.test(message)) { this.quickBuffAt = at; return true; }
+        // Lines that name the spell hitting you. Several spells print the same
+        // landing text (Choking and Gasping Embrace both "You feel a shortness of
+        // breath."), so these decide which one it was.
+        if ((match = /^You have taken \d+ damage from (.+?) by .+?\.$/.exec(message))) { this.mention(match[1], at); return this.relabel(match[1], at); }
+        if ((match = /^.+? hit you for \d+ points? of .+? by (.+?)\.$/.exec(message)) || (match = /^You resist .+?'s (.+?)!$/.exec(message))) { this.mention(match[1], at); return false; }
         if ((match = /^(.+?) begins casting (.+?)\.$/.exec(message))) { this.otherCasts.push({ caster:match[1], name:match[2], base:baseSpellName(match[2]), at }); this.otherCasts = this.otherCasts.slice(-12); return false; }
         if ((match = /^Your (.+?) spell has worn off of (.+?)\.$/.exec(message))) return this.endMine(match[1], match[2], at);
         // DoTs like Drifting Death often log no landing line, only their ticks.
@@ -247,10 +282,14 @@ export class SpellTracker {
         // Quick Buff lands your own buffs without "You begin casting" lines.
         const quick = !mine && !theirs && at - this.quickBuffAt <= QUICK_BUFF_MS ? candidates.find(item => !item.harmful) : null;
         // A message an instant spell also uses is only trusted with a cast to back it.
-        if (!mine && !theirs && !quick && this.index.instantYou?.has(folded)) return false;
-        const spell = mine || theirs || quick || candidates[0];
+        const named = !mine && !theirs ? this.recentMention(candidates, at) : null;
+        if (!mine && !theirs && !quick && !named && this.index.instantYou?.has(folded)) return false;
+        // With nothing naming it, a harmful effect on you is most likely a mob's
+        // spell, not one of the player spells that print the same text.
+        const guess = candidates.find(item => item.harmful && item.player === false) || candidates[0];
+        const spell = mine || theirs || named || quick || guess;
         const names = [...new Set(candidates.map(item => item.name))];
-        const ambiguous = !mine && !theirs && !quick && names.length > 1;
+        const ambiguous = !mine && !theirs && !named && !quick && names.length > 1;
         const group = spell.harmful ? 'harmful' : 'buffs';
         const known = this.duration(spell, Boolean(mine || quick), mine ? this.matchedCast : '');
         const open = !known && spell.open === true;
