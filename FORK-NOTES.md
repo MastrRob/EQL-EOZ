@@ -83,3 +83,6 @@ the new upstream release and rebuild to keep the features.
 - `desktop/spell-usage.cjs` reads "You begin casting <Spell>[ <rank>]." lines: casts, last cast and highest rank per spell. First read covers the whole log (~0.4 s for 48 MB), later reads only new lines.
 - Spells screen: "My ranks" (on by default) shows each spell at the rank your log shows you casting; rows show "cast 183× · today · rank V"; "Spells I've cast" view, most recent first; "Not in my spell book" checkbox in a spell's details (saved). Quick Buff casts are not in the log.
 - Spell sets: suggestions skip spells marked not in your book (using the older one in the line) and score buffs at your rank; reviews don't flag an "upgrade" you don't have.
+
+## Rebased on upstream 1.0.25
+- 1.0.24 counts all tiers of an item together in Drops; 1.0.25 sends drop reports at most once a minute. No conflicts with the fork's changes.
