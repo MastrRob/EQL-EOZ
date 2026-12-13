@@ -181,6 +181,31 @@ const book = {
     await fs.rm(root, { recursive:true, force:true });
 }
 
+// --- Casts from the log ---------------------------------------------------------
+{
+    const { SpellUsage } = require('../desktop/spell-usage.cjs');
+    const { usageLine } = await import('../app/spellbook-view.js');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'eoz-usage-'));
+    const file = path.join(dir, 'eqlog_Tester_test.txt');
+    await fs.writeFile(file, ['[Thu Dec 10 09:00:00 2026] You begin casting Glow Lights.', '[Thu Dec 10 09:05:00 2026] You begin casting Glow Lights III.',
+        '[Thu Dec 10 09:06:00 2026] Someone begins casting Glow Lights.', '[Thu Dec 10 09:07:00 2026] You begin casting Calm.', 'garbage'].join('\r\n') + '\r\n');
+    const usage = new SpellUsage();
+    let result = await usage.read(file);
+    assert.equal(result.spells['glow lights'].count, 2); assert.equal(result.spells['glow lights'].rank, 3, 'Highest rank seen');
+    assert.equal(result.spells.calm.count, 1); assert.equal(Object.keys(result.spells).length, 2, 'Other players casting do not count');
+    await fs.appendFile(file, '[Thu Dec 10 09:08:00 2026] You begin casting Calm II.\r\n');
+    result = await usage.read(file);
+    assert.equal(result.spells.calm.count, 2, 'Second read only adds new lines'); assert.equal(result.spells.calm.rank, 2);
+    await fs.rm(dir, { recursive:true, force:true });
+    const at = Date.parse('2026-12-12T12:00:00Z');
+    assert.equal(usageLine({ count:183, last:at - 86400000, rank:5 }, at), 'cast 183× · yesterday · rank V');
+    assert.equal(usageLine(null), '');
+    const entries = classBook(book, 'Enchanter');
+    const row = spellRow(entries[0], { level:13, rank:0, cls:'Enchanter', usage:{ count:3, last:at, rank:0 }, now:at });
+    assert.match(row, /cast 3× · today/);
+    assert.match(spellRow(entries[0], { level:13, rank:0, cls:'Enchanter', missing:true }), /is-missing[\s\S]*not in your spell book/);
+}
+
 // Fork settings survive local port changes (1.0.23 preferences file).
 {
     const { checkedValues } = require('../desktop/profile-preferences.cjs');
