@@ -81,14 +81,14 @@ const LABEL = { 69:'HP', 1:'AC', 11:'haste', 98:'haste', 119:'haste', 15:'mana/t
     161:'spell absorb', 162:'melee absorb', 163:'hits blocked', 168:'melee mitigation', 169:'crit chance', 184:'hit chance', 185:'damage', 186:'minimum damage', 323:'defensive proc' };
 const HASTE = new Set([11, 98, 119]);
 
-export function buffValue(spell, level = 60, { skipHaste = false } = {}) {
+export function buffValue(spell, level = 60, { skipHaste = false, rank = 0 } = {}) {
     let points = 0;
     const parts = [];
     for (const [slot, spa, base1, base2, calc, max] of slotsOf(spell)) {
         if (FLAT[spa]) { points += FLAT[spa]; parts.push(LABEL[spa]); continue; }
         const weight = WEIGHT[spa];
         if (!weight || (skipHaste && HASTE.has(spa))) continue;
-        let value = slotAt({ slot, spa, base1, base2, calc, max }, spell, { level, rank:0 });
+        let value = slotAt({ slot, spa, base1, base2, calc, max }, spell, { level, rank });
         if (HASTE.has(spa)) value -= 100;
         if (spa === 59) value = Math.abs(value);
         if (value <= 0) continue;
@@ -113,11 +113,12 @@ export function buffsConflict(a, b) {
 
 // ---- candidates ------------------------------------------------------------------
 // Every spell of the classes up to `level`, best of each line, with its role.
-export function candidates(book, classes = [], level = 60) {
+// `exclude`: spell ids the player marked as not in their spell book.
+export function candidates(book, classes = [], level = 60, { exclude = new Set() } = {}) {
     const best = new Map();
     for (const cls of classes) {
         for (const item of classBook(book, cls)) {
-            if (item.level > level) continue;
+            if (item.level > level || exclude.has(item.spell.id)) continue;
             const key = `${cls}|${lineKey(item.spell)}`;
             const held = best.get(key);
             if (!held || item.level > held.level) best.set(key, { ...item, cls });
@@ -126,11 +127,12 @@ export function candidates(book, classes = [], level = 60) {
     return [...best.values()].map(item => ({ ...item, role:roleOf(item.spell) }));
 }
 
-function pickBuffs(pool, limit, level, { self = false } = {}) {
+function pickBuffs(pool, limit, level, { self = false, ranks = new Map() } = {}) {
+    const rankOf = spell => ranks.get(spell.id) || 0;
     const lines = new Map();
     for (const item of pool) {
         if (item.role !== 'buff' || isSelfOnly(item.spell) !== self) continue;
-        const value = buffValue(item.spell, level);
+        const value = buffValue(item.spell, level, { rank:rankOf(item.spell) });
         if (value.points <= 0) continue;
         const key = lineKey(item.spell), held = lines.get(key);
         const better = !held || value.points > held.value.points || (value.points === held.value.points &&
@@ -144,7 +146,7 @@ function pickBuffs(pool, limit, level, { self = false } = {}) {
     while (queue.length) {
         // Your haste and your pet's haste are separate.
         const hasteTaken = spell => picks.some(pick => hasHaste(pick.spell) && isPetTarget(pick.spell) === isPetTarget(spell));
-        queue.forEach(item => { item.score = hasHaste(item.spell) && hasteTaken(item.spell) ? buffValue(item.spell, level, { skipHaste:true }).points : item.value.points; });
+        queue.forEach(item => { item.score = hasHaste(item.spell) && hasteTaken(item.spell) ? buffValue(item.spell, level, { skipHaste:true, rank:rankOf(item.spell) }).points : item.value.points; });
         queue.sort((a, b) => b.score - a.score);
         const item = queue.shift();
         if (item.score <= 0) { skipped.push({ ...item, why:'only adds haste, and a faster haste is already in' }); continue; }
@@ -169,10 +171,11 @@ function take(pool, used, role, count = Infinity) {
 export const SET_KINDS = [['buffs', 'Buffs'], ['self', 'Self buffs'], ['damage', 'Damage'], ['crowd', 'Crowd control'], ['balanced', 'Balanced']];
 
 // A suggested set: { picks:[{ spell, cls, level, why }], skipped }.
-export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, kind = 'buffs' } = {}) {
+// `exclude`: ids not in the player's spell book; `ranks`: id → the rank they have.
+export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, kind = 'buffs', exclude = new Set(), ranks = new Map() } = {}) {
     const limit = Math.max(1, Math.min(MAX_GEMS, Number(gems) || DEFAULT_GEMS));
-    const pool = candidates(book, classes, level);
-    if (kind === 'buffs' || kind === 'self') return pickBuffs(pool, limit, level, { self:kind === 'self' });
+    const pool = candidates(book, classes, level, { exclude });
+    if (kind === 'buffs' || kind === 'self') return pickBuffs(pool, limit, level, { self:kind === 'self', ranks });
     const used = new Set();
     let picks;
     if (kind === 'damage') picks = [...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'dot'), ...take(pool, used, 'slow', 1),
@@ -180,7 +183,7 @@ export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, 
     else if (kind === 'crowd') picks = [...take(pool, used, 'mez', 3), ...take(pool, used, 'charm', 1), ...take(pool, used, 'slow', 1), ...take(pool, used, 'debuff', 2),
         ...take(pool, used, 'stun', 1), ...take(pool, used, 'root', 1), ...take(pool, used, 'heal', 1), ...take(pool, used, 'dot', 2), ...take(pool, used, 'nuke', 1)];
     else picks = [...take(pool, used, 'heal', Math.max(1, Math.ceil(limit * 0.2))), ...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke', Math.ceil(limit * 0.3)),
-        ...pickBuffs(pool.filter(item => !used.has(item.spell.id)), Math.ceil(limit * 0.25), level).picks.map(item => { used.add(item.spell.id); return item; }),
+        ...pickBuffs(pool.filter(item => !used.has(item.spell.id)), Math.ceil(limit * 0.25), level, { ranks }).picks.map(item => { used.add(item.spell.id); return item; }),
         ...take(pool, used, 'dot', 2), ...take(pool, used, 'cure', 1), ...take(pool, used, 'debuff', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'heal')];
     return { picks:picks.slice(0, limit), skipped:picks.slice(limit).map(item => ({ ...item, why:'no gem left' })) };
 }
@@ -188,7 +191,7 @@ export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, 
 // ---- reviewing a set ---------------------------------------------------------------
 // For each gem: the spell, and notes: replaced by a newer spell you have, above
 // your level, or a buff that cannot be on with another gem's buff.
-export function reviewSet(book, slots = [], { classes = [], level = 60 } = {}) {
+export function reviewSet(book, slots = [], { classes = [], level = 60, exclude = new Set() } = {}) {
     const lookup = new Map();
     for (const cls of classes) for (const item of classBook(book, cls)) if (!lookup.has(item.spell.id)) lookup.set(item.spell.id, { ...item, cls });
     const gems = slots.map((id, index) => {
@@ -198,9 +201,10 @@ export function reviewSet(book, slots = [], { classes = [], level = 60 } = {}) {
         if (!spell) return { gem:index + 1, id, name:`Spell #${id}`, notes:['Not a spell for the classes picked here'] };
         if (!item) notes.push('Not a spell for the classes picked here');
         if (item && item.level > level) notes.push(`Needs level ${item.level}`);
-        let newer = item?.next;
-        while (newer?.next && newer.next.level <= level) newer = newer.next;
-        if (newer && newer.level <= level) notes.push(`${newer.spell.name} (${newer.level}) replaces it`);
+        // The newest spell of its line you have at your level (skipping ones you marked missing).
+        let newer = null;
+        for (let next = item?.next; next && next.level <= level; next = next.next) if (!exclude.has(next.spell.id)) newer = next;
+        if (newer) notes.push(`${newer.spell.name} (${newer.level}) replaces it`);
         return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), notes };
     });
     const buffs = gems.filter(gem => gem.spell && gem.role === 'buff');

@@ -71,4 +71,10 @@ assert.match(levelUpNote({ level:9 }, book, ['Druid']), /No new spells/);
 const panel = setsPanel({ sets, gems:4, editor:review, kind:'', skipped:[{ spell:{ name:'<x>' }, why:'no gem left' }], level:20, classes:['Druid'] });
 assert(panel.includes('&lt;x&gt;') && !panel.includes('<x>'), 'Escaped');
 assert.match(panel, /never changes your game files/);
+// Spells you don't have are skipped; the older one in the line is used instead.
+assert.deepEqual(buildSet(book, { classes:['Enchanter'], level:30, gems:2, kind:'crowd', exclude:new Set([10]) }).picks.map(p => p.spell.name), ['Doze', 'Choke']);
+assert.deepEqual(reviewSet(book, [9], { classes:['Enchanter'], level:20, exclude:new Set([10]) })[0].notes, [], 'No upgrade note for a spell you do not have');
+// Your rank raises a buff's value (AC +3% per rank).
+assert(buffValue(spells[5], 30, { rank:10 }).points > buffValue(spells[5], 30).points);
+
 console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');
