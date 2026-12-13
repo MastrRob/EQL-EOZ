@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems } from '../app/spell-sets.js';
+import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
+
+// Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
+const sp = (id, name, extra) => ({ id, name, beneficial:true, durationFormula:3, durationTicks:270, targetType:5, slots:[], ...extra });
+const spells = {
+    1:sp(1, 'Quick Feet', { slots:[[1, 11, 130, 0, 100, 130]] }),                  // 30% haste
+    2:sp(2, 'Quicker Feet', { slots:[[1, 11, 150, 0, 100, 150]] }),                // same line, better
+    3:sp(3, 'Wild Haste', { slots:[[2, 11, 160, 0, 100, 160], [3, 4, 20, 0, 100, 20]], stackGroup:9 }), // other slot: both land, one haste counts
+    4:sp(4, 'Bark <Skin>', { slots:[[1, 1, 40, 0, 100, 40]] }),                    // AC in slot 1: clashes with haste slot 1? different spa: no
+    5:sp(5, 'Iron Bark', { slots:[[1, 1, 80, 0, 100, 80]] }),
+    6:sp(6, 'Mind Calm', { slots:[[1, 15, 5, 0, 100, 5]] }),
+    7:sp(7, 'Choke', { beneficial:false, durationFormula:1, durationTicks:8, slots:[[1, 79, -100, 0, 100, 100], [2, 0, -20, 0, 100, 20]] }),
+    8:sp(8, 'Spark', { beneficial:false, durationFormula:0, durationTicks:0, slots:[[1, 0, -60, 0, 100, 60]] }),
+    9:sp(9, 'Doze', { beneficial:false, slots:[[1, 31, 1, 0, 100, 55]] }),
+    10:sp(10, 'Slumber', { beneficial:false, slots:[[1, 31, 1, 0, 100, 60]] }),
+    11:sp(11, 'Mend', { durationFormula:0, durationTicks:0, slots:[[1, 0, 200, 0, 100, 200]] }),
+    12:sp(12, 'Shimmer', { targetType:6, slots:[[1, 69, 100, 0, 100, 100]] }),
+    13:sp(13, 'Pet Rage', { targetType:14, slots:[[1, 11, 150, 0, 100, 150]] }),
+    14:sp(14, 'Call Wolf', { durationFormula:0, durationTicks:0, slots:[[1, 33, 1, 0, 100, 0]] })
+};
+const book = { spells, classes:{
+    Druid:[[1, 5], [4, 8], [3, 20], [5, 30], [8, 2], [11, 10], [13, 12], [14, 4]],
+    Enchanter:[[2, 25], [6, 10], [7, 20], [9, 2], [10, 13], [12, 15]]
+} };
+
+// Saved sets from the character file.
+const sets = parseSpellSets(['SpellLoadout1.inuse=1', 'SpellLoadout1.name=Buffs', 'SpellLoadout1.slot1=1', 'SpellLoadout1.slot3=4', 'SpellLoadout1.slot10=-1',
+    'SpellLoadout2.inuse=1', 'SpellLoadout3.slot12=9', 'junk=1']);
+assert.equal(sets.length, 2, 'Sets with no spells are skipped');
+assert.deepEqual(sets[0].slots.slice(0, 4), [1, 0, 4, 0]); assert.equal(sets[1].name, 'Set 3');
+assert.equal(gemCount(sets), 12, 'Gem count: the highest gem any set fills'); assert.equal(gemCount([]), 8);
+
+// Roles and values.
+assert.equal(roleOf(spells[7]), 'dot', 'Nuke + DoT counts as a DoT'); assert.equal(roleOf(spells[8]), 'nuke');
+assert.equal(roleOf(spells[9]), 'mez'); assert.equal(roleOf(spells[11]), 'heal'); assert.equal(roleOf(spells[14]), 'pet'); assert.equal(roleOf(spells[1]), 'buff');
+assert.deepEqual(buffValue(spells[3], 50), { points:60 * 2 + 20 * 0.33, text:'+60% haste, +20 STR' });
+assert.equal(buffValue(spells[13]).points, 50, 'Pet buffs count half');
+assert.equal(buffsConflict(spells[1], spells[2]), true, 'Same effect in the same slot');
+assert.equal(buffsConflict(spells[1], spells[3]), false, 'Different slots stack');
+assert.equal(buffsConflict(spells[1], spells[13]), false, 'Pet buff and your buff never meet');
+assert.equal(buffsConflict(spells[4], spells[5]), true);
+
+// Suggested buff set at level 30.
+const buffs = buildSet(book, { classes:['Druid', 'Enchanter'], level:30, gems:4, kind:'buffs' });
+assert.deepEqual(buffs.picks.map(p => p.spell.name), ['Wild Haste', 'Pet Rage', 'Iron Bark', 'Mind Calm'], 'Best of each line, strongest first');
+assert.match(buffs.skipped.map(s => `${s.spell.name}: ${s.why}`).join('|'), /Quicker Feet: only adds haste/, 'A second haste adds nothing');
+assert(!buffs.picks.some(p => p.spell.name === 'Bark <Skin>'), 'Older rank of a line left out');
+assert.deepEqual(buildSet(book, { classes:['Enchanter'], level:30, kind:'self' }).picks.map(p => p.spell.name), ['Shimmer']);
+const damage = buildSet(book, { classes:['Druid', 'Enchanter'], level:30, gems:3, kind:'damage' });
+assert.deepEqual(damage.picks.map(p => p.spell.name), ['Call Wolf', 'Spark', 'Choke'], 'Pet, nukes, DoTs');
+assert.deepEqual(buildSet(book, { classes:['Enchanter'], level:30, gems:2, kind:'crowd' }).picks.map(p => p.spell.name), ['Slumber', 'Choke'], 'Best mez (older rank left out), then a DoT');
+
+// Reviewing a saved set.
+const review = reviewSet(book, [1, 9, 4, 5, 0, 99], { classes:['Druid', 'Enchanter'], level:20 });
+assert.deepEqual(review[1].notes, ['Slumber (13) replaces it']);
+assert.deepEqual(review[3].notes.filter(n => /Needs/.test(n)), ['Needs level 30']);
+assert(review[2].notes.some(n => /Can't be on with Iron Bark \(gem 4\)/.test(n)));
+assert.equal(review[4].empty, true); assert.match(review[5].name, /Spell #99/);
+
+// Adding by hand replaces the same line.
+let slots = addToGems([], spells[9], { gems:3 });
+slots = addToGems(slots, spells[1], { gems:3 }); slots = addToGems(slots, spells[10], { gems:3 });
+assert.deepEqual(slots.slice(0, 3).map(s => s?.name || null), ['Slumber', 'Quick Feet', null]);
+
+// Level-up note and panel.
+assert.deepEqual(levelUpSpells(book, ['Enchanter'], 13), { upgrades:[{ cls:'Enchanter', name:'Slumber', id:10, replaces:'Doze', replacesLevel:2 }], fresh:[] });
+assert.match(levelUpNote({ level:8 }, book, ['Druid', 'Enchanter']), /Level 8!.*0 upgrades, 1 new spell[\s\S]*Bark &lt;Skin&gt;/);
+assert.match(levelUpNote({ level:9 }, book, ['Druid']), /No new spells/);
+const panel = setsPanel({ sets, gems:4, editor:review, kind:'', skipped:[{ spell:{ name:'<x>' }, why:'no gem left' }], level:20, classes:['Druid'] });
+assert(panel.includes('&lt;x&gt;') && !panel.includes('<x>'), 'Escaped');
+assert.match(panel, /never changes your game files/);
+console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');
