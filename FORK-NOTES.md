@@ -86,3 +86,6 @@ the new upstream release and rebuild to keep the features.
 
 ## Rebased on upstream 1.0.25
 - 1.0.24 counts all tiers of an item together in Drops; 1.0.25 sends drop reports at most once a minute. No conflicts with the fork's changes.
+
+## Shared landing text (Choking vs Gasping Embrace)
+- Seven spells print "You feel a shortness of breath." The tracker now takes the spell name from nearby lines ("hit you … by Choking", "You have taken … from Choking", "You resist …'s Choking!", "begins casting"), guesses a mob spell over a player spell when nothing names it (marked ~), and relabels an effect with the right name and duration when a later damage tick names a different spell.
