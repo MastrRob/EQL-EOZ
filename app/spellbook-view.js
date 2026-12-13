@@ -2,6 +2,8 @@
 // (what each spell replaces and what replaces it), and the log messages the
 // timers listen for. Spell data: eqlegends.tools (cached on this PC). Messages:
 // the EQL wiki spell list plus wording this PC has learned from your log.
+import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
+import { levelUpNote, setsPanel } from './spell-sets-view.js';
 import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank, effectLines, fillDescription, targetName, skillName, isBeneficial } from './spellbook-core.js';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
@@ -96,10 +98,16 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     const fromProfile = (profile.classes || []).map(normalizeClass).filter(Boolean);
     let state = {
         classes:(Array.isArray(prefs.classes) && prefs.classes.length ? prefs.classes : fromProfile.length ? fromProfile : ['Enchanter']).map(normalizeClass).filter(Boolean).slice(0, 3),
-        level:Number(prefs.level) || Number(profile.level) || 1, rank:Number(prefs.rank) || 0, filter:prefs.filter || 'all', query:'', mode:prefs.mode || 'level', selected:null
+        level:Number(prefs.level) || Number(profile.level) || 1, rank:Number(prefs.rank) || 0, filter:prefs.filter || 'all', query:'', mode:prefs.mode || 'level', selected:null,
+        tab:'spells', note:prefs.note && Number(prefs.note.level) ? { level:Number(prefs.note.level) } : null,
+        gems:Number(prefs.gems) || 0, editor:Array.isArray(prefs.editor) ? prefs.editor.slice(0, MAX_GEMS).map(id => Number(id) || 0) : [], kind:'', skipped:[], selectedSet:0
     };
+    let sets = null, setsError = '', setsLoading = false;
     let book = null, status = {}, wiki = new Map(), loading = false, disposed = false;
-    const save = () => { try { storage?.setItem(PREFS_KEY, JSON.stringify({ classes:state.classes, level:state.level, rank:state.rank, filter:state.filter, mode:state.mode })); } catch { /* optional */ } };
+    const save = () => { try { storage?.setItem(PREFS_KEY, JSON.stringify({ classes:state.classes, level:state.level, rank:state.rank, filter:state.filter, mode:state.mode,
+        note:state.note, gems:state.gems, editor:state.editor })); } catch { /* optional */ } };
+    // The Spells nav button shows a dot until the level-up note is read.
+    const badge = () => { const button = globalThis.document?.querySelector?.('[data-view="spells"]'); if (button) button.toggleAttribute('data-sb-badge', Boolean(state.note)); };
 
     root.innerHTML = `<style>
         #spellbook-view .sb-controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:8px 0 12px}#spellbook-view .sb-classes{display:flex;flex-wrap:wrap;gap:4px}
@@ -114,9 +122,17 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         #spellbook-view .sb-missing{color:#f1b9a8}#spellbook-view .sb-seen{color:#80b892;font-size:calc(11px * var(--ui-font-scale,1))}#spellbook-view .note{font-size:calc(11px * var(--ui-font-scale,1));color:#9ba8b8}
         #spellbook-view .sb-tag{display:inline-block;padding:0 6px;border-radius:8px;font-size:calc(10px * var(--ui-font-scale,1));margin-right:4px}#spellbook-view .sb-tag.add{background:#2f5a3c}#spellbook-view .sb-tag.chg{background:#5a4f2f}#spellbook-view .sb-tag.del{background:#5a2f2f}
         #spellbook-view .sb-history{margin:6px 0}#spellbook-view input[type=range]{vertical-align:middle}#spellbook-view .sb-chain{line-height:1.6}
+        #spellbook-view .sb-tabs{display:flex;gap:6px;margin:4px 0 8px}#spellbook-view .sb-levelup{border:1px solid #d8b75c;border-radius:8px;padding:8px 12px;margin:6px 0 10px;background:rgba(216,183,92,.08)}
+        #spellbook-view .sb-levelup ul{margin:6px 0 0;padding-left:18px}#spellbook-view .link-button{background:none;border:0;padding:0;color:#9fc3ff;cursor:pointer;font:inherit;text-align:left}
+        #spellbook-view .sb-gems{list-style:none;margin:0;padding:0}#spellbook-view .sb-gem{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:start;padding:5px 6px;margin:0 0 3px;border-radius:6px;background:rgba(255,255,255,.03)}
+        #spellbook-view .sb-gem.has-notes{border:1px solid #8a6b2f}#spellbook-view .sb-gem-n{font-weight:700;color:#9fb6d6}#spellbook-view .sb-warn{display:block;color:#e7c06a!important}#spellbook-view .sb-gem small{display:block;color:#9ba8b8}
+        #spellbook-view .sb-skipped{font-size:calc(12px * var(--ui-font-scale,1));padding-left:18px}#spellbook-view .icon-button{background:none;border:0;color:#9ba8b8;cursor:pointer;font-size:16px}#spellbook-view [hidden]{display:none!important}
+        .nav-button[data-view="spells"][data-sb-badge]::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#d8b75c;margin-left:6px;vertical-align:middle}
         @media (max-width:900px){#spellbook-view .sb-layout{grid-template-columns:1fr}#spellbook-view .sb-detail{position:static;max-height:none}}
         </style>
         <p class="note" data-sb-status></p>
+        <div data-sb-note></div>
+        <div class="sb-tabs" role="tablist"><button type="button" class="sb-chip" role="tab" data-sb-tab="spells">Spells</button><button type="button" class="sb-chip" role="tab" data-sb-tab="sets">Spell sets</button></div>
         <div class="sb-controls">
             <div class="sb-classes" data-sb-classes role="group" aria-label="Classes (up to 3)"></div>
         </div>
@@ -128,15 +144,16 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             <input type="search" data-sb="query" placeholder="Search spells or effects…" aria-label="Search spells">
             <button class="secondary-button" type="button" data-sb-refresh>Check for updates</button>
         </div>
-        <div class="sb-layout"><div class="sb-list" data-sb-list></div><div class="sb-detail panel" data-sb-detail><p class="note">Pick a spell to see its details and log messages.</p></div></div>
-        <details><summary>What changed in spell updates</summary><div data-sb-history></div></details>`;
+        <div data-sb-pane="spells"><div class="sb-layout"><div class="sb-list" data-sb-list></div><div class="sb-detail panel" data-sb-detail><p class="note">Pick a spell to see its details and log messages.</p></div></div>
+        <details><summary>What changed in spell updates</summary><div data-sb-history></div></details></div>
+        <div data-sb-pane="sets" hidden></div>`;
     const $ = selector => root.querySelector(selector);
 
     function entriesFor(cls) {
         const all = classBook(book, cls);
         const q = state.query.trim().toLowerCase();
         return all.filter(item => (state.filter === 'all' || spellCategory(item.spell) === state.filter) &&
-            (!q || item.spell.name.toLowerCase().includes(q) || (item.spell.effects || []).join(' ').toLowerCase().includes(q) || String(item.spell.description || '').toLowerCase().includes(q)));
+            (!q || item.spell.name.toLowerCase().includes(q) || spellAt(item.spell, { level:state.level }).effects.join(' ').toLowerCase().includes(q) || String(item.spell.description || '').toLowerCase().includes(q)));
     }
     function classesFor(spellId) {
         const listed = Object.entries(book?.classes || {}).flatMap(([name, list]) => list.filter(([id]) => id === spellId).map(([, level]) => [name, level]));
@@ -173,7 +190,31 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         const wikiSpell = wiki.get(nameKey) || wiki.get(splitRank(spell.name).base.toLowerCase()) || null;
         const seen = kind => Object.entries(knowledge[kind] || {}).filter(([, name]) => splitRank(String(name)).base.toLowerCase() === nameKey).map(([line]) => line).slice(0, 4);
         const learned = { you:seen('you'), off:seen('off'), durationMs:Number(knowledge.learned?.[nameKey]) || 0 };
-        target.innerHTML = spellDetail(item, { level:state.level, rank:state.rank, cls, wiki:wikiSpell, learned, classesFor:classesFor(spell.id) });
+        const inGems = state.editor.includes(spell.id);
+        target.innerHTML = `<p><button type="button" class="secondary-button" data-sb-add-gem="${spell.id}"${inGems ? ' disabled' : ''}>${inGems ? 'In your gems' : 'Add to gems'}</button></p>` +
+            spellDetail(item, { level:state.level, rank:state.rank, cls, wiki:wikiSpell, learned, classesFor:classesFor(spell.id) });
+    }
+
+    // ---- spell sets -----------------------------------------------------------
+    const gemLimit = () => Math.max(1, Math.min(MAX_GEMS, state.gems || (sets ? gemCount(sets) : DEFAULT_GEMS)));
+    function editorGems() {
+        const slots = Array.from({ length:MAX_GEMS }, (_, index) => state.editor[index] || 0);
+        const why = new Map((state.why || []).map(([id, text]) => [id, text]));
+        return reviewSet(book, slots, { classes:state.classes, level:state.level }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
+    }
+    function renderSets() {
+        const pane = $('[data-sb-pane="sets"]');
+        if (!book?.spells) { pane.innerHTML = '<p class="note">Loading spells…</p>'; return; }
+        const gemsFrom = state.gems ? 'set here' : sets?.length ? 'from your saved sets' : 'default';
+        pane.innerHTML = setsPanel({ sets:sets || [], setsError:setsLoading ? 'Reading your saved sets…' : setsError, gems:gemLimit(), gemsFrom, editor:editorGems(), kind:state.kind,
+            skipped:state.skipped, selectedSet:state.selectedSet, level:state.level, classes:state.classes });
+    }
+    async function loadSets() {
+        if (sets || setsLoading) return;
+        setsLoading = true; renderSets();
+        try { const data = await api('/api/spell-sets'); sets = parseSpellSets(data?.lines); setsError = sets.length ? `${data.file}` : `No saved sets in ${data?.file || 'your character file'} yet.`; }
+        catch (error) { sets = []; setsError = String(error?.message || 'Your saved sets could not be read.').slice(0, 200); }
+        setsLoading = false; render();
     }
 
     function render() {
@@ -191,7 +232,10 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         $('[data-sb="mode"]').value = state.mode; $('[data-sb="filter"]').value = state.filter;
         $('[data-sb-refresh]').disabled = Boolean(status.refreshing);
         $('[data-sb-history]').innerHTML = historyList(status.history || []);
-        renderList(); renderDetail();
+        $('[data-sb-note]').innerHTML = levelUpNote(state.note, book, state.classes); badge();
+        root.querySelectorAll('[data-sb-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sbTab === state.tab)));
+        $('[data-sb-pane="spells"]').hidden = state.tab !== 'spells'; $('[data-sb-pane="sets"]').hidden = state.tab !== 'sets';
+        if (state.tab === 'sets') renderSets(); else { renderList(); renderDetail(); }
     }
 
     async function load() {
@@ -203,6 +247,13 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     }
 
     function input(event) {
+        if (event.target.matches?.('[data-sb-gems]')) { state.gems = Number(event.target.value) || 0; save(); render(); return; }
+        if (event.target.matches?.('[data-sb-saved]')) {
+            const set = (sets || []).find(item => item.number === Number(event.target.value));
+            state.selectedSet = set ? set.number : 0; state.kind = ''; state.skipped = []; state.why = [];
+            if (set) state.editor = set.slots.slice(0, MAX_GEMS);
+            save(); render(); return;
+        }
         const key = event.target.dataset?.sb;
         if (!key) return;
         if (key === 'level' || key === 'rank') state[key] = Number(event.target.value) || 0;
@@ -218,8 +269,29 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             if (!state.classes.length) state.classes = [name];
             save(); render(); return;
         }
+        const tab = event.target.closest?.('[data-sb-tab]');
+        if (tab) { state.tab = tab.dataset.sbTab === 'sets' ? 'sets' : 'spells'; if (state.tab === 'sets') void loadSets(); render(); return; }
+        if (event.target.closest?.('[data-sb-dismiss]')) { state.note = null; save(); render(); return; }
+        const kind = event.target.closest?.('[data-sb-kind]');
+        if (kind) {
+            const result = buildSet(book, { classes:state.classes, level:state.level, gems:gemLimit(), kind:kind.dataset.sbKind });
+            state.kind = kind.dataset.sbKind; state.selectedSet = 0; state.skipped = result.skipped;
+            state.editor = Array.from({ length:MAX_GEMS }, (_, index) => result.picks[index]?.spell.id || 0);
+            state.why = result.picks.map(pick => [pick.spell.id, pick.why]);
+            save(); render(); return;
+        }
+        if (event.target.closest?.('[data-sb-clear]')) { state.editor = []; state.kind = ''; state.skipped = []; state.selectedSet = 0; save(); render(); return; }
+        const remove = event.target.closest?.('[data-sb-gem-remove]');
+        if (remove) { const index = Number(remove.dataset.sbGemRemove) - 1; state.editor = state.editor.slice(); state.editor[index] = 0; save(); render(); return; }
+        const add = event.target.closest?.('[data-sb-add-gem]');
+        if (add) {
+            const spell = book?.spells?.[Number(add.dataset.sbAddGem)];
+            const slots = Array.from({ length:MAX_GEMS }, (_, index) => book?.spells?.[state.editor[index]] || null);
+            const next = addToGems(slots, spell, { gems:gemLimit() });
+            state.editor = next.map(item => item?.id || 0); save(); render(); return;
+        }
         const row = event.target.closest?.('[data-spell-id]');
-        if (row) { state.selected = { id:Number(row.dataset.spellId), cls:row.dataset.class || state.classes[0] }; render(); return; }
+        if (row) { state.selected = { id:Number(row.dataset.spellId), cls:row.dataset.class || state.classes[0] }; state.tab = 'spells'; render(); return; }
         if (event.target.closest?.('[data-sb-refresh]')) {
             status = { ...status, refreshing:true }; render();
             try { await api('/api/spell-book/refresh', { method:'POST' }); status.error = ''; } catch (error) { status.error = String(error?.message || 'failed').slice(0, 160); }
@@ -231,6 +303,13 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     return {
         setWikiSpells(list = []) { wiki = new Map((Array.isArray(list) ? list : []).filter(spell => spell?.name).map(spell => [spell.name.toLowerCase(), spell])); if (shown) renderDetail(); },
         show() { shown = true; if (!book && !loading) void load(); else render(); },
+        // A ding from the log: note what it brings, point the screen at the new level.
+        levelUp(level) {
+            const value = Math.round(Number(level) || 0);
+            if (value < 1 || value > 130) return;
+            state.note = { level:value }; state.level = value; save(); badge();
+            if (shown && book) render(); else if (!book && !loading) void load();
+        },
         reload:load,
         dispose() { disposed = true; root.removeEventListener('input', input); root.removeEventListener('change', input); root.removeEventListener('click', click); }
     };

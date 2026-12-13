@@ -1,0 +1,227 @@
+// Spell sets (gem loadouts): read the sets saved in game, review them, and
+// suggest new ones. Suggest only: nothing is written to the game's files.
+//
+// Modeled on the eqlegends.tools Spellgem Loadout Builder (static/spells/js/
+// loadout.js, roles.js, core.js selectAutoFill), written here from its
+// description: buffs are scored with rough per-point weights so the best of
+// each line goes in first, and a buff that cannot be on together with one
+// already picked is left out. Single-target buffs reach the whole group in
+// EverQuest Legends, so a group version only wins when it gives more.
+import { classBook, slotAt, lineKey, isBeneficial, rankedName } from './spellbook-core.js';
+
+export const DEFAULT_GEMS = 8;
+export const MAX_GEMS = 14;
+
+// ---- saved sets in <Character>_<server>_LO1.ini ------------------------------
+export function parseSpellSets(lines = []) {
+    const sets = new Map();
+    for (const line of Array.isArray(lines) ? lines : []) {
+        const match = /^SpellLoadout(\d+)\.(inuse|name|slot(\d+))=(.*)$/i.exec(String(line).trim());
+        if (!match) continue;
+        const number = Number(match[1]);
+        if (number < 1 || number > 60) continue;
+        const set = sets.get(number) || { number, name:'', inUse:false, slots:[] };
+        if (/^inuse$/i.test(match[2])) set.inUse = match[4].trim() === '1';
+        else if (/^name$/i.test(match[2])) set.name = match[4].trim().slice(0, 60);
+        else { const slot = Number(match[3]); if (slot >= 1 && slot <= MAX_GEMS) set.slots[slot - 1] = Number.parseInt(match[4], 10) > 0 ? Number.parseInt(match[4], 10) : 0; }
+        sets.set(number, set);
+    }
+    return [...sets.values()].filter(set => set.slots.some(Boolean)).map(set => ({ ...set, name:set.name || `Set ${set.number}`,
+        slots:Array.from({ length:MAX_GEMS }, (_, index) => set.slots[index] || 0) })).sort((a, b) => a.number - b.number);
+}
+// The gem count the player uses: the highest gem any saved set fills.
+export function gemCount(sets = []) {
+    let high = 0;
+    for (const set of sets) set.slots.forEach((id, index) => { if (id && index + 1 > high) high = index + 1; });
+    return high || DEFAULT_GEMS;
+}
+
+// ---- roles ----------------------------------------------------------------------
+const slotsOf = spell => Array.isArray(spell?.slots) ? spell.slots : [];
+const spasOf = spell => new Set(slotsOf(spell).map(slot => slot[1]));
+const lasting = spell => Number(spell?.durationFormula) !== 0 || Number(spell?.durationTicks) > 0;
+const GROUP_TARGETS = new Set([3, 40, 41, 43]);
+export const isGroupTarget = spell => GROUP_TARGETS.has(Number(spell?.targetType));
+export const isSelfOnly = spell => Number(spell?.targetType) === 6;
+export const isPetTarget = spell => Number(spell?.targetType) === 14;
+const UTILITY_SPAS = new Set([3, 12, 13, 14, 25, 26, 28, 29, 52, 56, 57, 58, 65, 66, 67, 73, 74, 75, 76, 83, 87, 88, 89, 93, 104, 145, 314, 315, 437, 438]);
+
+export function roleOf(spell) {
+    const spas = spasOf(spell), beneficial = isBeneficial(spell);
+    const hp = slotsOf(spell).find(slot => [0, 79, 100, 147].includes(slot[1]));
+    if ([33, 71, 106, 108].some(spa => spas.has(spa))) return 'pet';
+    if (!beneficial) {
+        if (spas.has(22)) return 'charm';
+        if (spas.has(31)) return 'mez';
+        if (slotsOf(spell).some(slot => slot[1] === 11 && slot[2] < 100)) return 'slow';
+        if (spas.has(21)) return 'stun';
+        if (spas.has(99)) return 'root';
+        if (spas.has(23)) return 'fear';
+        if (spas.has(18) || spas.has(30)) return 'lull';
+        if (lasting(spell) && slotsOf(spell).some(slot => slot[1] === 0 && slot[2] < 0)) return 'dot';
+        if (hp && hp[2] < 0) return 'nuke';
+        if (slotsOf(spell).some(slot => slot[1] === 3 && slot[2] < 0)) return 'snare';
+        return 'debuff';
+    }
+    if ([35, 36, 116].some(spa => slotsOf(spell).some(slot => slot[1] === spa && slot[2] < 0))) return 'cure';
+    if (hp && hp[2] > 0 && (Number(spell.category) === 42 || !lasting(spell) || hp[1] === 79 || hp[1] === 147)) return 'heal';
+    if (lasting(spell) && buffValue(spell).points > 0) return 'buff';
+    if (hp && hp[2] > 0) return 'heal';
+    return [...spas].every(spa => UTILITY_SPAS.has(spa) || spa === 254 || spa === 10) ? 'utility' : (lasting(spell) ? 'buff' : 'utility');
+}
+
+// ---- buff value ------------------------------------------------------------------
+// What each point of an effect is worth when buffs compete (eqlegends.tools'
+// weights, "rough on purpose"): only used to order buffs.
+const WEIGHT = { 69:0.1, 1:0.5, 11:2, 98:2, 119:2, 15:6, 0:1.5, 59:1.5, 55:0.1, 161:0.1, 162:0.1, 163:0.1, 2:0.5,
+    4:0.33, 5:0.33, 6:0.33, 7:0.33, 8:0.33, 9:0.33, 46:0.15, 47:0.15, 48:0.15, 49:0.15, 50:0.15, 97:0.1, 189:3, 168:1, 169:1, 184:1, 185:1, 186:1 };
+const FLAT = { 85:20, 323:15 };
+const LABEL = { 69:'HP', 1:'AC', 11:'haste', 98:'haste', 119:'haste', 15:'mana/tick', 0:'HP/tick', 59:'damage shield', 55:'rune', 2:'ATK', 4:'STR', 5:'DEX', 6:'AGI',
+    7:'STA', 8:'INT', 9:'WIS', 46:'fire resist', 47:'cold resist', 48:'poison resist', 49:'disease resist', 50:'magic resist', 85:'proc', 97:'mana', 189:'endurance/tick',
+    161:'spell absorb', 162:'melee absorb', 163:'hits blocked', 168:'melee mitigation', 169:'crit chance', 184:'hit chance', 185:'damage', 186:'minimum damage', 323:'defensive proc' };
+const HASTE = new Set([11, 98, 119]);
+
+export function buffValue(spell, level = 60, { skipHaste = false } = {}) {
+    let points = 0;
+    const parts = [];
+    for (const [slot, spa, base1, base2, calc, max] of slotsOf(spell)) {
+        if (FLAT[spa]) { points += FLAT[spa]; parts.push(LABEL[spa]); continue; }
+        const weight = WEIGHT[spa];
+        if (!weight || (skipHaste && HASTE.has(spa))) continue;
+        let value = slotAt({ slot, spa, base1, base2, calc, max }, spell, { level, rank:0 });
+        if (HASTE.has(spa)) value -= 100;
+        if (spa === 59) value = Math.abs(value);
+        if (value <= 0) continue;
+        points += value * weight;
+        parts.push(`+${value}${HASTE.has(spa) || [169, 184, 185].includes(spa) ? '%' : ''} ${LABEL[spa]}`);
+    }
+    if (isPetTarget(spell)) points /= 2;
+    return { points, text:(isPetTarget(spell) ? 'pet: ' : '') + parts.join(', ') };
+}
+
+// Two buffs that cannot both be on: the same line or stacking group, or the
+// same effect in the same slot (the classic EverQuest stacking rule).
+const FILLER = new Set([10, 254, 148, 149]);
+export function buffsConflict(a, b) {
+    if (!a || !b || a.id === b.id) return false;
+    if (isPetTarget(a) !== isPetTarget(b)) return false;
+    if (a.stackGroup && a.stackGroup === b.stackGroup) return true;
+    if (lineKey(a) === lineKey(b)) return true;
+    const bySlot = new Map(slotsOf(a).filter(slot => !FILLER.has(slot[1])).map(slot => [slot[0], slot[1]]));
+    return slotsOf(b).some(slot => !FILLER.has(slot[1]) && bySlot.get(slot[0]) === slot[1]);
+}
+
+// ---- candidates ------------------------------------------------------------------
+// Every spell of the classes up to `level`, best of each line, with its role.
+export function candidates(book, classes = [], level = 60) {
+    const best = new Map();
+    for (const cls of classes) {
+        for (const item of classBook(book, cls)) {
+            if (item.level > level) continue;
+            const key = `${cls}|${lineKey(item.spell)}`;
+            const held = best.get(key);
+            if (!held || item.level > held.level) best.set(key, { ...item, cls });
+        }
+    }
+    return [...best.values()].map(item => ({ ...item, role:roleOf(item.spell) }));
+}
+
+function pickBuffs(pool, limit, level, { self = false } = {}) {
+    const lines = new Map();
+    for (const item of pool) {
+        if (item.role !== 'buff' || isSelfOnly(item.spell) !== self) continue;
+        const value = buffValue(item.spell, level);
+        if (value.points <= 0) continue;
+        const key = lineKey(item.spell), held = lines.get(key);
+        const better = !held || value.points > held.value.points || (value.points === held.value.points &&
+            (isGroupTarget(held.spell) && !isGroupTarget(item.spell) || item.level > held.level));
+        if (better) lines.set(key, { ...item, value });
+    }
+    const picks = [], skipped = [];
+    // Only the strongest haste counts, so a second haste buff is worth only its other effects.
+    const hasHaste = spell => slotsOf(spell).some(slot => HASTE.has(slot[1]) && slot[2] > 100);
+    let queue = [...lines.values()];
+    while (queue.length) {
+        // Your haste and your pet's haste are separate.
+        const hasteTaken = spell => picks.some(pick => hasHaste(pick.spell) && isPetTarget(pick.spell) === isPetTarget(spell));
+        queue.forEach(item => { item.score = hasHaste(item.spell) && hasteTaken(item.spell) ? buffValue(item.spell, level, { skipHaste:true }).points : item.value.points; });
+        queue.sort((a, b) => b.score - a.score);
+        const item = queue.shift();
+        if (item.score <= 0) { skipped.push({ ...item, why:'only adds haste, and a faster haste is already in' }); continue; }
+        const clash = picks.find(pick => buffsConflict(pick.spell, item.spell));
+        if (clash) { skipped.push({ ...item, why:`can't be on with ${clash.spell.name}` }); continue; }
+        if (picks.length >= limit) { skipped.push({ ...item, why:'no gem left' }); continue; }
+        const hasteNote = hasHaste(item.spell) && hasteTaken(item.spell) ? ' (its haste does not add to the faster one)' : '';
+        picks.push({ ...item, why:(item.value.text || 'buff') + hasteNote });
+    }
+    return { picks, skipped };
+}
+
+const ROLE_WHY = { pet:'your pet', nuke:'direct damage', dot:'damage over time', slow:'slows the mob', debuff:'weakens the mob', heal:'heal', cure:'cure', mez:'crowd control',
+    charm:'charm', stun:'stun', root:'root', snare:'snare', fear:'fear', lull:'pull help', buff:'buff', utility:'utility' };
+function take(pool, used, role, count = Infinity) {
+    const list = pool.filter(item => item.role === role && !used.has(item.spell.id)).sort((a, b) => b.level - a.level || a.spell.name.localeCompare(b.spell.name));
+    const out = [];
+    for (const item of list) { if (out.length >= count) break; used.add(item.spell.id); out.push({ ...item, why:ROLE_WHY[role] }); }
+    return out;
+}
+
+export const SET_KINDS = [['buffs', 'Buffs'], ['self', 'Self buffs'], ['damage', 'Damage'], ['crowd', 'Crowd control'], ['balanced', 'Balanced']];
+
+// A suggested set: { picks:[{ spell, cls, level, why }], skipped }.
+export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, kind = 'buffs' } = {}) {
+    const limit = Math.max(1, Math.min(MAX_GEMS, Number(gems) || DEFAULT_GEMS));
+    const pool = candidates(book, classes, level);
+    if (kind === 'buffs' || kind === 'self') return pickBuffs(pool, limit, level, { self:kind === 'self' });
+    const used = new Set();
+    let picks;
+    if (kind === 'damage') picks = [...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'dot'), ...take(pool, used, 'slow', 1),
+        ...take(pool, used, 'debuff'), ...take(pool, used, 'heal', 1), ...take(pool, used, 'utility')];
+    else if (kind === 'crowd') picks = [...take(pool, used, 'mez', 3), ...take(pool, used, 'charm', 1), ...take(pool, used, 'slow', 1), ...take(pool, used, 'debuff', 2),
+        ...take(pool, used, 'stun', 1), ...take(pool, used, 'root', 1), ...take(pool, used, 'heal', 1), ...take(pool, used, 'dot', 2), ...take(pool, used, 'nuke', 1)];
+    else picks = [...take(pool, used, 'heal', Math.max(1, Math.ceil(limit * 0.2))), ...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke', Math.ceil(limit * 0.3)),
+        ...pickBuffs(pool.filter(item => !used.has(item.spell.id)), Math.ceil(limit * 0.25), level).picks.map(item => { used.add(item.spell.id); return item; }),
+        ...take(pool, used, 'dot', 2), ...take(pool, used, 'cure', 1), ...take(pool, used, 'debuff', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'heal')];
+    return { picks:picks.slice(0, limit), skipped:picks.slice(limit).map(item => ({ ...item, why:'no gem left' })) };
+}
+
+// ---- reviewing a set ---------------------------------------------------------------
+// For each gem: the spell, and notes: replaced by a newer spell you have, above
+// your level, or a buff that cannot be on with another gem's buff.
+export function reviewSet(book, slots = [], { classes = [], level = 60 } = {}) {
+    const lookup = new Map();
+    for (const cls of classes) for (const item of classBook(book, cls)) if (!lookup.has(item.spell.id)) lookup.set(item.spell.id, { ...item, cls });
+    const gems = slots.map((id, index) => {
+        if (!id) return { gem:index + 1, empty:true, notes:[] };
+        const item = lookup.get(id), spell = item?.spell || book?.spells?.[id];
+        const notes = [];
+        if (!spell) return { gem:index + 1, id, name:`Spell #${id}`, notes:['Not a spell for the classes picked here'] };
+        if (!item) notes.push('Not a spell for the classes picked here');
+        if (item && item.level > level) notes.push(`Needs level ${item.level}`);
+        let newer = item?.next;
+        while (newer?.next && newer.next.level <= level) newer = newer.next;
+        if (newer && newer.level <= level) notes.push(`${newer.spell.name} (${newer.level}) replaces it`);
+        return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), notes };
+    });
+    const buffs = gems.filter(gem => gem.spell && gem.role === 'buff');
+    for (let i = 0; i < buffs.length; i += 1) for (let j = i + 1; j < buffs.length; j += 1) {
+        if (!buffsConflict(buffs[i].spell, buffs[j].spell)) continue;
+        buffs[i].notes.push(`Can't be on with ${buffs[j].name} (gem ${buffs[j].gem})`);
+        buffs[j].notes.push(`Can't be on with ${buffs[i].name} (gem ${buffs[i].gem})`);
+    }
+    return gems.map(gem => { const { spell, ...rest } = gem; return rest; });
+}
+
+// Adding a spell by hand: it replaces a gem holding an older spell of the same
+// line, otherwise it goes in the first empty gem. Returns the new slots.
+export function addToGems(slots = [], spell, { gems = DEFAULT_GEMS } = {}) {
+    const next = Array.from({ length:MAX_GEMS }, (_, index) => slots[index] || null);
+    if (!spell || next.some(item => item?.id === spell.id)) return next;
+    const sameLine = next.findIndex((item, index) => index < gems && item && lineKey(item) === lineKey(spell));
+    const empty = next.findIndex((item, index) => index < gems && !item);
+    const at = sameLine >= 0 ? sameLine : empty;
+    if (at >= 0) next[at] = spell;
+    return next;
+}
+
+export const gemLabel = (spell, rank = 0) => rankedName(spell?.name || '', rank);

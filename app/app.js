@@ -816,6 +816,8 @@ function consumeText(text, allowTransientUi = true) {
         overlaySession.consume(event, { zone:parser.zone, character:parser.character, live:allowTransientUi && freshTimerEvent,
             text:line, at:parser.currentLineAt, logId:bridgeInfo?.logPath || 'current-log' });
         if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
+        // A ding: the Spells screen notes what spells it brings.
+        if (featureEnabled('triggers') && freshTimerEvent) { const ding = /Welcome to level (\d+)!/i.exec(line); if (ding) spellbookView?.levelUp(Number(ding[1])); }
         const observationCursor=++observedLogCursor;
         let visitId;
         if(featureEnabled('dropObservations')&&observationPreference&&window.eyeOfZommObservations&&allowTransientUi&&freshTimerEvent&&['loot','kill'].includes(event?.type)){
