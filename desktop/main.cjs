@@ -1023,6 +1023,25 @@ async function requestHandler(req, res) {
             if (url.searchParams.get('status') === '1') return sendJson(res, 200, await spellBook.status());
             return sendJson(res, 200, await mergedSpellBook());
         }
+        // Saved spell sets (read-only): only the SpellLoadout lines of
+        // <Character>_<server>_LO1.ini in the game folder are sent.
+        if (pathname === '/api/spell-sets') {
+            if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
+            const logPath = await resolveLogPath(config).catch(() => '');
+            const match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(path.basename(String(logPath || '')));
+            if (!match) return sendJson(res, 404, { error:'Pick your character log first, so Zomm knows which character file to read.' });
+            const root = String(config.eqRootPath || inferEqRootPath(logPath) || '');
+            const name = `${match[1]}_${match[2]}_LO1.ini`;
+            try {
+                const handle = await fs.promises.open(path.join(root, name), 'r');
+                try {
+                    const buffer = Buffer.alloc(256 * 1024);
+                    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+                    const lines = buffer.subarray(0, bytesRead).toString('latin1').split(/\r?\n/).filter(line => /^SpellLoadout\d+\.(?:inuse|name|slot\d+)=/i.test(line)).slice(0, 4000);
+                    return sendJson(res, 200, { file:name, character:match[1], server:match[2], lines });
+                } finally { await handle.close(); }
+            } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
+        }
         // Every timed spell with its land/fade text, from the game's own files.
         if (pathname === '/api/game-spells/catalog') {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
