@@ -8,6 +8,16 @@ import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, ra
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const PREFS_KEY = 'eye-of-zomm-spellbook-view-v1';
+const OWNED_KEY = 'eye-of-zomm-spell-owned-v1';
+const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+// "cast 183× · 1 day ago · rank V" for a spell your log shows you casting.
+export function usageLine(usage, now = Date.now()) {
+    if (!usage?.count) return '';
+    const day = value => { const date = new Date(value); return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); };
+    const days = Math.round((day(now) - day(Number(usage.last) || 0)) / 86400000);
+    const when = !usage.last ? '' : days <= 0 ? ' · today' : days === 1 ? ' · yesterday' : ` · ${days} days ago`;
+    return `cast ${Number(usage.count).toLocaleString()}×${when}${usage.rank ? ` · rank ${ROMAN[usage.rank] || usage.rank}` : ''}`;
+}
 const FILTERS = [['all', 'All spells'], ['buff', 'Buffs'], ['debuff', 'Debuffs'], ['cc', 'Mez, charm, root, stun'], ['damage', 'Damage & DoTs'], ['heal', 'Heals'], ['pet', 'Pets'], ['utility', 'Utility']];
 
 export function spellCategory(spell) {
@@ -40,21 +50,23 @@ export function historyList(history = []) {
 }
 
 // One row in a list. `item` is a classBook entry.
-export function spellRow(item, { level, rank, cls, showClass, selected }) {
+export function spellRow(item, { level, rank, cls, showClass, selected, usage = null, missing = false, now = Date.now() }) {
     const at = spellAt(item.spell, { level:Math.max(level, item.level), rank });
     const duration = at.permanent ? 'Permanent' : at.instant ? 'Instant' : formatMs(at.durationMs);
     const replaces = item.previous ? `<small>replaces ${escapeHtml(item.previous.spell.name)} (${item.previous.level})</small>` : '';
     const replaced = item.next ? `<small class="sb-next">→ ${escapeHtml(item.next.spell.name)} at ${item.next.level}</small>` : '';
-    return `<button type="button" class="sb-row${selected ? ' is-selected' : ''}" data-spell-id="${item.spell.id}" data-class="${escapeHtml(cls)}">
+    const used = usageLine(usage, now);
+    const mine = missing ? '<small class="sb-missing-row">not in your spell book</small>' : used ? `<small class="sb-used">${escapeHtml(used)}</small>` : '';
+    return `<button type="button" class="sb-row${selected ? ' is-selected' : ''}${missing ? ' is-missing' : ''}" data-spell-id="${item.spell.id}" data-class="${escapeHtml(cls)}">
         <span class="sb-level">${item.level}</span>
         <span class="sb-main"><strong>${escapeHtml(rankedName(item.spell.name, rank))}</strong>${showClass ? ` <span class="sb-class">${escapeHtml(cls)}</span>` : ''}
-            <small>${escapeHtml(at.effects.filter(line => !/^Stacking/.test(line)).slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}</span>
+            <small>${escapeHtml(at.effects.filter(line => !/^Stacking/.test(line)).slice(0, 2).join(' · ') || item.spell.type || '')}</small>${replaces}${replaced}${mine}</span>
         <span class="sb-dur">${escapeHtml(duration)}</span></button>`;
 }
 
 // Detail panel for one spell.
 const RESISTS = ['Unresistable', 'Magic', 'Fire', 'Cold', 'Poison', 'Disease', 'Chromatic', 'Prismatic', 'Physical', 'Corruption'];
-export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classesFor = [] }) {
+export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classesFor = [], usage = null, missing = false, now = Date.now() }) {
     const spell = item.spell, lvl = Math.max(level, item.level), at = spellAt(spell, { level:lvl, rank }), base = spellAt(spell, { level:lvl, rank:0 });
     const durationText = at.permanent ? 'Permanent' : at.instant ? 'Instant' : formatMs(at.durationMs);
     const duration = at.permanent || at.instant ? durationText : `${durationText}${rank && base.durationMs !== at.durationMs ? ` <span class="note">(rank 0: ${formatMs(base.durationMs)})</span>` : ''}`;
@@ -69,6 +81,8 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
     return `<h2>${escapeHtml(at.name)}</h2>
         <p class="note">${escapeHtml(classesFor.map(([name, value]) => `${name} ${value}`).join(' · ') || `${cls} ${item.level}`)}${skillName(spell) ? ` · ${escapeHtml(skillName(spell))}` : ''}</p>
         ${description ? `<p>${escapeHtml(description)}</p>` : ''}
+        <p class="note">${usage?.count ? `Your log: ${escapeHtml(usageLine(usage, now))}.` : 'Your log shows no casts of this spell (Quick Buff casts are not logged).'}
+            <label class="check-control"><input type="checkbox" data-sb-missing="${spell.id}"${missing ? ' checked' : ''}> Not in my spell book</label></p>
         <table class="sb-table">
             <tr><th>Duration</th><td>${duration}</td></tr>
             <tr><th>Mana</th><td>${at.mana}</td></tr>
@@ -103,9 +117,24 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         gems:Number(prefs.gems) || 0, editor:Array.isArray(prefs.editor) ? prefs.editor.slice(0, MAX_GEMS).map(id => Number(id) || 0) : [], kind:'', skipped:[], selectedSet:0
     };
     let sets = null, setsError = '', setsLoading = false;
+    let usage = {}, usageLoaded = false, usageError = '';
+    let owned = {};
+    try { owned = JSON.parse(storage?.getItem(OWNED_KEY) || '{}') || {}; } catch { owned = {}; }
+    const missing = new Set(Array.isArray(owned.missing) ? owned.missing.map(Number).filter(Number.isFinite) : []);
+    state.myRanks = prefs.myRanks !== false;
+    const saveOwned = () => { try { storage?.setItem(OWNED_KEY, JSON.stringify({ missing:[...missing].slice(0, 3000) })); } catch { /* optional */ } };
+    const usageOf = spell => usage[String(spell?.name || '').toLowerCase()] || null;
+    // The rank to show: your rank from the log, or the slider's.
+    const rankFor = spell => state.myRanks ? (usageOf(spell)?.rank || 0) : state.rank;
+    const ranksMap = () => new Map(Object.values(book?.spells || {}).map(spell => [spell.id, rankFor(spell)]).filter(([, r]) => r));
+    async function loadUsage() {
+        try { const data = await api('/api/spell-usage'); usage = data?.spells && typeof data.spells === 'object' ? data.spells : {}; usageError = ''; }
+        catch (error) { usageError = String(error?.message || 'Your log could not be read.').slice(0, 160); }
+        usageLoaded = true; if (!disposed) render();
+    }
     let book = null, status = {}, wiki = new Map(), loading = false, disposed = false;
     const save = () => { try { storage?.setItem(PREFS_KEY, JSON.stringify({ classes:state.classes, level:state.level, rank:state.rank, filter:state.filter, mode:state.mode,
-        note:state.note, gems:state.gems, editor:state.editor })); } catch { /* optional */ } };
+        note:state.note, gems:state.gems, editor:state.editor, myRanks:state.myRanks })); } catch { /* optional */ } };
     // The Spells nav button shows a dot until the level-up note is read.
     const badge = () => { const button = globalThis.document?.querySelector?.('[data-view="spells"]'); if (button) button.toggleAttribute('data-sb-badge', Boolean(state.note)); };
 
@@ -126,7 +155,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         #spellbook-view .sb-levelup ul{margin:6px 0 0;padding-left:18px}#spellbook-view .link-button{background:none;border:0;padding:0;color:#9fc3ff;cursor:pointer;font:inherit;text-align:left}
         #spellbook-view .sb-gems{list-style:none;margin:0;padding:0}#spellbook-view .sb-gem{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:start;padding:5px 6px;margin:0 0 3px;border-radius:6px;background:rgba(255,255,255,.03)}
         #spellbook-view .sb-gem.has-notes{border:1px solid #8a6b2f}#spellbook-view .sb-gem-n{font-weight:700;color:#9fb6d6}#spellbook-view .sb-warn{display:block;color:#e7c06a!important}#spellbook-view .sb-gem small{display:block;color:#9ba8b8}
-        #spellbook-view .sb-skipped{font-size:calc(12px * var(--ui-font-scale,1));padding-left:18px}#spellbook-view .icon-button{background:none;border:0;color:#9ba8b8;cursor:pointer;font-size:16px}#spellbook-view [hidden]{display:none!important}
+        #spellbook-view .sb-used{color:#80b892!important}#spellbook-view .sb-missing-row{color:#f1b9a8!important}#spellbook-view .sb-row.is-missing{opacity:.6}#spellbook-view .sb-skipped{font-size:calc(12px * var(--ui-font-scale,1));padding-left:18px}#spellbook-view .icon-button{background:none;border:0;color:#9ba8b8;cursor:pointer;font-size:16px}#spellbook-view [hidden]{display:none!important}
         .nav-button[data-view="spells"][data-sb-badge]::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#d8b75c;margin-left:6px;vertical-align:middle}
         @media (max-width:900px){#spellbook-view .sb-layout{grid-template-columns:1fr}#spellbook-view .sb-detail{position:static;max-height:none}}
         </style>
@@ -138,8 +167,9 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         </div>
         <div class="sb-controls">
             <label>Level <input type="range" min="1" max="60" data-sb="level"> <strong data-sb-level></strong></label>
+            <label class="check-control"><input type="checkbox" data-sb-myranks> My ranks</label>
             <label>Rank <input type="range" min="0" max="${MAX_RANK}" data-sb="rank"> <strong data-sb-rank></strong></label>
-            <label>Show <select data-sb="mode"><option value="level">My level</option><option value="all">Every level</option></select></label>
+            <label>Show <select data-sb="mode"><option value="level">My level</option><option value="cast">Spells I've cast</option><option value="all">Every level</option></select></label>
             <label><select data-sb="filter">${FILTERS.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}</select></label>
             <input type="search" data-sb="query" placeholder="Search spells or effects…" aria-label="Search spells">
             <button class="secondary-button" type="button" data-sb-refresh>Check for updates</button>
@@ -163,19 +193,26 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     function renderList() {
         const target = $('[data-sb-list]');
         if (!book?.spells || !Object.keys(book.spells).length) { target.innerHTML = `<p class="note">${loading ? 'Loading spells…' : 'No spell data yet.'}</p>`; return; }
-        const showClass = state.classes.length > 1, opts = { level:state.level, rank:state.rank, showClass };
+        const showClass = state.classes.length > 1, base = { level:state.level, showClass, now:now() };
+        const row = (item, cls, selected) => spellRow(item, { ...base, cls, selected, rank:rankFor(item.spell), usage:usageOf(item.spell), missing:missing.has(item.spell.id) });
         let html = '';
         if (state.mode === 'all') {
             const merged = state.classes.flatMap(cls => entriesFor(cls).map(item => ({ item, cls }))).sort((a, b) => a.item.level - b.item.level || a.item.spell.name.localeCompare(b.item.spell.name));
-            html = merged.length ? merged.map(({ item, cls }) => spellRow(item, { ...opts, cls, selected:state.selected?.id === item.spell.id && state.selected?.cls === cls })).join('') : '<p class="note">No spells match.</p>';
+            html = merged.length ? merged.map(({ item, cls }) => row(item, cls, state.selected?.id === item.spell.id && state.selected?.cls === cls)).join('') : '<p class="note">No spells match.</p>';
+        } else if (state.mode === 'cast') {
+            const seen = new Set();
+            const cast = state.classes.flatMap(cls => entriesFor(cls).map(item => ({ item, cls }))).filter(({ item }) => usageOf(item.spell)?.count && !seen.has(item.spell.id) && seen.add(item.spell.id))
+                .sort((a, b) => (usageOf(b.item.spell).last || 0) - (usageOf(a.item.spell).last || 0));
+            html = !usageLoaded ? '<p class="note">Reading your log…</p>' : usageError ? `<p class="note">${escapeHtml(usageError)}</p>`
+                : cast.length ? `<p class="note">Most recently cast first. Spells cast with Quick Buff don't appear in the log.</p>${cast.map(({ item, cls }) => row(item, cls, state.selected?.id === item.spell.id && state.selected?.cls === cls)).join('')}` : '<p class="note">Your log shows no casts of these classes\' spells yet.</p>';
         } else {
             const groups = { unlocks:[], upcoming:[], current:[], outdated:[] };
             for (const cls of state.classes) { const view = levelView(entriesFor(cls), state.level); for (const key of Object.keys(groups)) groups[key].push(...view[key].map(item => ({ item, cls }))); }
-            const section = (title, list, empty) => `<h3 class="sb-group">${title} (${list.length})</h3>${list.length ? list.sort((a, b) => a.item.level - b.item.level || a.item.spell.name.localeCompare(b.item.spell.name)).map(({ item, cls }) => spellRow(item, { ...opts, cls, selected:state.selected?.id === item.spell.id && state.selected?.cls === cls })).join('') : `<p class="note">${empty}</p>`}`;
+            const section = (title, list, empty) => `<h3 class="sb-group">${title} (${list.length})</h3>${list.length ? list.sort((a, b) => a.item.level - b.item.level || a.item.spell.name.localeCompare(b.item.spell.name)).map(({ item, cls }) => row(item, cls, state.selected?.id === item.spell.id && state.selected?.cls === cls)).join('') : `<p class="note">${empty}</p>`}`;
             html = section(`New at level ${state.level}`, groups.unlocks, 'Nothing new at this level.') +
                 section(`Coming up (levels ${state.level + 1}–${state.level + 5})`, groups.upcoming, 'Nothing in the next five levels.') +
                 section('Your spells at this level', groups.current, 'None yet.') +
-                `<details><summary class="sb-group">Replaced by newer spells (${groups.outdated.length})</summary>${groups.outdated.map(({ item, cls }) => spellRow(item, { ...opts, cls, selected:false })).join('')}</details>`;
+                `<details><summary class="sb-group">Replaced by newer spells (${groups.outdated.length})</summary>${groups.outdated.map(({ item, cls }) => row(item, cls, false)).join('')}</details>`;
         }
         target.innerHTML = html;
     }
@@ -192,7 +229,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         const learned = { you:seen('you'), off:seen('off'), durationMs:Number(knowledge.learned?.[nameKey]) || 0 };
         const inGems = state.editor.includes(spell.id);
         target.innerHTML = `<p><button type="button" class="secondary-button" data-sb-add-gem="${spell.id}"${inGems ? ' disabled' : ''}>${inGems ? 'In your gems' : 'Add to gems'}</button></p>` +
-            spellDetail(item, { level:state.level, rank:state.rank, cls, wiki:wikiSpell, learned, classesFor:classesFor(spell.id) });
+            spellDetail(item, { level:state.level, rank:rankFor(spell), cls, wiki:wikiSpell, learned, classesFor:classesFor(spell.id), usage:usageOf(spell), missing:missing.has(spell.id), now:now() });
     }
 
     // ---- spell sets -----------------------------------------------------------
@@ -200,7 +237,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     function editorGems() {
         const slots = Array.from({ length:MAX_GEMS }, (_, index) => state.editor[index] || 0);
         const why = new Map((state.why || []).map(([id, text]) => [id, text]));
-        return reviewSet(book, slots, { classes:state.classes, level:state.level }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
+        return reviewSet(book, slots, { classes:state.classes, level:state.level, exclude:missing }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
     }
     function renderSets() {
         const pane = $('[data-sb-pane="sets"]');
@@ -228,7 +265,9 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         const max = Number(book?.gate?.maxLevel) || 60;
         const levelInput = $('[data-sb="level"]'); levelInput.max = String(max); state.level = Math.min(Math.max(1, state.level), max); levelInput.value = String(state.level);
         $('[data-sb-level]').textContent = String(state.level);
-        $('[data-sb="rank"]').value = String(state.rank); $('[data-sb-rank]').textContent = state.rank ? `${state.rank}` : '0';
+        $('[data-sb="rank"]').value = String(state.rank); $('[data-sb="rank"]').disabled = state.myRanks;
+        $('[data-sb-rank]').textContent = state.myRanks ? 'from your log' : String(state.rank);
+        $('[data-sb-myranks]').checked = state.myRanks;
         $('[data-sb="mode"]').value = state.mode; $('[data-sb="filter"]').value = state.filter;
         $('[data-sb-refresh]').disabled = Boolean(status.refreshing);
         $('[data-sb-history]').innerHTML = historyList(status.history || []);
@@ -247,6 +286,12 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     }
 
     function input(event) {
+        if (event.target.matches?.('[data-sb-myranks]')) { state.myRanks = event.target.checked; save(); render(); return; }
+        if (event.target.matches?.('[data-sb-missing]')) {
+            const id = Number(event.target.dataset.sbMissing);
+            if (event.target.checked) missing.add(id); else missing.delete(id);
+            saveOwned(); render(); return;
+        }
         if (event.target.matches?.('[data-sb-gems]')) { state.gems = Number(event.target.value) || 0; save(); render(); return; }
         if (event.target.matches?.('[data-sb-saved]')) {
             const set = (sets || []).find(item => item.number === Number(event.target.value));
@@ -274,7 +319,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         if (event.target.closest?.('[data-sb-dismiss]')) { state.note = null; save(); render(); return; }
         const kind = event.target.closest?.('[data-sb-kind]');
         if (kind) {
-            const result = buildSet(book, { classes:state.classes, level:state.level, gems:gemLimit(), kind:kind.dataset.sbKind });
+            const result = buildSet(book, { classes:state.classes, level:state.level, gems:gemLimit(), kind:kind.dataset.sbKind, exclude:missing, ranks:ranksMap() });
             state.kind = kind.dataset.sbKind; state.selectedSet = 0; state.skipped = result.skipped;
             state.editor = Array.from({ length:MAX_GEMS }, (_, index) => result.picks[index]?.spell.id || 0);
             state.why = result.picks.map(pick => [pick.spell.id, pick.why]);
@@ -302,7 +347,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     let shown = false;
     return {
         setWikiSpells(list = []) { wiki = new Map((Array.isArray(list) ? list : []).filter(spell => spell?.name).map(spell => [spell.name.toLowerCase(), spell])); if (shown) renderDetail(); },
-        show() { shown = true; if (!book && !loading) void load(); else render(); },
+        show() { shown = true; void loadUsage(); if (!book && !loading) void load(); else render(); },
         // A ding from the log: note what it brings, point the screen at the new level.
         levelUp(level) {
             const value = Math.round(Number(level) || 0);
