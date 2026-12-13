@@ -206,6 +206,28 @@ const book = {
     assert.match(spellRow(entries[0], { level:13, rank:0, cls:'Enchanter', missing:true }), /is-missing[\s\S]*not in your spell book/);
 }
 
+// --- Same landing text, different spells: nearby lines decide -----------------
+{
+    const { gameCatalogSpells } = await import('../app/spell-catalog-core.js');
+    const msg = { y:'You feel a shortness of breath.', o:'begins to choke.', w:'You can breathe again.' };
+    const catalog = [{ i:195, n:'Throat Grip', b:0, f:1, t:8, p:1, r:5, ...msg }, { i:898, n:'Choking', b:0, f:12, t:5, p:0, r:5, ...msg }, { i:1703, n:'Strangle', b:0, f:12, t:9, p:0, r:5, ...msg }];
+    let now = 0;
+    const fresh = () => { const t = new SpellTracker({ now:() => now }); t.setCatalog(gameCatalogSpells(catalog), { source:'game' }); return t; };
+    let t = fresh();
+    t.consume('a thunder spirit hit you for 16 points of magic damage by Strangle.', now); t.consume('You feel a shortness of breath.', now += 200);
+    assert.deepEqual([t.snapshot(now).harmful[0].name, t.snapshot(now).harmful[0].durationMs, t.snapshot(now).harmful[0].ambiguous], ['Strangle', 54000, false], 'The damage line names it');
+    t = fresh(); t.consume('You feel a shortness of breath.', now += 1000);
+    assert.equal(t.snapshot(now).harmful[0].name, 'Choking', 'No clue: a mob spell, not a player spell, is the guess');
+    assert.equal(t.snapshot(now).harmful[0].ambiguous, true);
+    t.consume('You have taken 10 damage from Strangle by a thunder spirit.', now += 6000);
+    const fixed = t.snapshot(now).harmful;
+    assert.deepEqual([fixed.length, fixed[0].name, fixed[0].durationMs, fixed[0].ambiguous], [1, 'Strangle', 54000, false], 'A later tick relabels it with the right duration');
+    t.consume('You can breathe again.', now += 1000);
+    assert.equal(t.snapshot(now).harmful.length, 0);
+    t = fresh(); t.consume('You resist a thunder spirit\'s Choking!', now += 1000); t.consume('You feel a shortness of breath.', now += 3000);
+    assert.equal(t.snapshot(now).harmful[0].name, 'Choking');
+}
+
 // Fork settings survive local port changes (1.0.23 preferences file).
 {
     const { checkedValues } = require('../desktop/profile-preferences.cjs');
