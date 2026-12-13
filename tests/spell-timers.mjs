@@ -289,4 +289,15 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.equal(fight.sequence, seq, 'Same target keeps the same focus');
 }
 
+// Death by a DoT logs only "You died.": buffs and debuffs on you clear.
+{
+    let now = 0;
+    const t = new SpellTracker({ now:() => now });
+    t.setCatalog([parseSpellPage(`{{Spellpage|\n| spellname = Glow\n| spell_type = Beneficial\n| duration = 30 minutes\n| msg_cast_on_you = You glow.\n| msg_wears_off = Your glow fades.\n}}`)]);
+    t.consume('You glow.', now);
+    assert.equal(t.snapshot(now).buffs.length, 1);
+    t.consume('You died.', now += 1000);
+    assert.equal(t.snapshot(now).buffs.length, 0, '"You died." clears buffs');
+}
+
 console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download, permanent/instant/Quick Buff handling, overlay groups and the fight tracker passed.');

@@ -58,7 +58,7 @@ export class FightTracker {
             if (attack) this.hit(attack[1], 'pet', 0, at);
             return true;
         }
-        if (/^You have been slain by |^You have entered /.test(message)) { this.pet = /^You have entered /.test(message) ? null : this.pet; this.endFight(); return true; }
+        if (/^You have been slain by |^You died\.$|^You have entered /.test(message)) { this.pet = /^You have entered /.test(message) ? null : this.pet; this.endFight(); return true; }
         return false;
     }
 
