@@ -78,3 +78,8 @@ the new upstream release and rebuild to keep the features.
 ## Level-up note and spell sets
 - When the log shows "Welcome to level N!", the Spells screen shows a note (and a dot on its nav button) listing the upgrades ("Dazzle replaces Entrance (30)") and new spells for your classes at that level, and moves the level slider there.
 - Spell sets tab (suggest only, never writes game files): reads the SpellLoadout lines of `<Character>_<server>_LO1.ini` (read-only; only those lines leave the main process). Review a saved set (newer spell replaces it, needs a higher level, buffs that can't be on together), suggest Buffs / Self buffs / Damage / Crowd control / Balanced sets, or build by hand ("Add to gems" replaces an older spell of the same line). Gem count comes from your saved sets. Modeled on the eqlegends.tools Spellgem Loadout Builder: its buff weights, best-of-line, stacking check, single-target-over-group tie break; plus only one haste counts (pet haste separate). Crowd control is a Zomm addition.
+
+## Your spells and ranks from the log
+- `desktop/spell-usage.cjs` reads "You begin casting <Spell>[ <rank>]." lines: casts, last cast and highest rank per spell. First read covers the whole log (~0.4 s for 48 MB), later reads only new lines.
+- Spells screen: "My ranks" (on by default) shows each spell at the rank your log shows you casting; rows show "cast 183× · today · rank V"; "Spells I've cast" view, most recent first; "Not in my spell book" checkbox in a spell's details (saved). Quick Buff casts are not in the log.
+- Spell sets: suggestions skip spells marked not in your book (using the older one in the line) and score buffs at your rank; reviews don't flag an "upgrade" you don't have.
