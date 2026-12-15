@@ -21,7 +21,7 @@ const VERSION_KEYS = ['spells', 'class-lists', 'spell-stacking', 'spell-details'
 // Kept per spell (each spell is stored once, however many classes have it).
 const KEEP = ['id', 'name', 'icon', 'skill', 'rangeUnits', 'castMs', 'recoveryMs', 'reuseMs', 'manaNum', 'durationTicks', 'durationFormula',
     'duration', 'target', 'type', 'kind', 'resist', 'resistAdj', 'effects', 'line', 'description', 'era', 'slots', 'stackGroup', 'stackRank', 'stun'];
-const CHECK_MS = 3 * 24 * 60 * 60 * 1000;
+const CHECK_MS = 24 * 60 * 60 * 1000;
 const PAUSE_MS = 400;
 const MAX_HISTORY = 40, MAX_BYTES = 8 * 1024 * 1024, MAX_SPELLS = 6000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
