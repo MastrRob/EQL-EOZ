@@ -6,8 +6,9 @@
 const fsp = require('node:fs/promises');
 
 // 2: adds Spellpagesmart pages and permanent/instant flags; older copies are re-downloaded.
-const SCHEMA = 2;
-const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+// 3: adds each spell's expansion (era); older copies are re-downloaded.
+const SCHEMA = 3;
+const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 const MAX_LIST_PAGES = 30;       // 30 × 500 titles
 const BATCH = 50;                // MediaWiki anonymous title limit per query
 const PAUSE_MS = 250;            // Be gentle with the community wiki.
