@@ -84,6 +84,8 @@ export function parseSpellPage(wikitext, title = '') {
         // are shown as "on" until it arrives, and the real time is learned.
         open:/permanent|until (?:cancel|death|zoned?)/i.test(clean(fields.duration)),
         castOnYou:clean(fields.msg_cast_on_you), castOnOther, wearsOff:clean(fields.msg_wears_off),
+        // The wiki tags each spell's expansion ({{Kunark Era}}); untagged is ''.
+        era:((/\{\{\s*([A-Za-z ]+?)\s+Era\s*\}\}/i.exec(String(wikitext || '')) || [])[1] || '').trim().toLowerCase(),
         classes:parseClasses(fields.classes), npcOnly:/cast by .*NPCs? only|npc only/i.test(String(fields.classes || ''))
     };
 }

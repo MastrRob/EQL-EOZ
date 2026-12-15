@@ -77,6 +77,7 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
     const youText = spell.castOnYou || wiki?.castOnYou || '', otherText = spell.castOnOther || wiki?.castOnOther || '', offText = spell.wearsOff || wiki?.wearsOff || '';
     const description = Array.isArray(spell.slots) ? fillDescription(spell, { level:lvl, rank, durationText }) : spell.description;
     const resist = RESISTS[spell.resist] ?? (spell.resist ?? '—');
+    const fromWiki = spell.fromWiki ? `<p class="note">Listed on the EQL wiki${spell.era ? ` (${escapeHtml(spell.era.charAt(0).toUpperCase() + spell.era.slice(1))} era)` : ''}; eqlegends.tools doesn't list it yet.</p>` : '';
     const notRanked = rank && !at.effectsRanked ? `<p class="note">The game's spell window can't list this spell's effects, so they don't change with rank.</p>` : '';
     return `<h2>${escapeHtml(at.name)}</h2>
         <p class="note">${escapeHtml(classesFor.map(([name, value]) => `${name} ${value}`).join(' · ') || `${cls} ${item.level}`)}${skillName(spell) ? ` · ${escapeHtml(skillName(spell))}` : ''}</p>
@@ -91,7 +92,7 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
             <tr><th>Resist</th><td>${escapeHtml(resist)}${at.resistAdj ? ` (${at.resistAdj})` : ''}</td></tr>
             <tr><th>Effects at level ${lvl}</th><td>${at.effects.map(escapeHtml).join('<br>') || '—'}</td></tr>
             ${learnedMs}
-        </table>${notRanked}
+        </table>${notRanked}${fromWiki}
         <h3>Spell line</h3><p class="sb-chain">${chain}</p>
         <h3>Log messages</h3>
         <table class="sb-table">
@@ -132,7 +133,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         catch (error) { usageError = String(error?.message || 'Your log could not be read.').slice(0, 160); }
         usageLoaded = true; if (!disposed) render();
     }
-    let book = null, status = {}, wiki = new Map(), loading = false, disposed = false;
+    let book = null, status = {}, wiki = new Map(), loading = false, disposed = false, loadedAt = 0;
     const save = () => { try { storage?.setItem(PREFS_KEY, JSON.stringify({ classes:state.classes, level:state.level, rank:state.rank, filter:state.filter, mode:state.mode,
         note:state.note, gems:state.gems, editor:state.editor, myRanks:state.myRanks })); } catch { /* optional */ } };
     // The Spells nav button shows a dot until the level-up note is read.
@@ -258,11 +259,11 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         if (disposed) return;
         const source = book?.dataSource === 'game'
             ? (book.unfiltered ? 'Spell data from your game files. eqlegends.tools could not be reached, so this shows every spell in the game file up to level 60, including ones Legends does not have.'
-                : 'Spell data and messages from your game files · which spells Legends has, from eqlegends.tools (unofficial fan project).')
+                : `Spell data and messages from your game files · which spells Legends has, from eqlegends.tools (unofficial fan project)${book.wikiAdded ? `, plus ${book.wikiAdded} newer ones from the EQL wiki` : ''}.`)
             : `Spell data from eqlegends.tools (unofficial fan project)${book?.gameError ? ` · game files not read: ${escapeHtml(book.gameError)}` : ''}.`;
         $('[data-sb-status]').innerHTML = `${statusLine(status, now())} · <span class="note">${source}</span>`;
         $('[data-sb-classes]').innerHTML = CLASS_LIST.map(name => `<button type="button" class="sb-chip" data-sb-class="${escapeHtml(name)}" aria-pressed="${state.classes.includes(name)}"${book?.classes && !book.classes[name]?.length ? ' disabled' : ''}>${escapeHtml(name)}</button>`).join('');
-        const max = Number(book?.gate?.maxLevel) || 60;
+        const max = Math.max(Number(book?.levelCap) || 0, Number(book?.gate?.maxLevel) || 0, 60);
         const levelInput = $('[data-sb="level"]'); levelInput.max = String(max); state.level = Math.min(Math.max(1, state.level), max); levelInput.value = String(state.level);
         $('[data-sb-level]').textContent = String(state.level);
         $('[data-sb="rank"]').value = String(state.rank); $('[data-sb="rank"]').disabled = state.myRanks;
@@ -280,7 +281,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     async function load() {
         if (loading) return;
         loading = true; render();
-        try { const data = await api('/api/spell-book'); book = data; status = data; try { onBook(data); } catch { /* timers are optional */ } }
+        try { const data = await api('/api/spell-book'); book = data; status = data; loadedAt = now(); try { onBook(data); } catch { /* timers are optional */ } }
         catch (error) { status = { ...status, error:String(error?.message || 'unavailable').slice(0, 200) }; }
         loading = false; render();
     }
@@ -347,7 +348,8 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     let shown = false;
     return {
         setWikiSpells(list = []) { wiki = new Map((Array.isArray(list) ? list : []).filter(spell => spell?.name).map(spell => [spell.name.toLowerCase(), spell])); if (shown) renderDetail(); },
-        show() { shown = true; void loadUsage(); if (!book && !loading) void load(); else render(); },
+        // Re-read on each visit after a minute: the wiki list may have finished downloading.
+        show() { shown = true; void loadUsage(); if ((!book || now() - loadedAt > 60000) && !loading) void load(); else render(); },
         // A ding from the log: note what it brings, point the screen at the new level.
         levelUp(level) {
             const value = Math.round(Number(level) || 0);

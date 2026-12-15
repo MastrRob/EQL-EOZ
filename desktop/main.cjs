@@ -40,6 +40,7 @@ const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
 const { GameSpellStore } = require('./game-spells.cjs');
+const { addWikiSpells, SPELL_LEVEL_CAP } = require('./spell-book-merge.cjs');
 const { SpellUsage } = require('./spell-usage.cjs');
 const spellUsage = new SpellUsage();
 const { RendererDrain } = require('./renderer-drain.cjs');
@@ -85,6 +86,7 @@ let spellBook = null;
 let gameSpells = null;
 // Legends' current level cap when eqlegends.tools has not said which spells exist.
 const FALLBACK_LEVEL_CAP = 60;
+
 let featureControls=null,featureRegistry=null;
 const featureEnabled=id=>featureControls?featureControls.enabled(id):false;
 const featureLease=id=>featureControls?featureControls.lease(id):()=>false;
@@ -1619,5 +1621,9 @@ async function mergedSpellBook() {
         }
         for (const list of Object.values(classes)) list.sort((a, b) => a[1] - b[1]);
     }
-    return { ...(site || {}), count:Object.keys(spells).length, classes, spells, dataSource:'game', unfiltered, gameBuiltAt:game.builtAt, gameError:'' };
+    // Newer spells the wiki lists above eqlegends.tools' lists (desktop/spell-book-merge.cjs).
+    const wiki = !unfiltered && spellCatalog ? await spellCatalog.get().catch(() => null) : null;
+    const wikiAdded = wiki?.spells?.length ? addWikiSpells({ classes, spells, gameSpells:game.spells, wikiPages:wiki.spells }) : 0;
+    return { ...(site || {}), count:Object.keys(spells).length, classes, spells, dataSource:'game', unfiltered, wikiAdded, levelCap:Math.max(SPELL_LEVEL_CAP, Number(site?.gate?.maxLevel) || 0),
+        gameBuiltAt:game.builtAt, gameError:'' };
 }
