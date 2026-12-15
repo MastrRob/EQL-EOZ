@@ -228,6 +228,24 @@ const book = {
     assert.equal(t.snapshot(now).harmful[0].name, 'Choking');
 }
 
+// --- Newer spells from the wiki above eqlegends.tools' lists -----------------
+{
+    const { addWikiSpells } = require('../desktop/spell-book-merge.cjs');
+    const { parseSpellPage } = await import('../app/spell-catalog-core.js');
+    const page = (name, classes, era) => parseSpellPage(`${era ? `{{${era} Era}}\n` : ''}{{Spellpage|\n| spellname = ${name}\n| classes = ${classes}\n| duration = 6 ticks\n}}`, name);
+    assert.equal(page('Calm Mind', '* [[Enchanter]] - Level 53', 'Kunark').era, 'kunark');
+    assert.equal(page('Calm Mind', '* [[Enchanter]] - Level 53', '').era, '');
+    const game = { 10:{ id:10, name:'Calm Mind', levels:{ Enchanter:53 } }, 11:{ id:11, name:'Frost Ward', levels:{ Enchanter:55 } }, 12:{ id:12, name:'Old Glow', levels:{ Enchanter:40 } },
+        13:{ id:13, name:'Ice Age', levels:{ Enchanter:56 } } };
+    const classes = { Enchanter:[[12, 40], [5, 51]] }, spells = { 12:game[12] };
+    const added = addWikiSpells({ classes, spells, gameSpells:game, wikiPages:[
+        page('Calm Mind', '* [[Enchanter]] - Level 53', 'Kunark'), page('Frost Ward', '* [[Enchanter]] - Level 55', ''), page('Old Glow', '* [[Enchanter]] - Level 40', 'Classic'),
+        page('Ice Age', '* [[Enchanter]] - Level 56', 'Velious'), page('Frost Wrad', '* [[Enchanter]] - Level 55', 'Kunark'), page('Calm Mind', '* [[Druid]] - Level 53', 'Kunark')] });
+    assert.equal(added, 2, 'Kunark and untagged pages above the listed levels; Velious, typos, lower levels and other classes are not');
+    assert.deepEqual(classes.Enchanter, [[12, 40], [5, 51], [10, 53], [11, 55]]);
+    assert.equal(spells[10].fromWiki, true); assert.equal(spells[10].era, 'kunark');
+}
+
 // Fork settings survive local port changes (1.0.23 preferences file).
 {
     const { checkedValues } = require('../desktop/profile-preferences.cjs');
