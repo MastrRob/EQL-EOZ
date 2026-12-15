@@ -93,3 +93,6 @@ the new upstream release and rebuild to keep the features.
 ## Kunark spells (levels 51–60) from the EQL wiki
 - eqlegends.tools' class lists stop at 50–51 for Druid/Enchanter. Above the highest level it lists for a class, the Spells screen adds the spells the EQL wiki lists for that class, if the wiki page is tagged Classic or Kunark era or untagged (Velious-tagged pages are left out), matched by name to the game file's record (wiki typos find nothing and are skipped). They're marked "Listed on the EQL wiki". `desktop/spell-book-merge.cjs`.
 - Level slider goes to 60. Wiki spell list re-downloads (schema 3 adds each page's era) and is refreshed every 2 days; eqlegends.tools is checked daily.
+
+## Rebased on upstream 1.0.26 (+ server-pack docs, #71)
+- 1.0.26 keeps Sebilis drop reports together (Old Sebilis as the shared zone). No conflicts with the fork.
