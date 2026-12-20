@@ -197,7 +197,7 @@ for (const key of Object.keys(settings)) if (key.startsWith('minimal') || key ==
 if (!['first', 'top', 'map'].includes(settings.mapMode)) settings.mapMode = 'first';
 if (!['recommended', 'name'].includes(settings.itemSort)) settings.itemSort = 'recommended';
 settings.itemAnyClass = settings.itemAnyClass === true;
-if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'contribute', 'character', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
+if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
 let itemZoneFilterExplicit = Boolean(settings.itemZoneFilterExplicit || settings.itemCurrentZoneOnly === false);
 settings.appearance = normalizeAppearance(settings.appearance);
 applyAppearance(document,settings.appearance);
