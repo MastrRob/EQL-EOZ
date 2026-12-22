@@ -5,8 +5,8 @@ const {allowMapRequest}=require('./overlay-map-policy.cjs');
 const {normalizeAppearance}=require('./appearance.cjs');
 const {snapOverlayBounds,applyOverlayDock,normalizeOverlayDocks}=require('./overlay-docking.cjs');
 
-const PANEL_IDS = Object.freeze(['parse', 'map', 'intel', 'timers', 'target']);
-const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers', target:'Current target' });
+const PANEL_IDS = Object.freeze(['parse', 'map', 'intel', 'timers', 'target', 'crits']);
+const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers', target:'Current target', crits:'Crits' });
 const IPC_MAIN = 'eye-of-zomm:overlays';
 const IPC_OVERLAY = 'eye-of-zomm:overlay';
 const RECOVERY_SHORTCUT = 'CommandOrControl+Shift+O';
@@ -20,9 +20,9 @@ const SESSION_ACTIONS = new Set([
     'timer:reset', 'timer:cancel', 'timer:delete', 'timer:create-spawn', 'timer:reset-swing',
     'timer:set-zone', 'timer:cancel-all', 'timer:set-swing-enabled', 'timer:set-swing-delay'
 ]);
-const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64], target:[340, 260] };
+const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64], target:[340, 260], crits:[280, 220] };
 // Panels that are only as tall as what they show.
-const minimumHeight = id => id === 'timers' ? 36 : id === 'target' ? 60 : 160;
+const minimumHeight = id => id === 'timers' ? 36 : id === 'target' ? 60 : id === 'crits' ? 90 : 160;
 // A small gold eye is embedded so the packaged tray never depends on build resources.
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAATklEQVR4nGNgGAWjgObg6saw//gwTQwl2zJcGjkEpLFikiwixlBi5LBaQo5riVFHtAWkBN3gtIDiIKJ5JNMlmRJj0YDkarIMHQWjgCQAAOw009RU8GzvAAAAAElFTkSuQmCC';
 
@@ -90,11 +90,12 @@ function normalizePreferences(raw, displays) {
         const width = Math.min(SIZES[id][0], columnWidth);
         const height = Math.min(SIZES[id][1], rowHeight);
         const right = id === 'intel' || id === 'map';
-        const bottom = id === 'timers' || id === 'intel' || id === 'target';
+        const bottom = id === 'timers' || id === 'intel' || id === 'target' || id === 'crits';
         // Fresh layouts keep the center clear. Each panel gets one corner;
         // saved positions are used directly and only clamped to live screens.
         const fallback = { x:primary.x + (right ? primary.width - margin - width : margin),
             y:primary.y + (bottom ? primary.height - margin - height : margin), width, height };
+        if (id === 'crits') fallback.x = Math.min(primary.x + margin + Math.min(SIZES.target[0], columnWidth) + 12, primary.x + Math.max(0, primary.width - width));
         if (id === 'timers') fallback.y = primary.y + margin + Math.min(SIZES.parse[1], rowHeight) + 6;
         panels[id] = {
             visible:saved.visible === true || (id === 'map' && legacyMapVisible), locked:saved.locked !== false,
