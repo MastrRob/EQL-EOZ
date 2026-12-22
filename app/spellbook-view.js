@@ -357,6 +357,12 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             state.note = { level:value }; state.level = value; save(); badge();
             if (shown && book) render(); else if (!book && !loading) void load();
         },
+        // You changed classes: show the new ones.
+        setClasses(list) {
+            const next = (Array.isArray(list) ? list : []).map(normalizeClass).filter(Boolean).slice(0, 3);
+            if (!next.length || next.join('|') === state.classes.join('|')) return;
+            state.classes = next; save(); badge(); if (shown && book) render();
+        },
         reload:load,
         dispose() { disposed = true; root.removeEventListener('input', input); root.removeEventListener('change', input); root.removeEventListener('click', click); }
     };

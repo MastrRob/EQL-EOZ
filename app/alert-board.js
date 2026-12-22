@@ -1,5 +1,6 @@
 // Alert board renderer. Presentation only: it draws the bounded state pushed
 // by the native host and can acknowledge alerts. No parser or timer engine.
+import { combatSections, classLabel } from './combat-sections.js';
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const clock = milliseconds => {
     const total = Math.max(0, Math.round(Number(milliseconds) / 1000) || 0), hours = Math.floor(total / 3600), minutes = Math.floor(total / 60) % 60, seconds = total % 60;
@@ -53,18 +54,32 @@ export function statsList(stats) {
     return rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
 }
 
-// Show as many rows as the pane has room for. Lists are given in priority
-// order (harmful before buffs); rows are trimmed from the last list first and
-// replaced by a "+N more" line only when the pane is genuinely full.
-export function fitLists(pane, lists, elapsed = 0) {
-    const visible = lists.map(list => list.items.filter(item => item.remainingMs - elapsed > 0).length);
-    const limits = [...visible];
-    const draw = () => lists.forEach((list, index) => { list.element.innerHTML = effectList(list.items, list.kind, elapsed, limits[index]); });
+const TONES = { mine:'#a59cf0', low:'#ff7f76', harmful:'#ff7f76', heal:'#7fcf9c', song:'#74b6e8', discipline:'#e8c66a', wait:'#7f8b9a' };
+const boardRow = row => `<div class="board-row${row.fresh && row.tone === 'harmful' ? ' fresh' : ''}" style="--fill:${row.fill.toFixed(1)}%;--tone:${TONES[row.tone] || TONES.mine}"><i class="board-ring"></i><span class="name">${escapeHtml(row.name)}${row.note ? ` <small>${escapeHtml(row.note)}</small>` : ''}</span><span class="value">${escapeHtml(row.value)}</span><u></u></div>`;
+export function sectionHtml(section, limit = section.rows.length) {
+    if (!limit) return '';
+    const more = section.rows.length - limit;
+    return `<div class="board-section board-${section.id}"><h2><span>${escapeHtml(section.title)}</span><span>${escapeHtml([section.side, more > 0 ? `+${more} more` : ''].filter(Boolean).join(' · '))}</span></h2>${section.rows.slice(0, limit).map(boardRow).join('')}</div>`;
+}
+// What goes in each column, from the same grouping as the Triggers overlay.
+export function boardColumns(state = {}, elapsed = 0) {
+    const view = combatSections({ spells:{ enabled:true, settings:{ overlayTanking:state.tankingMode }, harmful:state.onYou?.harmful, buffs:state.onYou?.buffs, mine:state.mine, disciplines:state.disciplines, primed:state.buffsKnown },
+        fight:{ petState:state.petState, fight:state.fight ? { target:state.fight.name } : null }, defense:state.defense }, elapsed);
+    const you = view.sections.filter(section => section.id === 'harmful'), combat = view.sections.filter(section => section.id !== 'harmful');
+    if (view.buffs.count) you.push({ id:'buffs', title:'Buffs on you', side:`${view.buffs.count} on, next to fade`, rows:view.buffs.rows, quiet:true });
+    if (view.others.length) combat.push({ id:'others', title:'Your buffs on others', side:'', rows:view.others, quiet:true });
+    if (view.tanking) combat.splice(combat.findIndex(section => section.id === 'control') + 1, 0, { id:'tanking', title:'Tanking', side:view.tanking.stance ? `${view.tanking.stance} stance` : 'last 30 seconds',
+        rows:view.tanking.rows.map(([name, value]) => ({ name, value, note:'', tone:'wait', fill:0 })) });
+    return { pet:view.pet, you, combat, buffsKnown:view.buffs.known };
+}
+// As many rows as the pane has room for: the last section gives up rows first,
+// then earlier ones, but every section keeps at least one while it can.
+export function fitSections(pane, element, sections) {
+    const limits = sections.map(section => section.rows.length);
+    const draw = () => { element.innerHTML = sections.map((section, index) => sectionHtml(section, limits[index])).join(''); };
     const over = () => pane.scrollHeight > pane.clientHeight + 1;
     draw();
-    for (let index = lists.length - 1; index >= 0 && over(); index -= 1) {
-        while (limits[index] > (index === 0 ? 1 : 0) && over()) { limits[index] -= 1; draw(); }
-    }
+    for (const floor of [1, 0]) for (let index = sections.length - 1; index >= 0 && over(); index -= 1) while (limits[index] > floor && over()) { limits[index] -= 1; draw(); }
     return limits;
 }
 
@@ -74,16 +89,23 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
     function render() {
         const at = now(), elapsed = at - receivedAt;
         document.documentElement.style.setProperty('--scale', String(state.fontScale || 1));
-        const { who, fight } = headline(state);
-        $('board-who').textContent = who; $('board-fight').textContent = fight;
-        const harmful = state.onYou?.harmful || [], buffs = state.onYou?.buffs || [], mine = state.mine || [];
-        fitLists($('board-harmful').closest('section'), [{ element:$('board-harmful'), items:harmful, kind:'harmful' }, { element:$('board-buffs'), items:buffs, kind:'buff' }], elapsed);
-        const anyOnYou = harmful.concat(buffs).some(effect => effect.remainingMs - elapsed > 0);
-        $('board-clear').hidden = anyOnYou;
-        $('board-clear').textContent = !state.available ? 'Offline' : state.spellsReady === false ? 'Spell list loading…' : 'Nothing on you';
-        const mineShown = mine.some(effect => effect.remainingMs - elapsed > 0);
-        $('board-mine-title').hidden = !mineShown;
-        $('board-stats').innerHTML = statsList(state.stats);
+        const { who, fight } = headline(state), f = state.fight;
+        $('board-who').textContent = who; $('board-fight').textContent = f ? '' : fight;
+        $('board-classes').hidden = !state.available; $('board-classes').textContent = classLabel(state.classes);
+        $('board-target').textContent = f ? `${f.active === false ? 'Last: ' : ''}${f.name}` : ''; $('board-dps').hidden = !f;
+        if (f) {
+            $('board-dps-total').textContent = f.dps.toLocaleString(); $('board-dps-label').textContent = 'DPS';
+            $('board-dps-parts').textContent = `${f.petDps ? `you ${f.youDps.toLocaleString()} · pet ${f.petDps.toLocaleString()} · ` : ''}${clock(f.duration * 1000)}`;
+        }
+        const columns = boardColumns(state, elapsed), pet = columns.pet;
+        $('board-pet').innerHTML = pet ? `<div class="board-pet${pet.lost ? ' is-lost' : ''}"><span class="name">${escapeHtml(pet.name)}<small>${escapeHtml(pet.note)}</small></span><span class="value">${escapeHtml(pet.value)}</span></div>` : '';
+        const timers = state.timers || [];
+        $('board-timers').innerHTML = timers.slice(0, columns.combat.length ? 3 : 8).map(timer => timerRow(timer, elapsed)).join('');
+        fitSections($('board-you').closest('section'), $('board-you'), columns.you);
+        if (!columns.you.length) $('board-you').innerHTML = `<p class="board-idle">${!state.available ? 'Offline' : state.spellsReady === false ? 'Spell list loading…' : columns.buffsKnown ? 'No buffs on you in the log' : 'Buffs not known yet'}</p>`;
+        fitSections($('board-combat').closest('section'), $('board-combat'), columns.combat);
+        $('board-idle').hidden = Boolean(timers.length || columns.combat.length);
+        $('board-stats').innerHTML = statsList(state.stats); $('board-stats-title').hidden = !state.stats?.active;
         const tell = state.lastTell;
         $('board-tell').hidden = !tell;
         if (tell) $('board-tell').innerHTML = `<strong>${escapeHtml(tell.from)}</strong> <span class="est">${ago(tell.at, at)} ago</span><br>${escapeHtml(tell.text)}`;
@@ -99,9 +121,6 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
             const left = alert.expiresAt ? Math.max(0, Math.ceil((alert.expiresAt - at) / 1000)) : 0;
             $('board-critical-hint').textContent = left ? `Clears in ${left}s · tap to clear now` : 'Tap to clear';
         }
-        const timers = state.timers || [];
-        $('board-timers').innerHTML = timers.length ? timers.slice(0, mineShown ? 4 : 8).map(timer => timerRow(timer, elapsed)).join('') : '<p class="board-empty">No active timers</p>';
-        fitLists($('board-mine').closest('section'), [{ element:$('board-mine'), items:mine, kind:'mine' }], elapsed);
         $('board-notice').innerHTML = (state.notifications || []).filter(item => item.expiresAt > at - elapsed).map(item => `<div>${escapeHtml(item.label)}</div>`).join('');
         $('board-recent').innerHTML = recentList(state.recent || [], at);
     }
