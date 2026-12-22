@@ -103,3 +103,8 @@ the new upstream release and rebuild to keep the features.
 
 ## DPS meter fix (long DoTs, charmed pet)
 - A disease DoT ticking on you (1 damage every 6 s from Rabies, cast by a mob you then charmed) started a "fight" named after your charmed pet and held it open for 14 minutes, so the board showed the pet and DPS kept dropping (Grand Herbalist Mak`ha: 924 s, 16 DPS). DoT ticks on you and hits from your pet no longer start or hold a fight, and DPS is timed from your/your pet's first to last damage (same fight: 52 s, 286 DPS).
+
+## Pet damage after a restart, Parse header pet total, spell timer rows
+- Starting the app while a mob was already charmed showed no pet damage until the next charm or "… Master" line. The pet is now learned from the log lines read at startup, and once from the last 2 MB if needed. Old lines never start a fight. "You have entered an area where …" no longer forgets the pet; another character's log does.
+- Parse header: `80.5 dps + 148.4 pet = 228.9` for a fight. Not shown for the whole session, after combining by hand, or when the enemy has the pet's exact name (the log cannot separate them).
+- 1.1.2 added a `.spell-row` style that broke the spell timer rows in the Triggers overlay (merge fallout). Ours is now `.spell-timer-row`.

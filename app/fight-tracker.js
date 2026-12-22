@@ -29,7 +29,12 @@ export class FightTracker {
         this.character = '';
     }
 
-    setCharacter(name) { this.character = key(name); }
+    setCharacter(name) {
+        const next = key(name);
+        // Another character's log: that pet and fight are not yours.
+        if (this.character && next && next !== this.character) { this.pet = null; this.endFight(); }
+        this.character = next;
+    }
     isYou(name) { const value = key(name); return value === 'you' || Boolean(this.character && value === this.character); }
     isPet(name) { return Boolean(this.pet && key(name) === key(this.pet.name)); }
     petName() { return this.pet?.name || ''; }
@@ -58,8 +63,20 @@ export class FightTracker {
             if (attack) this.hit(attack[1], 'pet', 0, at);
             return true;
         }
+        // "You have entered an area where levitation is not allowed" is a rule notice, not a zone.
+        if (/^You have entered an? area where\b/i.test(message)) return false;
         if (/^You have been slain by |^You died\.$|^You have entered /.test(message)) { this.pet = /^You have entered /.test(message) ? null : this.pet; this.endFight(); return true; }
         return false;
+    }
+
+    // Lines from before the app started (or read late) say who your pet is, but
+    // are never counted as a fight. Without this, starting the app while a mob
+    // is already charmed showed no pet damage until the next charm.
+    learnPet(line, at = this.now()) {
+        const { fight, sequence, lastText } = this;
+        this.fight = null;
+        try { return this.consumeText(line, at); }
+        finally { Object.assign(this, { fight, sequence, lastText }); }
     }
 
     // Parser events: your damage, the pet's damage, and hits on you or the pet.

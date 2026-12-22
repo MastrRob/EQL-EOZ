@@ -67,6 +67,18 @@ export function parseView(parse = {}, scope = 'live', tab = 'damage') {
         events:session ? (parse.recentEvents || []).slice(0, 40) : events.slice().reverse().slice(0, 40),
         available:session || Boolean(chosen), truncated:!aggregate && (session && total > recordedTotal || Boolean(chosen?.eventsTruncated)), feedTruncated:session || Boolean(chosen?.eventsTruncated) };
 }
+// Your pet is its own row in the parse; the header adds it to your DPS. Skipped
+// once the player combined it by hand, and when the fight is against a mob with
+// the pet's own name, because the log cannot tell those two apart.
+export function petTotals(view, petName) {
+    const key = value => String(value || '').trim().toLowerCase(), pet = key(petName);
+    if (!pet || view.scope === 'session' || key(view.name) === pet) return null;
+    const self = view.combatants.find(row => key(row.name) === key(view.character));
+    const row = view.combatants.find(row => key(row.name) === pet);
+    if (self?.combined || !number(row?.dps)) return null;
+    return { pet:number(row.dps), total:number(view.metrics.dps) + number(row.dps) };
+}
+const petHeader = totals => totals ? `<span class="header-pet">+ <strong>${fmt(totals.pet)}</strong> <small>pet</small> = <strong>${fmt(totals.total)}</strong></span>` : '';
 export function renderParseContent(view, expanded = new Set(), overview = {}) {
     if (view.tab === 'session') {
         const s = view.stats;
@@ -264,7 +276,7 @@ export function renderSpellGroups(spells = {}, elapsed = 0, limit = 12) {
             const tint = !effect.open && effect.left <= 10000 ? '#dc7777' : color;
             const name = group === 'mine' ? `${escapeHtml(effect.name)} → ${escapeHtml(effect.target)}` : escapeHtml(effect.name);
             const value = effect.open ? 'on' : `${effect.estimated || effect.ambiguous ? '~' : ''}${durationLabel(effect.left)}`;
-            return `<div class="timer-row spell-row" style="--remaining:${(fraction * 100).toFixed(1)}%;--timer-color:${tint}" title="${attr(effect.ambiguous && effect.alternatives?.length ? `One of: ${effect.alternatives.join(', ')}` : effect.name)}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${name}</span><span class="timer-value">${value}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
+            return `<div class="timer-row spell-timer-row" style="--remaining:${(fraction * 100).toFixed(1)}%;--timer-color:${tint}" title="${attr(effect.ambiguous && effect.alternatives?.length ? `One of: ${effect.alternatives.join(', ')}` : effect.name)}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${name}</span><span class="timer-value">${value}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
         }).join('');
         const more = list.length > limit ? `<div class="spell-more">+${list.length - limit} more</div>` : '';
         return `<div class="spell-group spell-${group}"><div class="spell-group-title">${title}</div>${rows}${more}</div>`;
@@ -482,7 +494,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             $('#overlay-title').hidden = tab !== 'session';
             if (tab === 'session') $('#overlay-title').textContent = 'Whole session · all zones';
             $('#encounter-stats').hidden = tab === 'session' || !view.available;
-            replace($('#encounter-stats'), `${view.ended ? '<span class="ended">ended</span>' : ''}<span>${durationLabel(view.duration * 1000)}</span><span class="header-total">${fmt(view.metrics.damage)} <small>dmg</small></span><span><strong>${fmt(view.metrics.dps)}</strong> <small>${view.activeDps?'active dps':'dps'}</small></span>`);
+            replace($('#encounter-stats'), `${view.ended ? '<span class="ended">ended</span>' : ''}<span>${durationLabel(view.duration * 1000)}</span><span class="header-total">${fmt(view.metrics.damage)} <small>dmg</small></span><span><strong>${fmt(view.metrics.dps)}</strong> <small>${view.activeDps?'active dps':'dps'}</small></span>${petHeader(petTotals(view,s.fight?.pet))}`);
             const focusedCombatant = document.activeElement?.tagName === 'SUMMARY' ? document.activeElement.closest('[data-combatant-key]')?.dataset.combatantKey : null;
             for (const details of parseSessionChanged ? [] : $('#parse-body').querySelectorAll('[data-combatant-key]')) {
                 if (details.open) expandedCombatants.add(details.dataset.combatantKey); else expandedCombatants.delete(details.dataset.combatantKey);
