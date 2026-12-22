@@ -6,8 +6,10 @@ import { SessionStats, coinValue } from '../app/session-stats.js';
 import { effectRow, effectList, statsList } from '../app/alert-board.js';
 import { catalogLine } from '../app/spell-timer-settings.js';
 import { FightTracker } from '../app/fight-tracker.js';
-import { renderSpellGroups } from '../app/overlay.js';
+import { renderSpellGroups, petTotals } from '../app/overlay.js';
+import { readFileSync } from 'node:fs';
 import { renderLogCheck } from '../app/timer-settings.js';
+import { createOverlaySession } from '../app/overlay-session.js';
 
 const require = createRequire(import.meta.url);
 const { SpellCatalogStore } = require('../desktop/spell-catalog.cjs');
@@ -318,5 +320,42 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     const snap = fight.snapshot(at).fight;
     assert.deepEqual([snap.target, snap.seconds, snap.totalDps], ['a gnoll guard', 2, 150], 'Timed from first to last damage, not from the first hit taken');
 }
+
+// Starting the app while a mob is already charmed: earlier lines name the pet
+// without starting a fight, so its damage counts straight away.
+{
+    const fight = new FightTracker(); fight.setCharacter('Tester');
+    fight.learnPet('[x] a gnoll pup has been charmed.', 1000);
+    fight.learnPet("[x] A gnoll pup told you, 'Attacking a gnoll guard Master.'", 2000);
+    assert.equal(fight.petName().toLowerCase(), 'a gnoll pup');
+    assert.equal(fight.fight, null, 'Old lines never start a fight');
+    fight.consumeText('[x] You have entered an area where levitation effects do not function.', 3000);
+    assert.equal(fight.petName().toLowerCase(), 'a gnoll pup', 'An area rule notice is not a zone change');
+    fight.consumeEvent({ type:'combatant-damage', actor:'A gnoll pup', target:'a gnoll guard', amount:100, kind:'melee' }, 4000);
+    assert.equal(fight.snapshot(4000).fight.petDps, 100);
+    fight.setCharacter('Other');
+    assert.equal(fight.petName(), '', 'Another character does not inherit the pet');
+    // The session looks further back once, and a live pet always wins.
+    const session = createOverlaySession({ getSession:() => ({}), storage:null, now:() => 5000, setInterval:() => 1, clearInterval() {} });
+    session.consume(null, { live:false, character:'Tester', text:'[x] You begin casting Allure.', at:1000 });
+    assert.equal(session.fightPet(), '');
+    assert.equal(session.learnPetFrom('[Tue Dec 01 10:00:00 2026] a gnoll pup has been charmed.\r\n'), 'a gnoll pup');
+    assert.equal(session.learnPetFrom('[Tue Dec 01 10:00:00 2026] a bat has been charmed.'), 'a gnoll pup');
+    session.consume(null, { live:false, character:'Tester', text:'[x] You have entered Test Zone.', at:2000 });
+    assert.equal(session.fightPet(), '');
+    session.dispose();
+}
+
+// The Parse header adds the pet's row to your own DPS.
+{
+    const view = { scope:'live', name:'a gnoll guard', character:'Tester', metrics:{ dps:80 }, combatants:[{ name:'Tester', dps:80 }, { name:'A gnoll pup', dps:150 }] };
+    assert.deepEqual(petTotals(view, 'a gnoll pup'), { pet:150, total:230 });
+    assert.equal(petTotals(view, ''), null);
+    assert.equal(petTotals({ ...view, name:'A gnoll pup' }, 'a gnoll pup'), null, 'Same-named enemy: pet damage cannot be separated');
+    assert.equal(petTotals({ ...view, combatants:[{ name:'Tester', dps:230, combined:true }] }, 'a gnoll pup'), null);
+}
+// Spell timer rows keep the timer grid: no other overlay stylesheet may claim their class.
+assert.doesNotMatch(readFileSync(new URL('../app/planning.css', import.meta.url), 'utf8'), /\.spell-timer-row/);
+assert.match(renderSpellGroups({ settings:{}, mine:[{ name:'Slow', target:'a gnoll', remainingMs:9000, durationMs:9000 }] }), /timer-row spell-timer-row/);
 
 console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download, permanent/instant/Quick Buff handling, overlay groups and the fight tracker passed.');
