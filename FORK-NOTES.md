@@ -100,3 +100,6 @@ the new upstream release and rebuild to keep the features.
 ## Rebased on upstream 1.1.0 (1.0.27, 1.0.28, 1.1.0)
 - Conflicts resolved by hand: overlay host (auto-hide check kept on the new map reset/crash handling), app.js (new overlay controller options and cleanup list plus the fork's alert board, spell timer settings and fight-follow NPC list), overlay-session.js (new `availability.triggers` gating; the fight tracker runs before the triggers-off early return; spell/stat snapshots and fight data still published).
 - "Spells" added to the remembered-view list so the app reopens on it.
+
+## DPS meter fix (long DoTs, charmed pet)
+- A disease DoT ticking on you (1 damage every 6 s from Rabies, cast by a mob you then charmed) started a "fight" named after your charmed pet and held it open for 14 minutes, so the board showed the pet and DPS kept dropping (Grand Herbalist Mak`ha: 924 s, 16 DPS). DoT ticks on you and hits from your pet no longer start or hold a fight, and DPS is timed from your/your pet's first to last damage (same fight: 52 s, 286 DPS).
