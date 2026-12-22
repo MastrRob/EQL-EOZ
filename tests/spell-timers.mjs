@@ -300,4 +300,23 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.equal(t.snapshot(now).buffs.length, 0, '"You died." clears buffs');
 }
 
+// A long DoT ticking on you (or an old DoT from your now-charmed pet) neither
+// starts nor holds a fight; DPS is timed from first to last damage dealt.
+{
+    const fight = new FightTracker(); fight.setCharacter('Tester');
+    let at = 0;
+    const step = (text, event) => { at += 1000; fight.consumeText(`[x] ${text}`, at); fight.consumeEvent(event, at); };
+    step('a gnoll pup has been charmed.');
+    for (let i = 0; i < 30; i += 1) step('', { type:'taken', attacker:'a gnoll scout', amount:1, kind:'dot' });
+    step('', { type:'taken', attacker:'a gnoll pup', amount:1, kind:'melee' });
+    assert.equal(fight.target(at), '', 'DoT ticks and the pet do not make a fight');
+    step('', { type:'taken', attacker:'a gnoll guard', amount:10, kind:'melee' });
+    at += 4000;
+    step('', { type:'damage', victim:'a gnoll guard', amount:100, kind:'melee' });
+    step('', { type:'combatant-damage', actor:'a gnoll pup', target:'a gnoll guard', amount:100, kind:'melee' });
+    step('', { type:'damage', victim:'a gnoll guard', amount:100, kind:'melee' });
+    const snap = fight.snapshot(at).fight;
+    assert.deepEqual([snap.target, snap.seconds, snap.totalDps], ['a gnoll guard', 2, 150], 'Timed from first to last damage, not from the first hit taken');
+}
+
 console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download, permanent/instant/Quick Buff handling, overlay groups and the fight tracker passed.');
