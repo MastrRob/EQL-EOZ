@@ -1,0 +1,6 @@
+/* Item card at the mouse (item-card.js). Its size comes from its content. */
+html,body{margin:0;background:transparent;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif}
+#item-card{width:calc(400px*var(--font-scale,1));max-height:none;overflow:visible;border:1px solid #d8b75c80;border-radius:4px}
+.card-compare{padding:7px 10px 9px;border-top:1px solid #d8b75c55;background:#0a0f16;color:#c5cfdb;font-size:calc(12px*var(--font-scale,1));line-height:1.4}
+.card-compare p{margin:3px 0 0;font-weight:600}.card-compare p span{display:inline-block;margin-right:9px}.card-compare small{color:#8d98a8}
+.is-gain{color:#86dca0}.is-loss{color:#f0938c}
