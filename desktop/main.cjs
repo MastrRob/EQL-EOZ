@@ -1134,7 +1134,7 @@ async function requestHandler(req, res) {
         if (pathname === '/api/game-spells/catalog') {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
             if (!gameSpells) return sendJson(res, 503, { error:'Not ready yet.' });
-            try { const data = await gameSpells.get(); return sendJson(res, 200, { source:'game', builtAt:data.builtAt, spells:data.catalog, instantYou:data.instantYou }); }
+            try { const data = await gameSpells.get(); return sendJson(res, 200, { source:'game', builtAt:data.builtAt, spells:data.catalog, instantYou:data.instantYou, classNames:data.classNames }); }
             catch (error) { return sendJson(res, 404, { error:String(error?.message || error).slice(0, 300) }); }
         }
         if (pathname === '/api/log-tail') { if(!featureEnabled('triggers'))return sendJson(res,403,{code:'feature-disabled',error:'Triggers are disabled in Settings.'}); return sendJson(res, 200, await readLogTail()); }

@@ -1,6 +1,8 @@
 import { SpellTracker } from './spell-tracker.js';
 import { SessionStats } from './session-stats.js';
 import { FightTracker } from './fight-tracker.js';
+import { ClassTracker } from './class-tracker.js';
+import { DefenseTracker } from './defense-tracker.js';
 import { TimerEngine } from './timer-engine.js';
 import {featureEnabled,normalizeFeatures} from './feature-registry.js';
 import { compactCombatants } from './combatants.js';
@@ -115,7 +117,7 @@ export function fitOverlaySnapshot(snapshot) {
     // Defensive fallback for malformed dataset text. Keep timer deadlines and
     // player totals; defer details to the complete app.
     return { ...snapshot, session:{ character:text(session.character), zone:text(session.zone),
-        logStatus:'Open the main app for full session details.', timers:session.timers, spells:session.spells, stats:session.stats, fight:session.fight, notice:session.notice,
+        logStatus:'Open the main app for full session details.', timers:session.timers, spells:session.spells, stats:session.stats, fight:session.fight, classes:session.classes, defense:session.defense, notice:session.notice,
         parse:{ character:text(parse.character || session.character),totalDamage:parse.totalDamage, totalHealing:parse.totalHealing, totalRuneCapacity:parse.totalRuneCapacity,
             sessionNumber:parse.sessionNumber, sessionStartedAt:parse.sessionStartedAt, sessionDps:parse.sessionDps, sessionSeconds:parse.sessionSeconds,
             totalTaken:parse.totalTaken, totalTakenHits:parse.totalTakenHits, takenSeconds:parse.takenSeconds, sessionTakenPerSecond:parse.sessionTakenPerSecond,
@@ -129,7 +131,7 @@ export function fitOverlaySnapshot(snapshot) {
         intel:{ npcs:[], zone:text(session.zone), message:'This dataset exceeds the overlay limit. Open NPCs in the main app.' } } };
 }
 
-export function createOverlaySession({ api, storage = globalThis.localStorage, getSession, onLiveEvent, onCommand = () => {}, onCues = () => {}, notify = () => {}, now = Date.now,
+export function createOverlaySession({ api, storage = globalThis.localStorage, getSession, onLiveEvent, onCommand = () => {}, onCues = () => {}, onClasses = () => {}, notify = () => {}, now = Date.now,
     setInterval = globalThis.setInterval, clearInterval = globalThis.clearInterval,
     setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout, features={} } = {}) {
     let saved = null, journalWarning = false;
@@ -140,7 +142,11 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
     const engine = new TimerEngine({ now, state:saved });
     // Automatic spell timers and session stats read the same live lines.
     const spells = new SpellTracker({ now, storage }), stats = new SessionStats({ now });
-    const fight = new FightTracker({ now });
+    const fight = new FightTracker({ now }), classes = new ClassTracker({ storage }), defense = new DefenseTracker({ now });
+    function classesChanged(before) {
+        const next = classes.snapshot();
+        try { onClasses(next, before); } catch { /* A screen that cannot refresh does not stop the log. */ }
+    }
     let availability=normalizeFeatures(features);engine.setEnabled(featureEnabled(availability,'triggers'));
     const sessionId = `session-${now()}-${Math.random().toString(36).slice(2)}`;
     let sequence = 0, disposed = false, busy = false, publishPending = false, lastSaved = '', storageWarning = false, notice = null, flushQueued = false;
@@ -194,7 +200,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (timers) { cues(); persist(); emitTimers(timers); }
             const spellState = availability.triggers ? spells.snapshot(now()) : null, statState = availability.triggers ? stats.snapshot(now()) : null;
             if (spellState) cues();
-            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), notice } }));
+            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), classes:classes.snapshot(), defense:defense.snapshot(now()), notice } }));
         } catch { /* A closing renderer or unavailable panel cannot stop the owner. */ }
         finally { busy = false; if (publishPending && !disposed) { publishPending = false; requestPublish(); } }
     }
@@ -266,6 +272,28 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightSequence:() => fight.sequence,
         fightPet:() => fight.petName(),
         getFight:() => fight.snapshot(now()),
+        getClasses:() => classes.snapshot(),
+        setSpellNames(entries) { classes.setSpellNames(entries); },
+        // Your choice in the class picker: exact, like a /who line.
+        chooseClasses(list) { const before = classes.snapshot(); if (classes.set(list, { source:'picked', at:now() })) classesChanged(before); void publish(); return classes.snapshot(); },
+        // Once per log, with the spell list loaded: what was already running when
+        // the app started (buffs, spells on mobs, pet, stance, classes).
+        prime(log) {
+            if (disposed) return 0;
+            const lines = String(log || '').split(/\r?\n/).filter(Boolean), before = classes.snapshot();
+            const dated = [];
+            for (const line of lines) {
+                const at = Date.parse(line.slice(1, 25));
+                if (!Number.isFinite(at) || at > now()) continue;
+                dated.push([line, at]);
+                if (/ stance\.$/.test(line) && !defense.stance) defense.consumeText(line, at);
+            }
+            if (classes.learnFrom(dated)) classesChanged(before);
+            this.learnPetFrom(log);
+            const added = availability.triggers ? spells.prime(lines, now()) : 0;
+            void publish();
+            return added;
+        },
         // A long charm can be older than the first log read: look further back
         // once, unless a pet is already known.
         learnPetFrom(log) {
@@ -280,10 +308,19 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
                 try {onLiveEvent?.(event,context);}
                 catch {if(!journalWarning){journalWarning=true;notify('Some camp or trade details could not be recorded.');}}
             }
-            if (!disposed && context?.character) fight.setCharacter(context.character);
+            if (!disposed && context?.character) {
+                const known = classes.character;
+                fight.setCharacter(context.character); classes.setCharacter(context.character);
+                if (known !== classes.character && classes.classes.length) classesChanged({ classes:[], race:'', complete:false, source:'' });
+            }
+            if (!disposed && typeof context?.text === 'string') {
+                const before = classes.snapshot();
+                if (classes.consume(context.text, Number.isFinite(context.at) ? context.at : now())) classesChanged(before);
+            }
             if (!disposed && context?.live && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();
                 fight.consumeText(context.text, at); fight.consumeEvent(event, at);
+                defense.consumeText(context.text, at); defense.consumeEvent(event, at);
             } else if (!disposed && typeof context?.text === 'string') fight.learnPet(context.text, Number.isFinite(context.at) ? context.at : now());
             if(!availability.triggers||disposed)return;
             if (context?.live && availability.triggers && typeof context.text === 'string') {
