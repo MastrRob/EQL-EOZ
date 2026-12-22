@@ -182,7 +182,7 @@ assert.match(renderSavedTimerDefinitions([{ id:'a', label:'Charm', priority:'cri
     assert.equal(headline({ available:true, character:'Zasrner', fight:tracked.fight }).fight, 'a drolvarg sentry · You 30 · Pet 70 · Total 100 DPS · 0:10');
     assert(!JSON.stringify(board).includes('secret') && !JSON.stringify(board).includes('private'), 'No paths or log events reach the board');
     assert.equal(boardSnapshot(null).available, false);
-    assert.deepEqual(normalizeBoardPreferences({ enabled:'yes', displayId:'x', fontScale:9 }), { schemaVersion:1, enabled:false, displayId:null, fontScale:2 });
+    assert.deepEqual(normalizeBoardPreferences({ enabled:'yes', displayId:'x', fontScale:9 }), { schemaVersion:1, enabled:false, displayId:null, fontScale:2, bannerMode:'auto' });
     // Renderers escape and format.
     assert.match(timerRow({ label:'<x>', status:'running', durationMs:60000, remainingMs:30000, countUp:true }), /\+0:30/);
     assert(!timerRow({ label:'<x>', status:'running', durationMs:60000, remainingMs:30000 }).includes('<x>'));

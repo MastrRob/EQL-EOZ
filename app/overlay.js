@@ -12,9 +12,10 @@ import { catalogItemboxMarkup } from './catalog-itembox.js';
 import { characterItemboxStatLabel } from './character-itembox.js';
 import { mountOverlayDrag } from './overlay-drag.js';
 import { createTooltipHover } from './tooltip-delay.js';
-import { combatSections, classLabel } from './combat-sections.js';
+import { combatSections, classLabel, isPetTimer } from './combat-sections.js';
+import { renderTarget } from './target-panel.js';
 import { CLASS_CODES } from './class-tracker.js';
-const PANELS = Object.freeze({ parse:'Parse', intel:'Zone & loot', timers:'Triggers', map:'Map' });
+const PANELS = Object.freeze({ parse:'Parse', intel:'Zone & loot', timers:'Triggers', map:'Map', target:'Current target' });
 // PNUT M&M 28bbf8d _TabStrip/_HeaderBar and compact MeterTable, translated
 // to native Electron panels with EQL colors and this app's supported metrics.
 export const TABS = ['overview', 'damage', 'healing', 'taken', 'session'];
@@ -255,6 +256,7 @@ export function panelMarkup(panel) {
     if (panel === 'parse') return `<nav class="parse-tabs" aria-label="Parse metrics">${TABS.map(tab => `<button type="button" data-tab="${tab}" aria-pressed="${tab === 'damage'}" class="${tab === 'damage' ? 'is-active' : ''}">${TAB_LABELS[tab]}</button>`).join('')}</nav><div id="parse-body"></div>`;
     if (panel === 'intel') return '<div class="intel-controls"><div class="panel-toolbar intel-filter-row"><label class="intel-tier-label" for="intel-item-tier">Tier <output id="intel-item-tier-value" for="intel-item-tier">Base</output></label><input id="intel-item-tier" type="range" min="0" max="11" step="1" value="0" aria-label="Item level"><label id="intel-amp-label" hidden><input type="checkbox" id="intel-amplified"> Amplified</label><label class="intel-class-label"><input id="class-filter" type="checkbox"> My Class</label><label class="intel-crawl-label" title="Keep defeated mobs dimmed until the next zone entry"><input id="intel-crawl-mode" type="checkbox"> Crawl</label></div><input id="intel-search" class="intel-search" type="search" maxlength="160" placeholder="Find named or rare mob…" aria-label="Search named and rare mobs"><span id="intel-attention" class="sr-only" role="status" aria-live="polite"></span></div><div id="intel-body" class="intel-mob-list" role="region" aria-label="Named and rare mob loot"></div>';
     if (panel === 'map') return '<div id="native-map-root"></div>';
+    if (panel === 'target') return '<div id="target-body"></div>';
     return '<div class="timer-display"><div id="class-body"></div><div id="timer-list"></div><div id="spell-body"></div><div id="swing-body"></div></div>';
 }
 export function timerView(timer = {}, now = Date.now()) {
@@ -387,6 +389,14 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         });
         if (target) showItemTooltip(target,active.point,true); else hideItemTooltip();
     }
+    // The window is as tall as its content, plus room for the open gear menu.
+    let measuredTargetHeight = 0;
+    function measureTarget() {
+        if (disposed || panel !== 'target') return;
+        const menu = $('#panel-menu'), style = menu && getComputedStyle(menu), open = menu && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity || 1) > 0 ? menu.scrollHeight + Math.max(36, 28.6 * (Number(state.preferences?.fontScale) || 1)) + 26 : 0;
+        const height = Math.ceil(Math.max(open, 18 + ['#target-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
+        if (height !== measuredTargetHeight) { measuredTargetHeight = height; void Promise.resolve(bridge?.action?.('content-height',height)).catch(() => {}); }
+    }
     function measureTimers() {
         if (disposed || panel !== 'timers') return;
         const height = Math.max(36,Math.ceil(10 + ['#class-body','#timer-list','#spell-body','#swing-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
@@ -470,7 +480,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
     let classPicker = null;
     function renderTimers() {
         const timers = session().timers || {};
-        const visible = (timers.timers || []).filter(timer => timer.visible !== false);
+        const visible = (timers.timers || []).filter(timer => timer.visible !== false && !isPetTimer(timer, session().fight?.petState));
         const notifications = renderTimerNotifications(timers.notifications,now());
         const spellRows = featureEnabled(state.features,'triggers') ? renderCombatSections({ spells:session().spells, fight:session().fight, defense:session().defense }, Math.max(0, now() - number(state.snapshot?.at || now()))) : '';
         if (session().classes) replace($('#class-body'), renderClassBar(session().classes, classPicker));
@@ -638,6 +648,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             }
         }
         else if (panel === 'map') { $('#overlay-title').textContent = s.zone || 'Map'; mapController?.setVisible?.(state.preferences?.visible !== false); mapController?.render(s); }
+        else if (panel === 'target') { $('#overlay-title').textContent = 'Current target'; replace($('#target-body'), renderTarget(s, { now:now() })); }
         else renderTimers();
         if(panel!=='intel'||intelDomChanged||lastSessionAvailability!==state.sessionAvailable)document.querySelectorAll('#panel-content button, #panel-content input, #panel-content select').forEach(element => {
             if (state.sessionAvailable !== true) { if (!element.disabled) element.dataset.sessionDisabled = 'true'; element.disabled = true; }
@@ -645,9 +656,10 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         });
         lastSessionAvailability=state.sessionAvailable;
         $('#overlay-status').textContent = state.sessionAvailable !== true ? 'Session paused · open main app.' : status;
-        measureTimers();
+        measureTimers(); measureTarget();
     }
     listen($('#panel-menu-button'),'click',event => { const menu = event.currentTarget.closest('.hover-menu'); menu.classList.remove('is-dismissed'); const open = menu.classList.toggle('is-open'); event.currentTarget.setAttribute('aria-expanded',String(open)); });
+    if (panel === 'target') for (const name of ['mouseenter','mouseleave','focusin','focusout','click']) listen($('.hover-menu'),name,() => setTimeout(measureTarget,30));
     listen($('.hover-menu'),'mouseleave',event => event.currentTarget.classList.remove('is-dismissed'));
     listen(document,'keydown',event => { if (event.key === 'Escape' && $('#panel-menu-button')) { const active = document.activeElement; $('.hover-menu').classList.remove('is-open'); $('.hover-menu').classList.add('is-dismissed'); $('#panel-menu-button').setAttribute('aria-expanded','false'); if ($('#panel-menu')?.contains(active)) active?.blur(); } });
     listen($('#layout-lock'),'change',event => { void action('lock',event.target.checked); });
@@ -764,6 +776,8 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         if (button.dataset.command) void action(button.dataset.command);
         if (button.dataset.openView) void action(state.sessionAvailable === true ? 'session:open' : 'show-main',state.sessionAvailable === true ? {view:button.dataset.openView} : undefined);
         if (button.dataset.tab) { tab = TABS.includes(button.dataset.tab) ? button.dataset.tab : 'damage'; document.querySelectorAll('[data-tab]').forEach(element => { const active = element.dataset.tab === tab; element.classList.toggle('is-active',active); element.setAttribute('aria-pressed',String(active)); }); render(); }
+        if (button.dataset.targetToggle) { void action('toggle-panel',button.dataset.targetToggle); return; }
+        if (button.dataset.targetItem) { if (featureEnabled(state.features,'items')) void action('session:open',{view:'items',item:button.dataset.targetItem}); return; }
         if (button.hasAttribute('data-class-picker')) { classPicker = classPicker ? null : [...(session().classes?.classes || [])]; renderTimers(); return; }
         if (button.dataset.classChoice && classPicker) {
             const code = button.dataset.classChoice;
