@@ -15,7 +15,7 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 
-const SCHEMA = 3;
+const SCHEMA = 4;
 // Field positions in spells_us.txt (EverQuest Legends client, 191 fields).
 const F = { id:0, name:1, range:4, cast:8, recovery:9, reuse:10, formula:11, ticks:12, mana:14, beneficial:28, resist:29, target:30, skill:32,
     classes:36, icon:76, resistAdj:79, desc:86, slots:-1 };
@@ -58,6 +58,40 @@ function durationRate(spell) {
         if (slot[1] === 40 || slot[1] === 232) return 5;
     }
     return 10;
+}
+
+// What a spell does, from its effects (SPA numbers), so every class's spells are
+// recognized without a list of names. Same rules as roleOf in app/spell-sets.js
+// for harmful spells; beneficial ones are split into what the overlays show.
+const MELEE = new Set(['Warrior', 'Monk', 'Rogue', 'Berserker']);
+const classesOf = spell => CLASS_NAMES.filter(name => spell.levels[name] <= MAX_CLASS_LEVEL);
+const MAX_CLASS_LEVEL = 65;
+function classMask(spell) { return CLASS_NAMES.reduce((mask, name, index) => spell.levels[name] <= MAX_CLASS_LEVEL ? mask | (1 << index) : mask, 0); }
+function spellKind(spell) {
+    const spas = new Set(spell.slots.map(slot => slot[1]));
+    const lasting = spell.durationFormula !== 0 || spell.durationTicks > 0;
+    const hp = spell.slots.find(slot => [0, 79, 100, 147].includes(slot[1]));
+    const classes = classesOf(spell);
+    // Disciplines cost no mana and have no cast time; only fighters' are timed here.
+    if (/ Discipline$/.test(spell.name) || (classes.length && classes.every(name => MELEE.has(name)) && spell.beneficial && lasting && !spell.manaNum && !spell.castMs && spell.reuseMs >= 60000)) return 'discipline';
+    if ([33, 71, 106, 108].some(spa => spas.has(spa))) return 'pet';
+    if (!spell.beneficial) {
+        if (spas.has(22)) return 'charm';
+        if (spas.has(31)) return 'mez';
+        if (spell.slots.some(slot => slot[1] === 11 && slot[2] < 100)) return 'slow';
+        if (spas.has(21)) return 'stun';
+        if (spas.has(99)) return 'root';
+        if (spas.has(23)) return 'fear';
+        if (spas.has(18) || spas.has(30)) return 'lull';
+        if (lasting && spell.slots.some(slot => slot[1] === 0 && slot[2] < 0)) return 'dot';
+        if (spell.slots.some(slot => slot[1] === 3 && slot[2] < 0)) return 'snare';
+        return 'debuff';
+    }
+    // Songs only last two or three ticks: a list of their own, not the buff list.
+    if (classes.length === 1 && classes[0] === 'Bard') return 'song';
+    // A heal over time is short; a long hit point regeneration is a buff.
+    if (hp && hp[2] > 0 && spell.durationTicks > 0 && spell.durationTicks <= 10) return 'heal';
+    return 'buff';
 }
 
 function stamp(stats) { return stats.map(item => item ? `${item.size}:${Math.round(item.mtimeMs)}` : '-').join('|'); }
@@ -118,13 +152,15 @@ class GameSpellStore {
         }).catch(() => {});
         // Player spells (any class can learn them) are kept whole; every spell
         // with a duration and a message goes into the timer catalog.
-        const player = {}, catalog = [], catalogIndex = new Map(), descIds = new Set(), instantYou = new Set();
+        const player = {}, classNames = new Map(), catalog = [], catalogIndex = new Map(), descIds = new Set(), instantYou = new Set();
         await eachLine(path.join(root, FILES.spells), line => {
             const spell = parseSpellLine(line);
             if (!spell) return;
             const msg = messages.get(spell.id);
             const lasting = spell.durationFormula === PERMANENT_FORMULA || spell.durationTicks > 0;
             const isPlayer = Object.keys(spell.levels).length > 0;
+            const mask = isPlayer ? classMask(spell) : 0;
+            if (mask) classNames.set(spell.name, (classNames.get(spell.name) || 0) | mask);
             if (isPlayer) {
                 const stack = stacking.get(spell.id);
                 player[spell.id] = { ...spell, ...(msg || {}), ...(stack ? { stackGroup:stack.group, stackRank:stack.rank } : {}) };
@@ -135,10 +171,13 @@ class GameSpellStore {
             if (!lasting && msg?.castOnYou) instantYou.add(msg.castOnYou);
             if (lasting && msg && (msg.castOnYou || msg.castOnOther || msg.wearsOff)) {
                 // Compact: i id, n name, b beneficial, f formula, t ticks, y/o/w messages,
-                // p player spell, r duration % per rank (see app/spellbook-core.js).
+                // p player spell, r duration % per rank (see app/spellbook-core.js),
+                // k what it does (spellKind), c classes as bits, u reuse seconds (disciplines).
                 const entry = { i:spell.id, n:spell.name, b:spell.beneficial ? 1 : 0, f:spell.durationFormula, t:spell.durationTicks,
-                    y:msg.castOnYou, o:msg.castOnOther, w:msg.wearsOff, p:isPlayer ? 1 : 0, r:durationRate(spell) };
-                const key = [entry.n, entry.y, entry.o, entry.w, entry.f, entry.t, entry.b].join('|');
+                    y:msg.castOnYou, o:msg.castOnOther, w:msg.wearsOff, p:isPlayer ? 1 : 0, r:durationRate(spell), k:spellKind(spell) };
+                if (mask) entry.c = mask;
+                if (entry.k === 'discipline') entry.u = Math.round(spell.reuseMs / 1000);
+                const key = [entry.n, entry.y, entry.o, entry.w, entry.f, entry.t, entry.b, entry.k].join('|');
                 const seen = catalogIndex.get(key);
                 if (seen === undefined) { catalogIndex.set(key, catalog.length); catalog.push(entry); }
                 else if (entry.p && !catalog[seen].p) catalog[seen] = entry;
@@ -152,8 +191,8 @@ class GameSpellStore {
             if (descIds.has(id)) descriptions[id] = text(line.slice(second + 1).replace(/\^[^^]*\^?$/, ''), 1000);
         }).catch(() => {});
         for (const spell of Object.values(player)) { if (descriptions[spell.descId]) spell.description = descriptions[spell.descId]; delete spell.descId; }
-        return { schemaVersion:SCHEMA, key, builtAt:Date.now(), count:Object.keys(player).length, spells:player, catalog, instantYou:[...instantYou] };
+        return { schemaVersion:SCHEMA, key, builtAt:Date.now(), count:Object.keys(player).length, spells:player, catalog, instantYou:[...instantYou], classNames:[...classNames] };
     }
 }
 
-module.exports = { GameSpellStore, parseSpellLine, parseSlots, CLASS_NAMES, FILES };
+module.exports = { GameSpellStore, parseSpellLine, parseSlots, spellKind, classMask, CLASS_NAMES, FILES };

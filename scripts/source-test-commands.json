@@ -135,6 +135,7 @@
   ["tests/spell-timers.mjs"],
   ["tests/spellbook.mjs"],
   ["tests/spell-sets.mjs"],
+  ["tests/all-classes.mjs"],
   ["tests/overlay-docking.mjs"],
   ["tests/timer-engine.mjs"],
   ["tests/timer-settings.mjs"],

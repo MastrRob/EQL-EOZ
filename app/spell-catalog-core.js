@@ -118,6 +118,7 @@ export function buildSpellIndex(spells = []) {
 export function gameCatalogSpells(list = [], instantMessages = []) {
     const spells = (Array.isArray(list) ? list : []).filter(entry => entry && entry.n).map(entry => ({
         id:Number(entry.i) || 0, name:String(entry.n).slice(0, 120), title:String(entry.n).slice(0, 120), harmful:!entry.b, player:Boolean(entry.p),
+        kind:String(entry.k || '').slice(0, 16), classes:Number(entry.c) || 0, reuseSeconds:Math.max(0, Number(entry.u) || 0),
         type:entry.b ? 'Beneficial' : 'Detrimental', open:Number(entry.f) === 50,
         duration:Number(entry.f) === 50 ? null : { formula:Number(entry.f) || 0, ticks:Number(entry.t) || 0, rate:Number.isFinite(Number(entry.r)) ? Number(entry.r) : 10 },
         castOnYou:String(entry.y || '').slice(0, 200), castOnOther:String(entry.o || '').slice(0, 200), wearsOff:String(entry.w || '').slice(0, 200)

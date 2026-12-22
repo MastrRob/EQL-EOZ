@@ -108,3 +108,13 @@ the new upstream release and rebuild to keep the features.
 - Starting the app while a mob was already charmed showed no pet damage until the next charm or "… Master" line. The pet is now learned from the log lines read at startup, and once from the last 2 MB if needed. Old lines never start a fight. "You have entered an area where …" no longer forgets the pet; another character's log does.
 - Parse header: `80.5 dps + 148.4 pet = 228.9` for a fight. Not shown for the whole session, after combining by hand, or when the enemy has the pet's exact name (the log cannot separate them).
 - 1.1.2 added a `.spell-row` style that broke the spell timer rows in the Triggers overlay (merge fallout). Ours is now `.spell-timer-row`.
+
+## All classes: overlays that follow what you are playing
+- **Classes** (`app/class-tracker.js`): from your own `/who` line (exact, with race), spells you memorize or cast, and attacks only one class has. A spell none of your classes can use means you switched: item filters, con colors, Spells, spell sets and overlays follow. `?` means a class is not known yet: type `/who` or click the classes in Triggers. Remembered per character.
+- **Spell kinds** (`desktop/game-spells.cjs` `spellKind`): mez, charm, slow, root, stun, fear, calm, DoT, snare, debuff, heal over time, song, discipline, buff, from the effects in the game's spell file, not from names. Cache schema 4.
+- **Sections** (`app/combat-sections.js`, shared by Triggers and the alert board): pet bar (time, broke/died), harmful on you, crowd control by mob, damage and debuffs, healing, songs, disciplines (active, ready in), tanking (damage taken, missed, avoided, stance), buffs next to fade, your buffs on others. Each shows only when it has something. Settings → Spell timers: tanking auto/always/off, mez warning.
+- **Pet died**: a summoned pet by name; a charmed one only when a differently named mob killed it, because same-named mobs look alike in the log.
+- **Startup**: buffs, spells on mobs, pet and classes are read once from the last 2 MB of the log. Nothing old is spoken.
+- **Parse**: live header is the mob you are on; the table is the whole pull, your side first, enemies dimmed.
+- **Zone & loot**: upgrades first, worse items last; a focused mob shows three drops, the rest behind Show More.
+- Undo everything: branch `backup-pre-all-classes`.

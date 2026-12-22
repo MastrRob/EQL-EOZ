@@ -12,6 +12,8 @@ import { catalogItemboxMarkup } from './catalog-itembox.js';
 import { characterItemboxStatLabel } from './character-itembox.js';
 import { mountOverlayDrag } from './overlay-drag.js';
 import { createTooltipHover } from './tooltip-delay.js';
+import { combatSections, classLabel } from './combat-sections.js';
+import { CLASS_CODES } from './class-tracker.js';
 const PANELS = Object.freeze({ parse:'Parse', intel:'Zone & loot', timers:'Triggers', map:'Map' });
 // PNUT M&M 28bbf8d _TabStrip/_HeaderBar and compact MeterTable, translated
 // to native Electron panels with EQL colors and this app's supported metrics.
@@ -99,6 +101,16 @@ export function renderParseContent(view, expanded = new Set(), overview = {}) {
         return `<tr style="--amount:${width.toFixed(1)}%"><td class="meter-name" title="${attr(row.name)}"><span class="meter-rank">${index + 1}</span><span class="meter-label">${escapeHtml(row.name)}</span></td><td>${fmt(row.total)}</td><td>${rate === null ? '—' : fmt(rate)}</td><td>${fmt(percent)}%</td><td>${row.count === null ? '—' : fmt(row.count)}</td></tr>`;
     }).join('')}</tbody></table>` + (!view.rows.length ? empty(view.available ? 'No recorded actions.' : 'Waiting for combat…') : '') + (view.truncated ? '<div class="meter-caption">Retained events</div>' : '') + (view.tab === 'healing' ? summaryRows([['Rune capacity granted',fmt(view.metrics.runeCapacity)]], 'Rune capacity granted') + '<div class="meter-caption">Logged capacity granted; damage absorbed is not measured. Excluded from healing and HPS.</div>' : '');
 }
+// Your side first. A mob is one you are fighting, or one with an article in its
+// name ("a gnoll"), unless it is your pet. Players and unknowns stay on top.
+export function sideOf(view, name) {
+    const key = value => String(value || '').trim().toLowerCase(), actor = key(name);
+    if (!view.petName && !view.foe) return 0; // No fight information: keep the plain order.
+    if (actor === key(view.petName) || actor === key(view.character)) return 0;
+    // Whatever has hit you is not on your side, named mobs included.
+    if ((view.attackers || []).some(item => key(item) === actor)) return 1;
+    return actor === key(view.foe) || actor === key(view.name) || /^(?:an?|the) /.test(actor) ? 1 : 0;
+}
 function combatantCaption(view) {
     return view.stats.encounterHistoryLimited ? '<div class="meter-caption">Encounter history was regrouped from retained events. Older encounter details may be incomplete; whole-session combatant totals are retained.</div>' : '';
 }
@@ -129,14 +141,14 @@ function renderOverview(view,{inspected,sort='damage',ascending=false}) {
     if (!view.available) return empty('Waiting for combat…');
     const columns={name:'Name',damage:'Damage',dps:rateLabel(view,'damage'),healing:'Heal',taken:'Taken'};
     const rows=view.combatants.length ? view.combatants.slice() : [{name:view.character,...view.metrics}];
-    rows.sort((a,b)=>(ascending?1:-1)*(sort==='name'?a.name.localeCompare(b.name):number(a[sort])-number(b[sort])));
+    rows.sort((a,b)=>sideOf(view,a.name)-sideOf(view,b.name)||(ascending?1:-1)*(sort==='name'?a.name.localeCompare(b.name):number(a[sort])-number(b[sort])));
     const peak=Math.max(0,...rows.map(row=>number(row[sort==='name'?'damage':sort])));
     const headers=Object.entries(columns).map(([key,label])=>{
         const current=key===sort;
         return `<th scope="col"${current?' aria-sort="'+(ascending?'ascending':'descending')+'"':''}>
             <button type="button" data-parse-sort="${key}" data-parse-focus="sort:${key}" title="Sort by ${label}">${label}${current?ascending?' ↑':' ↓':''}</button></th>`;
     }).join('');
-    return `<table class="meter-table overview-table" aria-label="Logged combatants overview"><thead><tr>${headers}</tr></thead><tbody>${rows.map((row,index)=>{
+    return pullCaption(view) + `<table class="meter-table overview-table" aria-label="Logged combatants overview"><thead><tr>${headers}</tr></thead><tbody>${rows.map((row,index)=>{
         const metrics=actorMetrics(row), available=!!(row.breakdowns&&metrics.length);
         const open=available&&inspected?.name===row.name;
         const field=sort==='name'?'damage':sort;
@@ -147,7 +159,7 @@ function renderOverview(view,{inspected,sort='damage',ascending=false}) {
             const m=key==='dps'?'damage':key, value=fmt(row[key]);
             return available&&metrics.includes(m) ? `<td><button type="button" tabindex="-1" data-parse-metric="${m}" title="${name} · ${columns[key]} ${value}" class="${open&&metric===m?'is-selected':''}">${value}</button></td>` : `<td>${value}</td>`;
         };
-        return `<tr data-parse-actor="${name}" style="--amount:${peak?(number(row[field])/peak*100).toFixed(1):0}%">
+        return `<tr data-parse-actor="${name}" class="${sideOf(view,row.name)===1?'is-foe':''}" style="--amount:${peak?(number(row[field])/peak*100).toFixed(1):0}%">
             <td class="meter-name">${available?`<button type="button" class="actor-toggle" aria-expanded="${open}" data-parse-focus="actor:${name}" aria-label="${name} breakdown" title="${name}">${label}</button>`:label}</td>
             ${amount('damage')}${amount('dps')}${amount('healing')}${amount('taken')}</tr>
             ${open?`<tr class="actor-inspection" data-parse-actor="${name}"><td colspan="5">
@@ -157,14 +169,15 @@ function renderOverview(view,{inspected,sort='damage',ascending=false}) {
     }).join('')}</tbody></table>` + combatantCaption(view);
 }
 
+const pullCaption = view => view.scope === 'live' && view.foe ? `<div class="pull-caption">Whole pull · ${durationLabel(view.duration*1000)}${view.metrics.healing && view.duration ? ` · healing ${fmt(view.metrics.healing/view.duration)} per second` : ''}</div>` : '';
 function renderCombatantDetails(view, expanded) {
     const metric=view.tab, rateKey=METRIC_RATES[metric];
-    const actors = view.combatants.filter(row => number(row[metric]) > 0 || number(row[`${metric}Hits`]) > 0).sort((a,b) => number(b[metric]) - number(a[metric]));
+    const actors = view.combatants.filter(row => number(row[metric]) > 0 || number(row[`${metric}Hits`]) > 0).sort((a,b) => sideOf(view,a.name) - sideOf(view,b.name) || number(b[metric]) - number(a[metric]));
     const total = actors.reduce((sum,row) => sum + number(row[metric]),0);
     if (!actors.length) return empty('No recorded actions.');
-    return `<div class="combatant-columns" aria-hidden="true"><span>Combatant</span><span>${TAB_LABELS[metric]}</span><span>${rateLabel(view,metric)}</span></div>` + actors.map(actor => {
+    return pullCaption(view) + `<div class="combatant-columns" aria-hidden="true"><span>Combatant</span><span>${TAB_LABELS[metric]}</span><span>${rateLabel(view,metric)}</span></div>` + actors.map(actor => {
         const key = JSON.stringify([view.scope,view.scope === 'session' ? null : view.encounterId,view.tab,actor.name]);
-        return `<details class="combatant-details" data-combatant-key="${attr(key)}"${expanded.has(key) ? ' open=""' : ''}><summary title="${attr(actor.name)}"><span class="combatant-name">${escapeHtml(actor.name)}</span><strong>${fmt(actor[metric])}</strong><span>${fmt(actor[rateKey])}</span></summary>${actorBreakdown(view,actor,metric,total)}</details>`;
+        return `<details class="combatant-details${sideOf(view,actor.name) === 1 ? ' is-foe' : ''}" data-combatant-key="${attr(key)}"${expanded.has(key) ? ' open=""' : ''}><summary title="${attr(actor.name)}"><span class="combatant-name">${escapeHtml(actor.name)}</span><strong>${fmt(actor[metric])}</strong><span>${fmt(actor[rateKey])}</span></summary>${actorBreakdown(view,actor,metric,total)}</details>`;
     }).join('');
 }
 function summaryRows(rows, title) { return `<div class="summary-section">${escapeHtml(title)}</div><table class="summary-table"><tbody>${rows.map(([label,value,feature]) => `<tr${feature?` data-feature-ui="${attr(feature)}"`: ''}><td title="${label === 'Rune capacity granted' ? 'Logged capacity granted; damage absorbed is not measured.' : ''}">${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`).join('')}</tbody></table>`; }
@@ -242,7 +255,7 @@ export function panelMarkup(panel) {
     if (panel === 'parse') return `<nav class="parse-tabs" aria-label="Parse metrics">${TABS.map(tab => `<button type="button" data-tab="${tab}" aria-pressed="${tab === 'damage'}" class="${tab === 'damage' ? 'is-active' : ''}">${TAB_LABELS[tab]}</button>`).join('')}</nav><div id="parse-body"></div>`;
     if (panel === 'intel') return '<div class="intel-controls"><div class="panel-toolbar intel-filter-row"><label class="intel-tier-label" for="intel-item-tier">Tier <output id="intel-item-tier-value" for="intel-item-tier">Base</output></label><input id="intel-item-tier" type="range" min="0" max="11" step="1" value="0" aria-label="Item level"><label id="intel-amp-label" hidden><input type="checkbox" id="intel-amplified"> Amplified</label><label class="intel-class-label"><input id="class-filter" type="checkbox"> My Class</label><label class="intel-crawl-label" title="Keep defeated mobs dimmed until the next zone entry"><input id="intel-crawl-mode" type="checkbox"> Crawl</label></div><input id="intel-search" class="intel-search" type="search" maxlength="160" placeholder="Find named or rare mob…" aria-label="Search named and rare mobs"><span id="intel-attention" class="sr-only" role="status" aria-live="polite"></span></div><div id="intel-body" class="intel-mob-list" role="region" aria-label="Named and rare mob loot"></div>';
     if (panel === 'map') return '<div id="native-map-root"></div>';
-    return '<div class="timer-display"><div id="timer-list"></div><div id="spell-body"></div><div id="swing-body"></div></div>';
+    return '<div class="timer-display"><div id="class-body"></div><div id="timer-list"></div><div id="spell-body"></div><div id="swing-body"></div></div>';
 }
 export function timerView(timer = {}, now = Date.now()) {
     const durationMs = number(timer.durationSeconds) * 1000;
@@ -260,27 +273,31 @@ export function renderTimerRows(timers = [], now = Date.now()) {
         return `<div class="timer-row ${timer.status === 'ended' ? 'is-ended' : ''}" style="--remaining:${(timer.fraction * 100).toFixed(1)}%;--timer-color:${color}" title="${attr(timer.label)}${timer.source === 'spawn' ? ' · estimated respawn' : ''}${status}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${escapeHtml(timer.label || 'Timer')}${timer.status === 'paused' ? ' Ⅱ' : ''}</span><span class="timer-value">${timer.countUp ? `+${durationLabel(Math.max(0, timer.durationMs - timer.remainingMs))}` : durationLabel(timer.remainingMs)}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
     }).join('') : empty('No active countdowns');
 }
-// Automatic spell timers in the Triggers overlay, one block per group the
-// player turned on in Settings → Spell timers. Least time left first.
-const SPELL_GROUPS = [['harmful', 'overlayHarmful', 'On me · harmful', '#dc7777'], ['buffs', 'overlayBuffs', 'On me · buffs', '#80b892'], ['mine', 'overlayMine', 'My spells', '#a59cf0']];
-export function renderSpellGroups(spells = {}, elapsed = 0, limit = 12) {
-    if (!spells || spells.enabled === false) return '';
-    const settings = spells.settings || {};
-    return SPELL_GROUPS.map(([group, setting, title, color]) => {
-        if (settings[setting] === false) return '';
-        const list = (Array.isArray(spells[group]) ? spells[group] : []).map(effect => ({ ...effect, left:effect.open ? Infinity : number(effect.remainingMs) - elapsed }))
-            .filter(effect => effect.left > 0).sort((left, right) => left.left - right.left);
-        if (!list.length) return '';
-        const rows = list.slice(0, limit).map(effect => {
-            const fraction = effect.open ? 1 : number(effect.durationMs) ? Math.max(0, Math.min(1, effect.left / number(effect.durationMs))) : 0;
-            const tint = !effect.open && effect.left <= 10000 ? '#dc7777' : color;
-            const name = group === 'mine' ? `${escapeHtml(effect.name)} → ${escapeHtml(effect.target)}` : escapeHtml(effect.name);
-            const value = effect.open ? 'on' : `${effect.estimated || effect.ambiguous ? '~' : ''}${durationLabel(effect.left)}`;
-            return `<div class="timer-row spell-timer-row" style="--remaining:${(fraction * 100).toFixed(1)}%;--timer-color:${tint}" title="${attr(effect.ambiguous && effect.alternatives?.length ? `One of: ${effect.alternatives.join(', ')}` : effect.name)}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${name}</span><span class="timer-value">${value}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`;
-        }).join('');
-        const more = list.length > limit ? `<div class="spell-more">+${list.length - limit} more</div>` : '';
-        return `<div class="spell-group spell-${group}"><div class="spell-group-title">${title}</div>${rows}${more}</div>`;
-    }).join('');
+// Combat sections in the Triggers overlay (app/combat-sections.js), each shown
+// only while it has something to show.
+const TONES = { mine:'#a59cf0', low:'#ec7a74', harmful:'#dc7777', heal:'#80b892', song:'#74b6e8', discipline:'#d8b75c', wait:'#7f8b9a' };
+function sectionRows(rows, limit) {
+    return rows.slice(0, limit).map(row => `<div class="timer-row spell-timer-row" style="--remaining:${row.fill.toFixed(1)}%;--timer-color:${TONES[row.tone] || TONES.mine}" title="${attr(row.title)}"><span class="timer-ring" aria-hidden="true"></span><span class="timer-label">${escapeHtml(row.name)}${row.note ? ` <small>${escapeHtml(row.note)}</small>` : ''}</span><span class="timer-value">${escapeHtml(row.value)}</span><span class="timer-line" aria-hidden="true"><span></span></span></div>`).join('')
+        + (rows.length > limit ? `<div class="spell-more">+${rows.length - limit} more</div>` : '');
+}
+const sectionTitle = (title, side = '') => `<div class="spell-group-title"><span>${escapeHtml(title)}</span><span>${escapeHtml(side)}</span></div>`;
+export function renderCombatSections(data = {}, elapsed = 0, limit = 8) {
+    const view = combatSections(data, elapsed);
+    const pet = view.pet ? `<div class="pet-bar${view.pet.lost ? ' is-lost' : ''}" title="${attr(view.pet.title)}"><span class="pet-name">${escapeHtml(view.pet.name)}<small>${escapeHtml(view.pet.note)}</small></span><span class="pet-value">${escapeHtml(view.pet.value)}</span></div>` : '';
+    const sections = view.sections.map(section => `<div class="spell-group spell-${section.id}">${sectionTitle(section.title, section.side)}${sectionRows(section.rows, limit)}</div>`).join('');
+    const tank = view.tanking ? `<div class="spell-group spell-tanking">${sectionTitle('Tanking', view.tanking.stance ? `${view.tanking.stance} stance` : 'last 30 seconds')}${view.tanking.rows.map(([name, value]) => `<div class="tank-row"><span>${escapeHtml(name)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}</div>` : '';
+    // Long buffs are one line until they are about to fade.
+    const soon = view.buffs.rows.filter(row => row.value !== 'on').slice(0, 3);
+    const buffs = view.buffs.shown && view.buffs.count ? `<div class="spell-group spell-buffs">${sectionTitle('Buffs on you', `${view.buffs.count} on, next to fade`)}${sectionRows(soon, 3)}</div>` : '';
+    const others = view.others.length ? `<div class="spell-group spell-others">${sectionTitle('Your buffs on others', view.others.length > 3 ? `${view.others.length} on` : '')}${sectionRows(view.others.slice(0, 3), 3)}</div>` : '';
+    return pet + sections + tank + buffs + others;
+}
+export function renderClassBar(classes, picker = null) {
+    const chosen = picker || classes?.classes || [];
+    const race = classes?.race ? ` (${classes.race})` : '';
+    const hint = classes?.complete ? `Your classes${race}. Click to change.` : 'Not sure of all your classes. Click to choose, or type /who in game.';
+    return `<div class="class-bar"><button type="button" class="class-chip${classes?.complete ? '' : ' is-unsure'}" data-class-picker aria-expanded="${Boolean(picker)}" title="${attr(hint)}">${escapeHtml(classLabel(classes))} ▾</button></div>`
+        + (picker ? `<div class="class-picker" role="group" aria-label="Your classes, up to three">${CLASS_CODES.map(code => `<button type="button" data-class-choice="${code}" aria-pressed="${chosen.includes(code)}">${code}</button>`).join('')}<button type="button" class="class-done" data-class-done ${chosen.length ? '' : 'disabled'}>Use ${chosen.length ? escapeHtml(chosen.join(' · ')) : 'these'}</button></div>` : '');
 }
 export function renderTimerNotifications(notifications = [], now = Date.now()) {
     return notifications.filter(item => number(item.expiresAt) > now).slice(-4).map(item => `<div class="timer-notification" style="opacity:${Math.min(1,Math.max(0,(number(item.expiresAt)-now)/1000)).toFixed(2)}">${escapeHtml(item.label)}</div>`).join('');
@@ -372,7 +389,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
     }
     function measureTimers() {
         if (disposed || panel !== 'timers') return;
-        const height = Math.max(36,Math.ceil(10 + ['#timer-list','#spell-body','#swing-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
+        const height = Math.max(36,Math.ceil(10 + ['#class-body','#timer-list','#spell-body','#swing-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
         if (height !== measuredTimerHeight) {measuredTimerHeight = height; void Promise.resolve(bridge?.action?.('content-height',height)).catch(() => {});}
     }
     const currentIntelNpc = key => (session().intel?.npcs || []).find(npc => intelNpcKey(npc,session().intel) === key);
@@ -450,11 +467,13 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         if(active&&tick===null)tick=setInterval(renderTimers,100);
         else if(!active&&tick!==null){clearInterval(tick);tick=null;}
     }
+    let classPicker = null;
     function renderTimers() {
         const timers = session().timers || {};
         const visible = (timers.timers || []).filter(timer => timer.visible !== false);
         const notifications = renderTimerNotifications(timers.notifications,now());
-        const spellRows = renderSpellGroups(session().spells, Math.max(0, now() - number(state.snapshot?.at || now())));
+        const spellRows = featureEnabled(state.features,'triggers') ? renderCombatSections({ spells:session().spells, fight:session().fight, defense:session().defense }, Math.max(0, now() - number(state.snapshot?.at || now()))) : '';
+        if (session().classes) replace($('#class-body'), renderClassBar(session().classes, classPicker));
         replace($('#timer-list'), (!visible.length && (timers.swing?.enabled === true || notifications || spellRows) ? '' : renderTimerRows(visible, now()))+notifications);
         replace($('#spell-body'), spellRows);
         replace($('#swing-body'), renderSwing(timers.swing, now()));
@@ -485,16 +504,22 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             if (parseSessionChanged) { scope = 'live'; expandedCombatants.clear(); }
             lastParseSession = parse.sessionNumber;
             const view = parseView(parse,scope,tab);
+            view.petName = s.fight?.pet || ''; view.foe = s.fight?.fight?.target || '';
+            view.attackers = ((view.scope === 'session' ? parse : (parse.encounters || []).find(encounter => String(encounter.id) === String(view.encounterId)))?.breakdowns?.taken || []).map(row => row.name);
             applyParseOptions?.(view,JSON.stringify([parse.sessionNumber,s.zone]));
+            // Live: the header is the mob you are on now; the table is the whole pull.
+            const current = scope === 'live' && tab !== 'session' ? s.fight?.fight : null;
             const selector = $('#encounter-scope');
             const live = liveEncounter(parse.encounters || []);
-            const options = `<option value="live">${attr(live?.name || 'Waiting for combat…')} · Live${live && !live.active ? ' (ended)' : ''}</option><option value="previous">Previous encounter</option><option value="session">Whole session</option>` + (parse.encounters || []).slice(0,50).map(encounter => `<option value="${attr(encounter.id)}">${escapeHtml(encounter.name || 'Encounter')} · ${new Date(number(encounter.startAt)).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</option>`).join('');
+            const options = `<option value="live">${attr(current?.target || live?.name || 'Waiting for combat…')} · Live${current ? current.active === false ? ' (ended)' : '' : live && !live.active ? ' (ended)' : ''}</option><option value="previous">Previous encounter</option><option value="session">Whole session</option>` + (parse.encounters || []).slice(0,50).map(encounter => `<option value="${attr(encounter.id)}">${escapeHtml(encounter.name || 'Encounter')} · ${new Date(number(encounter.startAt)).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</option>`).join('');
             replace(selector, options + (!['live','previous','session'].includes(scope) && !(parse.encounters || []).some(encounter => String(encounter.id) === scope) ? `<option value="${attr(scope)}">Encounter no longer retained</option>` : ''));
             selector.value = scope; selector.hidden = tab === 'session';
             $('#overlay-title').hidden = tab !== 'session';
             if (tab === 'session') $('#overlay-title').textContent = 'Whole session · all zones';
             $('#encounter-stats').hidden = tab === 'session' || !view.available;
-            replace($('#encounter-stats'), `${view.ended ? '<span class="ended">ended</span>' : ''}<span>${durationLabel(view.duration * 1000)}</span><span class="header-total">${fmt(view.metrics.damage)} <small>dmg</small></span><span><strong>${fmt(view.metrics.dps)}</strong> <small>${view.activeDps?'active dps':'dps'}</small></span>${petHeader(petTotals(view,s.fight?.pet))}`);
+            const healing = view.duration && view.metrics.healing ? `<span class="header-heal"><strong>${fmt(view.metrics.healing/view.duration)}</strong> <small>hps</small></span>` : '';
+            if (current) replace($('#encounter-stats'), `<span>${durationLabel(current.seconds*1000)}</span><span>${current.pet ? `<small>you</small> <strong>${fmt(current.youDps)}</strong> <small>+ pet</small> <strong>${fmt(current.petDps)}</strong> <small>=</small> ` : ''}<strong>${fmt(current.totalDps)}</strong> <small>dps</small></span>`);
+            else replace($('#encounter-stats'), `${view.ended ? '<span class="ended">ended</span>' : ''}<span>${durationLabel(view.duration * 1000)}</span><span class="header-total">${fmt(view.metrics.damage)} <small>dmg</small></span><span><strong>${fmt(view.metrics.dps)}</strong> <small>${view.activeDps?'active dps':'dps'}</small></span>${petHeader(petTotals(view,s.fight?.pet))}${healing}`);
             const focusedCombatant = document.activeElement?.tagName === 'SUMMARY' ? document.activeElement.closest('[data-combatant-key]')?.dataset.combatantKey : null;
             for (const details of parseSessionChanged ? [] : $('#parse-body').querySelectorAll('[data-combatant-key]')) {
                 if (details.open) expandedCombatants.add(details.dataset.combatantKey); else expandedCombatants.delete(details.dataset.combatantKey);
@@ -565,7 +590,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             const freshFocus = Boolean(state.sessionAvailable === true && focused && focus !== lastIntelFocus);
             const newFocusEvent = freshFocus && focusEvent !== lastIntelFocusEvent;
             if (freshFocus) {
-                lastIntelFocus = focus; expandedIntel.add(key);
+                lastIntelFocus = focus; // The best three drops are listed first; the rest stay behind Show More.
                 if (newFocusEvent) {
                     lastIntelFocusEvent = focusEvent;
                     collapsedIntelSections.delete(intelSectionKey(intel,isRaidSource(focused)));
@@ -609,7 +634,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             });
             if (freshFocus) {
                 if (newFocusEvent) [...document.querySelectorAll('[data-intel-key]')].find(element => element.dataset.intelKey === key)?.scrollIntoView({block:'start',behavior:'instant'});
-                if (!intelDropCache.has(key) && (focused.drops?.length || 0) < number(focused.dropCount)) void loadIntelDrops(focused,key);
+                if (expandedIntel.has(key) && !intelDropCache.has(key) && (focused.drops?.length || 0) < number(focused.dropCount)) void loadIntelDrops(focused,key);
             }
         }
         else if (panel === 'map') { $('#overlay-title').textContent = s.zone || 'Map'; mapController?.setVisible?.(state.preferences?.visible !== false); mapController?.render(s); }
@@ -739,6 +764,13 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         if (button.dataset.command) void action(button.dataset.command);
         if (button.dataset.openView) void action(state.sessionAvailable === true ? 'session:open' : 'show-main',state.sessionAvailable === true ? {view:button.dataset.openView} : undefined);
         if (button.dataset.tab) { tab = TABS.includes(button.dataset.tab) ? button.dataset.tab : 'damage'; document.querySelectorAll('[data-tab]').forEach(element => { const active = element.dataset.tab === tab; element.classList.toggle('is-active',active); element.setAttribute('aria-pressed',String(active)); }); render(); }
+        if (button.hasAttribute('data-class-picker')) { classPicker = classPicker ? null : [...(session().classes?.classes || [])]; renderTimers(); return; }
+        if (button.dataset.classChoice && classPicker) {
+            const code = button.dataset.classChoice;
+            classPicker = classPicker.includes(code) ? classPicker.filter(item => item !== code) : [...classPicker, code].slice(-3);
+            renderTimers(); return;
+        }
+        if (button.hasAttribute('data-class-done') && classPicker?.length) { const classes = classPicker; classPicker = null; void action('session:set-classes',{classes}); renderTimers(); return; }
         if (button.hasAttribute('data-new-session')) void action('session:new-session',{});
         const s = session();
         if (button.dataset.intelSectionToggle) {
