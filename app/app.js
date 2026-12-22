@@ -981,16 +981,19 @@ function targetCard(s) {
     // A mob first seen in the log has no level of its own; the wiki entry does.
     const known = pack.npcs.find(entry => entry.avgLevel && npcNameKey(entry.name) === npcNameKey(npc.name) && zoneKey(entry.zone) === zoneKey(s.zone));
     let compared = false;
+    const budget = { remaining:96 * 1024 };
     const drops = items.map(item => {
         const best = planning.plans.compare(item,Number(settings.itemTier)||0,settings.itemAmplified===true)[0];
         if (best) compared = true;
         return { name:String(item.name || '').slice(0,120), wanted:stars.has(itemKey(item.name)) || planning.needed(item), usable:!profile.classes.length || itemMatchesProfile(item,profile),
             verdict:lootVerdict(best), slots:(item.slots || []).slice(0,3).join(', ').slice(0,60),
+            review:best?.review === true, versus:String(best?.items?.map(worn => worn.name).filter(Boolean).join(' and ') || '').slice(0,160),
+            changes:(best?.rows || []).filter(row => row.direction && row.change !== null).slice(0,16).map(row => ({ text:`${signed(row.change,row.key)} ${row.key}`, gain:row.direction > 0 })), source:item,
             gain:best?.gain ? `${signed(best.gain.change,best.gain.key)} ${best.gain.key}` : '', loss:best?.loss ? `${signed(best.loss.change,best.loss.key)} ${best.loss.key}` : '' };
     });
     const gearKnown = compared || planning.plans.classes.length > 0;
     return targetCardValue = { name, found:true, compared:gearKnown, level:Math.round(Number(npc.avgLevel || known?.avgLevel) || 0), named:isNamedSource(npc.name), known:drops.length, spellLabel:String(loot.label || '').slice(0,60),
-        drops:sortLoot(drops.map(drop => ({ ...drop, verdict:drop.usable ? drop.verdict : 'skip' }))).slice(0,8) };
+        drops:sortLoot(drops.map(drop => ({ ...drop, verdict:drop.usable ? drop.verdict : 'skip' }))).slice(0,8).map(({ source, ...drop }) => ({ ...drop, item:overlayItemSummary(source,budget) })) };
 }
 function overlaySessionSnapshot() {
     planning.sync();
