@@ -40,7 +40,7 @@ export function mountOverlayDrag({document,bridge,panel,canMove,onError=()=>{}})
         if(target.closest?.('button,input,select,textarea,a,.hover-menu,[contenteditable],.overlay-resize-edge'))return null;
         if(panel==='map')return target.closest?.('.native-map-drag-grip');
         if(panel==='intel')return target.closest?.('#overlay-header');
-        return target.closest?.('#parse-drag-grip')||(panel==='timers'?target.closest?.('#panel-content'):null);
+        return target.closest?.('#parse-drag-grip')||(['timers','target'].includes(panel)?target.closest?.('#panel-content'):null);
     }
     listen(document,'pointerdown',event=>{
         if(disposed||gesture||event.button!==0||event.isPrimary===false||!canMove()||!surface(event.target))return;

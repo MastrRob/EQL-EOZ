@@ -111,6 +111,29 @@ test('persisting upgraded preferences removes the retired Consider panel', () =>
     assert.equal(writes.at(-1).panels.map.visible,true);
 }, {saved:{panels:{consider:{visible:true}}}}));
 
+test('a new player starts with Triggers and Current target, one on each side of the game', () => fixture(async ({host,writes,overlayEvent}) => {
+    host.setGameBounds({x:0,y:0,width:1920,height:1080});
+    await host.control('cycle-all');
+    const shown=()=>PANEL_IDS.filter(id=>host.getState().panels[id].visible);
+    assert.deepEqual(shown(),['timers','target']);
+    const left=host.getState().panels.timers.bounds,right=host.getState().panels.target.bounds;
+    assert(left.x<40&&right.x+right.width>1880&&right.x+right.width<=1920,'at the edges, on screen');
+    assert.equal(writes.at(-1).panels.target.visible,true);
+    await host.control('cycle-all');assert.equal(host.getState().globalMode,'locked');assert.deepEqual(shown(),['timers','target'],'the cycle goes on with the chosen panels');
+    const tall=await host.handleOverlayRequest(overlayEvent('target'),'content-height',412);assert.equal(tall.ok,true);assert.equal(host.getState().panels.target.bounds.height,412);
+    await host.handleOverlayRequest(overlayEvent('target'),'content-height',90);assert.equal(host.getState().panels.target.bounds.height,90,'shrinks for a mob with no drops');
+    assert.equal(host.getState().panels.target.bounds.y,right.y,'the top edge stays put');
+    await host.handleOverlayRequest(overlayEvent('target'),'toggle-panel','intel');assert(shown().includes('intel'));
+    await assert.rejects(host.handleOverlayRequest(overlayEvent('target'),'toggle-panel','timers'));
+    await assert.rejects(host.handleOverlayRequest(overlayEvent('intel'),'toggle-panel','parse'));
+}));
+
+test('the two-panel layout stays inside a game window on a wide screen', () => fixture(async ({host}) => {
+    host.setGameBounds({x:0,y:0,width:1000,height:800});await host.control('show','parse');await host.control('two-panel');
+    const {timers,target,parse}=host.getState().panels;assert.equal(parse.visible,false);
+    assert(target.bounds.x+target.bounds.width<=1000);assert(timers.bounds.x+timers.bounds.width<=target.bounds.x);
+}, {saved:{panels:{parse:{visible:true}}}}));
+
 test('global cycle resolves mixed states and changes every known panel atomically', () => fixture(async ({host,writes,mainEvent,nativeWindows}) => {
     assert.equal(host.getState().globalMode,'hidden');assert.equal(nativeWindows.length,0);
     const preserved=JSON.parse(JSON.stringify(host.getState().panels));
@@ -124,9 +147,9 @@ test('global cycle resolves mixed states and changes every known panel atomicall
     await host.control('lock','map',false);assert.equal(host.getState().globalMode,'unlocked','a hidden unlocked panel is included in global state');
     await host.control('pass-through','parse',true);await host.control('cycle-all');assert.equal(host.getState().globalMode,'locked');assert.equal(host.getState().panels.parse.passThrough,true,'locking retains explicit Ignore mouse');
     await host.control('cycle-all');assert.equal(host.getState().globalMode,'hidden');assert.equal(host.getState().panels.parse.passThrough,true,'hiding retains explicit Ignore mouse');
-    await host.control('cycle-all');assert.equal(host.getState().globalMode,'unlocked');assert(Object.values(host.getState().panels).every(panel=>panel.passThrough===false),'global layout editing restores mouse input on all four panels');
-    assert.deepEqual([...host.windows.keys()],PANEL_IDS);assert.equal(nativeWindows.length,4,'cycles reuse existing windows');
-}));
+    await host.control('cycle-all');assert.equal(host.getState().globalMode,'unlocked');assert(Object.values(host.getState().panels).every(panel=>panel.passThrough===false),'global layout editing restores mouse input on every panel');
+    assert.deepEqual([...host.windows.keys()],PANEL_IDS);assert.equal(nativeWindows.length,PANEL_IDS.length,'cycles reuse existing windows');
+}, {saved:{panels:{}}}));
 
 test('global mode ignores unknown panel IDs and hidden takes precedence over old lock settings',()=>{
     assert.equal(globalOverlayMode({retired:{visible:true,locked:false}}),'hidden');
@@ -192,7 +215,7 @@ const savedDragGroup={panels:{
 }};
 
 test('a gentle title drag detaches only incident docks and preserves every peer and the selected size',()=>fixture(async({host,overlayEvent,mainEvent,writes})=>{
-    const before=Object.fromEntries(PANEL_IDS.map(id=>[id,host.windows.get(id).getBounds()]));
+    const before=Object.fromEntries(PANEL_IDS.filter(id=>host.windows.has(id)).map(id=>[id,host.windows.get(id).getBounds()]));
     const event=overlayEvent('parse');
     assert.deepEqual(await host.handleOverlayRequest(event,'move-start'),{ok:true,bounds:before.parse});
     assert.equal(host.preferences.panels.timers.dock,undefined,'the selected parent releases its direct children immediately');
@@ -506,7 +529,7 @@ test('reset positions applies the same four-corner defaults and restores editing
 test('every panel is a separate hardened native window without a parent', () => fixture(async ({ host, nativeWindows, overlayEvent }) => {
     assert.equal(nativeWindows.length, 0, 'native panels are opt-in on the first launch');
     await host.control('show-all');
-    assert.equal(nativeWindows.length, 4);
+    assert.equal(nativeWindows.length, PANEL_IDS.length);
     assert.deepEqual([...host.windows.keys()], PANEL_IDS);
     for (const [id, win] of host.windows) {
         assert.equal(win.options.parent, undefined);
