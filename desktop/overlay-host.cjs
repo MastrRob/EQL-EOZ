@@ -141,7 +141,8 @@ function sessionCommand(action, payload) {
 }
 
 class OverlayHost {
-    constructor({ electron, origin, getMainWindow, showMain, openAppLogs, readPreferences, writePreferences, trayIcon, now = Date.now, warn = console.warn, platform = process.platform, isPanelEnabled=()=>true, getFeatureState=()=>({}), onSnapshot=()=>{}, onUnavailable=()=>{} }) {
+    constructor({ electron, origin, getMainWindow, showMain, openAppLogs, readPreferences, writePreferences, trayIcon, now = Date.now, warn = console.warn, platform = process.platform, isPanelEnabled=()=>true, getFeatureState=()=>({}), onSnapshot=()=>{}, onUnavailable=()=>{}, onItemCard=()=>{} }) {
+        this.onItemCard = onItemCard;
         this.onSnapshot = onSnapshot; this.onUnavailable = onUnavailable;
         this.electron = electron;this.isPanelEnabled=isPanelEnabled;this.getFeatureState=getFeatureState;this.featureSuspended=new Set();
         this.platform = platform;
@@ -310,6 +311,14 @@ class OverlayHost {
             this.timerContentHeight = Math.min(1200,Math.ceil(payload)); this.fitTimerWindow(); return {ok:true};
         }
         if (action === 'show-main') { this.showMain(); return { ok:true }; }
+        // Hovering a drop shows its full card at the mouse. The item comes from the
+        // session's own snapshot; the panel only names it.
+        if (action === 'item-card') {
+            if (id !== 'target' || (payload !== null && (typeof payload !== 'string' || payload.length > 240))) throw new Error('Unknown item.');
+            const drop = payload && (this.snapshot?.session?.target?.drops || []).find(entry => entry.name === payload);
+            this.onItemCard(drop?.item ? { item:drop.item, versus:drop.versus, changes:drop.changes, review:drop.review === true, fontScale:this.preferences.panels.target.fontScale } : null, this.windows.get(id));
+            return { ok:true };
+        }
         // Current target opens the detailed panels it summarizes.
         if (action === 'toggle-panel') {
             if (id !== 'target' || !['intel', 'parse'].includes(payload)) throw new Error('Unknown overlay panel.');

@@ -39,6 +39,7 @@ const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { AlertBannerHost } = require('./alert-banner-host.cjs');
 const { screenBounds } = require('./screen-bounds.cjs');
+const { ItemCardHost } = require('./item-card-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
 const { GameSpellStore } = require('./game-spells.cjs');
@@ -84,6 +85,7 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let alertBoardHost = null;
 let alertBannerHost = null;
+let itemCardHost = null;
 let spellCatalog = null;
 let spellBook = null;
 let gameSpells = null;
@@ -1373,8 +1375,11 @@ async function bootstrap() {
     // Only a player's explicit folder action should open the system picker.
 
     recordStartupStage('overlay');
+    itemCardHost = new ItemCardHost({ electron, origin:`http://${HOST}:${port}` });
+    itemCardHost.initialize();
     overlayHost = new OverlayHost({
         electron,
+        onItemCard:(card, owner) => itemCardHost?.show(card, owner),
         origin:`http://${HOST}:${port}`,
         getMainWindow:() => windowRef,
         showMain:showMainWindow,
@@ -1661,7 +1666,7 @@ app.on('before-quit', event => {
             quitting=false;rendererDrain.resume();
             dialog.showErrorBox('Eye of Zomm could not save pending changes','The app has been left open. Check available disk space and try closing it again.');return;
         }
-        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();alertBoardHost?.dispose();alertBannerHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
+        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();alertBoardHost?.dispose();alertBannerHost?.dispose();itemCardHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
         try { server?.close(); } catch {}
         await Promise.allSettled([datasetVault?.dispose(),profilePreferences?.idle(),windowPlacement?.dispose(),configWriteQueue,overlayHost?.writeQueue,captureHost?.dispose(),wikiHost?.client.persistChain,characterRepository?.close(),characterStorage?.close(),observationHost?.close()]);
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();
