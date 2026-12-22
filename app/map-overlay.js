@@ -31,7 +31,17 @@ export function drawMapPlayerMarker(context,point,heading){
     else context.arc(point.x,point.y,5,0,Math.PI*2);
     context.fill();context.stroke();
 }
-const mapNpcColor = npc => npc.raidInstance?'#e79b9b':npc.selected?'#fff0ad':'#d8b75c';
+const mapNpcColor = npc => npc.selected?'#fff0ad':npc.raidInstance?'#e79b9b':npc.upgrade?'#86dca0':'#d8b75c';
+// "4m" since you last killed it; blank once it is old news.
+export const killedAgo = (at,now=Date.now()) => { const minutes=(now-Number(at))/60000; return Number(at)>0&&minutes>=0&&minutes<60?minutes<1?'just killed':`killed ${Math.floor(minutes)}m ago`:''; };
+// Where you have walked, thinned to one point every few steps.
+export function addTrailPoint(trail,location,{step=8,jump=300,limit=500}={}){
+    if(!location||![location.x,location.y].every(Number.isFinite))return trail;
+    const last=trail.at(-1),distance=last?Math.hypot(location.x-last.x,location.y-last.y):Infinity;
+    if(distance<step)return trail;
+    trail.push({x:location.x,y:location.y,z:location.z,start:!last||distance>jump});if(trail.length>limit)trail.splice(0,trail.length-limit);
+    return trail;
+}
 export function drawMapNpcMarker(context,npc){
     context.save();context.globalAlpha=npc.defeated===true ? .42 : 1;context.fillStyle=mapNpcColor(npc);
     context.beginPath();context.arc(npc.screen.x,npc.screen.y,npc.selected?5:3,0,Math.PI*2);context.fill();context.restore();
@@ -144,7 +154,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
 .native-map-npc-links{position:absolute;inset:0;pointer-events:none}.native-map-npc-link{position:absolute;opacity:0;pointer-events:none;padding:0!important;border:0!important;font:calc(11px * var(--font-scale)) var(--ui-font-family,"Segoe UI",sans-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .native-map-npc-link:focus-visible{opacity:1;background:#101722!important;color:#fff0ad;outline:1px solid #f0d77f;min-width:24px;width:max-content!important;max-width:100%;z-index:2}
 .native-map-npc-link.is-defeated{text-decoration:line-through}.native-map-npc-link.is-defeated:focus-visible{color:#a39f8c}
-</style><div class="native-map"><div class="native-map-local-header"><div class="native-map-tools" role="toolbar" aria-label="Map controls"><button data-map-action="reset" title="Reset to Map, follow player, default zoom and Z slice">Reset</button><button data-map-action="follow" aria-pressed="true">Follow</button><button data-map-action="zoom-in" aria-label="Zoom in">+</button><button data-map-action="zoom-out" aria-label="Zoom out">−</button><button data-map-action="mode" aria-label="Map view: Map; switch to Top 3D">Map</button><div class="native-map-slice"><output data-map-slice-label for="native-map-z">Z ±25</output><input id="native-map-z" data-map-z type="range" min="-1" max="1" step="1" value="0" aria-label="Map Z slice"><label title="Show known elevations within this distance of the selected Z">± <input data-map-tolerance type="number" min="1" max="250" step="1" value="25" aria-label="Map Z tolerance"></label></div></div></div><div class="native-map-stage"><canvas aria-label="Current zone map"></canvas><div class="native-map-npc-links" role="group" aria-label="Named map destinations"></div><div class="native-map-3d-stage" hidden></div><div class="native-map-message"></div></div><div class="native-map-route"></div><div class="native-map-note"></div><div class="native-map-3d-status" role="status"></div></div>`;
+</style><div class="native-map"><div class="native-map-local-header"><div class="native-map-tools" role="toolbar" aria-label="Map controls"><button data-map-action="reset" title="Reset to Map, follow player, default zoom and Z slice">Reset</button><button data-map-action="follow" aria-pressed="true">Follow</button><button data-map-action="zoom-in" aria-label="Zoom in">+</button><button data-map-action="zoom-out" aria-label="Zoom out">−</button><button data-map-action="mode" aria-label="Map view: Map; switch to Top 3D">Map</button><div class="native-map-slice"><output data-map-slice-label for="native-map-z">Z ±25</output><input id="native-map-z" data-map-z type="range" min="-1" max="1" step="1" value="0" aria-label="Map Z slice"><label title="Show known elevations within this distance of the selected Z">± <input data-map-tolerance type="number" min="1" max="250" step="1" value="25" aria-label="Map Z tolerance"></label></div></div></div><div class="native-map-stage"><canvas aria-label="Current zone map"></canvas><div class="native-map-npc-links" role="group" aria-label="Named map destinations"></div><div class="native-map-3d-stage" hidden></div><div class="native-map-message"></div><input type="search" class="native-map-search" data-map-search placeholder="Find on map" aria-label="Find a mob or place on the map; press Enter to go to it"></div><div class="native-map-route"></div><div class="native-map-note"></div><div class="native-map-3d-status" role="status"></div></div>`;
     const tools=root.querySelector('.native-map-tools'),slice=tools.querySelector('.native-map-slice');
     const $=selector=>root.querySelector(selector)||tools.querySelector(selector)||slice.querySelector(selector),canvas=$('canvas'),context=canvas.getContext('2d');
     const shell=root.closest?.('.overlay-shell') || root;
@@ -163,7 +173,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     const crawlLabel=document.createElement('label');crawlLabel.className='native-map-crawl';crawlLabel.title='Mark defeated monsters during this crawl';
     const crawlInput=document.createElement('input');crawlInput.type='checkbox';crawlInput.dataset.mapCrawl='1';crawlInput.setAttribute('aria-label','Crawl mode');crawlLabel.append(crawlInput,document.createTextNode('Crawl'));slice.append(crawlLabel);
     let data=null,session={},zone='',dataVersion=null,generation=0,disposed=false,follow=true,autoZ=true,lastKnownPlayerZ=null,sliceCenter=null,sliceTolerance=25,zoom=1,center={x:0,y:0},baseScale=1,drag=null,targets=[],mode='map',three=null,threeMode=null,modeSerial=0,visible=true,lastFocus='',pendingFocus=null,playerHeading=null;
-    const headingTracker=createMapHeadingTracker();
+    const headingTracker=createMapHeadingTracker();let trail=[],query='';
     const listeners=[],npcButtons=new Map();let headerCloseTimer=null;
     const listen=(node,event,callback,options)=>{node.addEventListener(event,callback,options);listeners.push(()=>node.removeEventListener(event,callback,options));};
     const headerKeyboardFocus=()=>header.matches(':focus-visible')||Boolean(header.querySelector(':focus-visible'));
@@ -194,7 +204,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     function setMode(next){const previous=mode;mode=NATIVE_MAP_MODES.includes(next)?next:'map';
         if((previous==='map')!==(mode==='map'))void Promise.resolve(bridge?.action?.('map-view',mode!=='map')).catch(()=>{});
         const button=$('[data-map-action="mode"]');button.textContent=modes[mode];button.setAttribute('aria-label',`Map view: ${modes[mode]}; switch to ${modes[nextNativeMapMode(mode)]}`);button.title=button.getAttribute('aria-label');if(mode==='map'&&previous!==mode){update3D();fit({resetZoom:false,resetCenter:false});}draw();}
-    async function selectNpc(npc){if(!npc)return;actionStatus.textContent='';try{await bridge.action('session:select-npc',{id:npc.id,npc:npc.name,zone:npc.zone||zone,raidInstance:!!npc.raidInstance});}catch(error){if(!disposed)actionStatus.textContent=error?.message||'This destination is no longer available. Choose a current map marker.';}}
+    async function selectNpc(npc){if(!npc)return;actionStatus.textContent='';try{await bridge.action('session:select-npc',{id:npc.id,npc:npc.plainName||npc.name,zone:npc.zone||zone,raidInstance:!!npc.raidInstance});}catch(error){if(!disposed)actionStatus.textContent=error?.message||'This destination is no longer available. Choose a current map marker.';}}
     function renderNpcButtons(){
         const keys=new Set();
         for(const target of targets){const npc=target.marker,key=mapNpcKey(npc);keys.add(key);let button=npcButtons.get(key);
@@ -230,17 +240,21 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         if(map.route?.points?.length>1){context.strokeStyle='#f0d77f';context.lineWidth=3;for(let index=1;index<map.route.points.length;index++){const clipped=clipMapSegmentToSlice(map.route.points[index-1],map.route.points[index],activeZ,sliceTolerance);if(!clipped)continue;const a=screen(worldToClientMap(clipped[0]),width,height),b=screen(worldToClientMap(clipped[1]),width,height);context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}}
         const computed=document.defaultView.getComputedStyle(canvas),fontScale=Number.parseFloat(document.defaultView.getComputedStyle(document.documentElement).getPropertyValue('--font-scale'))||1;
         const npcFont=`${11*fontScale}px ${computed.fontFamily}`,labelFont=`${10*fontScale}px ${computed.fontFamily}`;
+        const matches=name=>!query||normalizedLabel(name).includes(query);
+        if(trail.length>1){context.save();context.strokeStyle='#77d8f1';context.globalAlpha=.35;context.lineWidth=2;context.beginPath();let open=false;for(const point of trail){if(!onFloor(point.z)){open=false;continue;}const at=screen(worldToClientMap(point),width,height);if(open&&!point.start)context.lineTo(at.x,at.y);else context.moveTo(at.x,at.y);open=true;}context.stroke();context.restore();}
         const markers=[];context.font=npcFont;
-        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2||!onFloor(npc.loc[2]))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;const marker={...npc,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true};drawMapNpcMarker(context,marker);markers.push(marker);}
+        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2||!onFloor(npc.loc[2]))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true};drawMapNpcMarker(context,marker);markers.push(marker);}
         const playerScreen=player?screen(player,width,height):null;
-        const placed=layoutMapLabels({npcs:markers,npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
+        const placed=layoutMapLabels({npcs:markers,npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';
         targets=mapNpcHitTargets(markers,placed.npcs);renderNpcButtons();
+        if(map.corpse&&onFloor(map.corpse.z)){const at=screen(worldToClientMap(map.corpse),width,height);context.save();context.strokeStyle='#f0938c';context.fillStyle='#f0938c';context.lineWidth=2.5;context.beginPath();context.moveTo(at.x,at.y-8);context.lineTo(at.x,at.y+7);context.moveTo(at.x-5,at.y-3);context.lineTo(at.x+5,at.y-3);context.stroke();context.font=labelFont;context.fillText('Your corpse',at.x+9,at.y+4);context.restore();}
         if(player)drawMapPlayerMarker(context,screen(player,width,height),playerHeading);
-        $('.native-map-message').textContent=!zone?'Waiting for a logged zone.':!data?'Loading local map…':data.status!=='ready'?data.message||'No map line data.':!player?'Type /loc in game to show your position.':'';
+        $('.native-map-message').textContent=!zone?'Waiting for a logged zone.':!data?'Loading local map…':data.status!=='ready'?data.message||'No map line data.':!player?map.live?'Looking for your position. Keep the compass showing (Alt+D).':'Type /loc in game, or turn on Live position in Settings, to show where you are.':'';
     }
     async function load(nextZone){const owner=++generation,previousFocus=lastFocus;data=null;draw();try{const result=await bridge.action('session:map-data',{zone:nextZone});if(disposed||owner!==generation)return;data=result;fit({resetCenter:previousFocus===lastFocus});draw();}catch(error){if(disposed||owner!==generation)return;data={status:'error',message:error.message||'Unable to load this map.',lines:[],labels:[]};draw();}}
     function render(next){session=next||getSession?.()||{};const nextZone=session.map?.zone||session.zone||'',nextVersion=session.map?.dataVersion??0;
+        const trailScope=JSON.stringify([nextZone,nextVersion]);if(trail.scope!==trailScope){trail=[];trail.scope=trailScope;}addTrailPoint(trail,session.map?.location);
         playerHeading=headingTracker.sample(session.map?.location,JSON.stringify([nextZone,nextVersion]));
         if(nextZone!==zone||nextVersion!==dataVersion){const changedZone=nextZone!==zone;zone=nextZone;dataVersion=nextVersion;data=null;targets=[];pendingFocus=null;lastKnownPlayerZ=null;if(changedZone){zoom=1;autoZ=true;sliceCenter=defaultMapSliceCenter(zone,session.map?.viewerZone);sliceTolerance=25;$('[data-map-tolerance]').value='25';}generation++;release3D();if(zone)void load(zone);}
         const focus=session.map?.focus;
@@ -264,6 +278,17 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         reveal();queueMicrotask(reveal);
     });
     listen(root,'click',event=>{const key=event.target.closest?.('[data-map-npc]')?.dataset.mapNpc;if(key)selectNpc(targets.find(target=>mapNpcKey(target.marker)===key)?.marker);});
+    const search=$('[data-map-search]');
+    listen(search,'input',()=>{query=normalizedLabel(search.value).slice(0,60);search.classList.toggle('has-text',Boolean(query));draw();});
+    listen(search,'keydown',event=>{
+        event.stopPropagation();
+        if(event.key==='Escape'){search.value=query='';search.classList.remove('has-text');search.blur();draw();return;}
+        if(event.key!=='Enter'||!query)return;
+        const npc=(session.map?.npcs||[]).find(entry=>Array.isArray(entry.loc)&&normalizedLabel(entry.name).includes(query)),label=npc?null:(data?.labels||[]).find(entry=>normalizedLabel(entry.label).includes(query));
+        if(!npc&&!label){actionStatus.textContent='Nothing on this map has that name.';return;}
+        follow=false;autoZ=false;center=npc?worldToClientMap({x:npc.loc[0],y:npc.loc[1]}):{x:label.x,y:label.y};const z=npc?npc.loc[2]:label.z;if(knownMapZ(z))sliceCenter=Number(z);
+        actionStatus.textContent='';if(npc)selectNpc(npc);draw();
+    });
     listen(autoZButton,'click',()=>{autoZ=!autoZ;draw();});
     listen(crawlInput,'change',async event=>{const enabled=event.target.checked;syncCrawlControl();actionStatus.textContent='';try{await bridge.action('session:crawl-mode',{enabled});}catch(error){if(!disposed)actionStatus.textContent=error?.message||'Crawl mode could not be changed.';}finally{if(!disposed)syncCrawlControl();}});
     function syncCrawlControl(){crawlInput.checked=session.crawl?.enabled===true;}

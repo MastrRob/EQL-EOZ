@@ -138,6 +138,7 @@
   ["tests/spell-sets.mjs"],
   ["tests/all-classes.mjs"],
   ["tests/target-panel.mjs"],
+  ["tests/live-map-and-gear.mjs"],
   ["tests/overlay-docking.mjs"],
   ["tests/timer-engine.mjs"],
   ["tests/timer-settings.mjs"],

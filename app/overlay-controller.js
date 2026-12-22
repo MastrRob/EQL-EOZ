@@ -1,7 +1,7 @@
 import {featureForPanel} from './feature-registry.js';
 // The controller is in the complete app, independent of panels that may be
 // locked or ignoring the mouse. It never owns a second log/session parser.
-const PANELS = { parse:'Parse', map:'Map & intel', intel:'Zone & loot', timers:'Triggers', target:'Current target' };
+const PANELS = { parse:'Parse', map:'Map & intel', intel:'Zone & loot', timers:'Triggers', target:'Current target', crits:'Crits' };
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export function overlayControllerPresentation(state = {}) {
     const supported = state.supported !== false && Boolean(state.panels);
