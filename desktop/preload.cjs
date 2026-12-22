@@ -167,6 +167,12 @@ contextBridge.exposeInMainWorld('eyeOfZommAlertBoard', {
     set:value => ipcRenderer.invoke('eye-of-zomm:alert-board-control', 'set', value),
     test:() => ipcRenderer.invoke('eye-of-zomm:alert-board-control', 'test')
 });
+contextBridge.exposeInMainWorld('eyeOfZommPosition', {
+    getState:() => ipcRenderer.invoke('eye-of-zomm:position-control', 'get-state'),
+    setEnabled:value => ipcRenderer.invoke('eye-of-zomm:position-control', 'set', value),
+    onPosition:callback => subscribe('eye-of-zomm:position', callback),
+    onState:callback => subscribe('eye-of-zomm:position-state', callback)
+});
 contextBridge.exposeInMainWorld('eyeOfZommOverlays', {
     getState:() => ipcRenderer.invoke('eye-of-zomm:overlays', 'get-state'),
     control:(action, panel, value) => ipcRenderer.invoke('eye-of-zomm:overlays', 'control', { action, panel, value }),
