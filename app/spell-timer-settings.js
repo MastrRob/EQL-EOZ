@@ -21,7 +21,9 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
             <fieldset class="spell-overlay-groups"><legend>Show in the Triggers overlay</legend>
             <label class="check-control"><input type="checkbox" data-spell="overlayHarmful"> Harmful on me</label>
             <label class="check-control"><input type="checkbox" data-spell="overlayBuffs"> Buffs on me</label>
-            <label class="check-control"><input type="checkbox" data-spell="overlayMine"> My spells on mobs</label></fieldset>
+            <label class="check-control"><input type="checkbox" data-spell="overlayMine"> My spells on mobs</label>
+            <label>Tanking <select data-spell="overlayTanking"><option value="auto">When I am being hit without a pet</option><option value="always">Always</option><option value="off">Off</option></select></label></fieldset>
+            <label class="check-control"><input type="checkbox" data-spell="announceControl"> Say when a mez is about to break</label>
             <label>Buff ending reminder <select data-spell="buffReminderSeconds"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label>
             <label>My level <input type="number" min="0" max="125" data-spell="level" placeholder="Auto"></label>
         </div>
@@ -35,6 +37,7 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
         $('[data-spell="enabled"]').checked = settings.enabled !== false;
         $('[data-spell="announceHarmful"]').checked = settings.announceHarmful !== false;
         for (const name of ['overlayHarmful', 'overlayBuffs', 'overlayMine']) $(`[data-spell="${name}"]`).checked = settings[name] !== false;
+        $('[data-spell="announceControl"]').checked = settings.announceControl !== false; $('[data-spell="overlayTanking"]').value = settings.overlayTanking || 'auto';
         $('[data-spell="buffReminderSeconds"]').value = String(settings.buffReminderSeconds ?? 60);
         const level = $('[data-spell="level"]');
         if (root.ownerDocument?.activeElement !== level) level.value = settings.level ? String(settings.level) : '';
@@ -58,7 +61,7 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
     function change(event) {
         const key = event.target.dataset.spell;
         if (!key) return;
-        const value = event.target.type === 'checkbox' ? event.target.checked : Number(event.target.value || 0);
+        const value = event.target.type === 'checkbox' ? event.target.checked : key === 'overlayTanking' ? event.target.value : Number(event.target.value || 0);
         session.setSpellSettings({ [key]:value }); render();
     }
     async function click(event) {

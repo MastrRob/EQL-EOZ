@@ -32,7 +32,8 @@ function displayLabel(display, index) {
 // lines, paths, character sheets or parse event feeds cross this boundary.
 function effects(list, limit) {
     return (Array.isArray(list) ? list : []).slice(0, limit).map(effect => ({ id:text(effect.id, 100), name:text(effect.name, 80), target:text(effect.target, 80),
-        remainingMs:number(effect.remainingMs), durationMs:number(effect.durationMs), estimated:effect.estimated === true, ambiguous:effect.ambiguous === true, fresh:effect.fresh === true, open:effect.open === true }));
+        remainingMs:number(effect.remainingMs), durationMs:number(effect.durationMs), estimated:effect.estimated === true, ambiguous:effect.ambiguous === true, fresh:effect.fresh === true, open:effect.open === true,
+        kind:text(effect.kind, 16), harmful:effect.harmful === true, alternatives:(Array.isArray(effect.alternatives) ? effect.alternatives : []).slice(0, 4).map(name => text(name, 80)) }));
 }
 
 function boardSnapshot(snapshot, now = Date.now()) {
@@ -57,6 +58,14 @@ function boardSnapshot(snapshot, now = Date.now()) {
             damage:Math.round(number(session.fight.fight.you) + number(session.fight.fight.pet)) }
             : active ? { name:text(active.name, 120), active:true, duration:Math.round(number(active.duration)), youDps:Math.round(number(active.dps)), petDps:0, dps:Math.round(number(active.dps)), damage:Math.round(number(active.damage)) } : null,
         pet:text(session.fight?.pet, 80),
+        petState:session.fight?.petState ? { name:text(session.fight.petState.name, 80), kind:session.fight.petState.kind === 'summoned' ? 'summoned' : 'charmed',
+            status:['active', 'broke', 'died'].includes(session.fight.petState.status) ? session.fight.petState.status : 'active', forMs:number(session.fight.petState.forMs) } : null,
+        classes:{ classes:(Array.isArray(session.classes?.classes) ? session.classes.classes : []).slice(0, 3).map(code => text(code, 3)), complete:session.classes?.complete === true, race:text(session.classes?.race, 40) },
+        defense:session.defense ? { stance:text(session.defense.stance, 40), swings:number(session.defense.swings), takenPerSecond:number(session.defense.takenPerSecond),
+            missedPercent:number(session.defense.missedPercent), avoidedPercent:number(session.defense.avoidedPercent) } : null,
+        disciplines:(Array.isArray(session.spells?.disciplines) ? session.spells.disciplines : []).slice(0, 12).map(item => ({ name:text(item.name, 80), readyInMs:number(item.readyInMs) })),
+        tankingMode:['auto', 'always', 'off'].includes(session.spells?.settings?.overlayTanking) ? session.spells.settings.overlayTanking : 'auto',
+        buffsKnown:session.spells?.primed === true,
         onYou:{ harmful:effects(session.spells?.harmful, 12), buffs:effects(session.spells?.buffs, 30) }, mine:effects(session.spells?.mine, 24),
         spellsReady:Number(session.spells?.catalog?.count) > 0,
         stats:session.stats ? { xpPerHour:number(session.stats.xpPerHour), toLevelMinutes:session.stats.toLevelMinutes === null ? null : Math.round(number(session.stats.toLevelMinutes)),

@@ -163,5 +163,13 @@ body:is([data-panel=parse],[data-panel=intel]) .overlay-header{padding-right:12p
 
 [data-feature-ui-hidden]{display:none!important}
 
-/* Automatic spell timers in the Triggers overlay. */
-.spell-group{margin-top:4px}.spell-group-title{font-size:calc(10px * var(--font-scale));letter-spacing:.06em;text-transform:uppercase;color:#9ba8b8;margin:2px 0 2px 2px}.spell-more{font-size:calc(10px * var(--font-scale));color:#9ba8b8;margin:0 0 2px 30px}
+/* Combat sections in the Triggers overlay (see combat-sections.js). */
+.spell-group{margin-top:5px}.spell-group-title{display:flex;justify-content:space-between;gap:8px;font-size:calc(10px * var(--font-scale));letter-spacing:.06em;text-transform:uppercase;color:#9ba8b8;margin:3px 2px 2px}.spell-group-title span:first-child{flex:none}.spell-group-title span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.spell-more{font-size:calc(10px * var(--font-scale));color:#9ba8b8;margin:0 0 2px 30px}
+.timer-label small{font-weight:400;font-size:.9em;color:var(--muted)}
+.pet-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0;padding:5px 8px;border-left:4px solid #6fd08c;border-radius:5px;background:#17301f;font-weight:700}.pet-bar .pet-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pet-bar small{display:block;font-size:.82em;font-weight:400;color:#b5c7bb;overflow:hidden;text-overflow:ellipsis}.pet-bar.is-lost{border-color:#ff6b63;background:#5a1a1c;animation:pet-lost .7s ease-in-out 6}.pet-bar.is-lost small{color:#f0c1be}@keyframes pet-lost{50%{background:#8f2326}}@media(prefers-reduced-motion:reduce){.pet-bar.is-lost{animation:none}}
+.tank-row{display:flex;justify-content:space-between;gap:8px;font-size:.9em;padding:3px 2px;border-bottom:1px solid #ffffff10}
+.class-bar{display:flex;justify-content:flex-end;min-height:22px;padding:0 24px 3px 32px}.class-chip{border:1px solid #d8b75c66;border-radius:4px;background:transparent;color:var(--gold2);font-size:.82em;font-weight:600;padding:1px 7px}.class-chip.is-unsure{border-style:dashed}
+.class-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:0 0 6px}.class-picker button{border:1px solid #ffffff22;border-radius:4px;background:#ffffff08;font-size:.8em;padding:3px 0}.class-picker button[aria-pressed=true]{border-color:var(--gold);background:#d8b75c2b;color:var(--gold2)}.class-picker .class-done{grid-column:1/-1;border-color:var(--gold)}
+/* The panel is only as tall as its rows, however tall its window is. */
+body[data-panel=timers] .overlay-shell{height:auto;max-height:100%}body[data-panel=timers]:hover .overlay-shell:not(.is-locked){min-height:100%}
+.is-foe>td,.is-foe>td button,.combatant-details.is-foe>summary{color:#7c8898!important}.pull-caption{font-size:.76em;color:var(--muted);padding:3px 4px 0}

@@ -21,12 +21,23 @@ const STAMP = /^\[[^\]]+\]\s*/;
 const OPEN_MS = 3 * 3600000;
 // Mez and charm can sit on a mob with the same name as the one that just died.
 const KEEP_ON_KILL = /mesmer|entranc|dazzl|enthrall|glamou?r|raptur|fascinat|mez|allure|charm|beguil|cajol|dictat|agacer|befriend|lull|pacify|calm/i;
+// Kinds come from the game's spell file (desktop/game-spells.cjs spellKind).
+// The wiki list has none, so there the name decides as before.
+export const CONTROL_KINDS = new Set(['mez', 'charm', 'root', 'stun', 'fear', 'lull']);
+const KEEP_KINDS = new Set(['mez', 'charm', 'lull']);
+export function kindOf(spell, name = spell?.name || '') {
+    if (spell?.kind) return spell.kind;
+    if (/allure|charm|beguil|cajol|dictat|agacer|befriend/i.test(name)) return 'charm';
+    if (/lull|pacify|calm/i.test(name)) return 'lull';
+    if (KEEP_ON_KILL.test(name)) return 'mez';
+    return spell && !spell.harmful ? 'buff' : 'debuff';
+}
 const stemKey = value => { const list = [...stems(value)].sort(); return list.length >= 2 ? list.join(' ') : ''; };       // "Permanent" buffs: shown as on, capped.
 const QUICK_BUFF_MS = 30000;       // Legends Quick Buff casts with no "You begin casting" line.
 // Lines that look like a spell landing on you or fading, for Check my log.
 const SPELLISH = /^(?:you feel|you are (?!(?:no longer )?(?:hungry|thirsty|stunned|out of|too|not|now (?:a|the|in|on|sitting|standing)))|your (?!target|spell|.*\bspell\b|faction|location|corpse|inventory|pet\b)|you begin to (?!cast)|you have stopped|you stagger|you sense)/i;
 const NOT_SPELL = /damage|points? of|experience|\bcoins?\b|platinum|loot|tells|says|told|auction|\bguild\b|skill|\bhit\b|\bmiss|slain|level|faction|\(|https?:/i;
-const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true };
+const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true, announceControl:true, overlayTanking:'auto' };
 const text = (value, limit = 160) => String(value ?? '').slice(0, limit);
 
 export function normalizeSpellSettings(raw = {}) {
@@ -35,7 +46,8 @@ export function normalizeSpellSettings(raw = {}) {
         buffReminderSeconds:[0, 30, 60, 120].includes(Number(raw.buffReminderSeconds)) ? Number(raw.buffReminderSeconds) : 60,
         level:Math.max(0, Math.min(125, Math.round(Number(raw.level) || 0))),
         // Which groups also appear in the Triggers overlay (the board always has all three).
-        overlayHarmful:raw.overlayHarmful !== false, overlayBuffs:raw.overlayBuffs !== false, overlayMine:raw.overlayMine !== false
+        overlayHarmful:raw.overlayHarmful !== false, overlayBuffs:raw.overlayBuffs !== false, overlayMine:raw.overlayMine !== false,
+        announceControl:raw.announceControl !== false, overlayTanking:['auto', 'always', 'off'].includes(raw.overlayTanking) ? raw.overlayTanking : 'auto'
     };
 }
 
@@ -47,7 +59,7 @@ export class SpellTracker {
         this.loggedLevel = 0; this.sequence = 0; this.quickBuffAt = -Infinity;
         // Landing times outlive the displayed timer, so a too-short wiki
         // duration can still be corrected when the real wear-off line arrives.
-        this.landings = new Map();
+        this.landings = new Map(); this.disciplines = new Map();
         // Game wording that differs from the wiki, learned on this PC:
         // folded log line → spell name, for landings and for wear-offs.
         const messages = this.read(MESSAGES_KEY) || {};
@@ -138,7 +150,7 @@ export class SpellTracker {
             const landing = this.landings.get(key);
             if (landing) { this.landings.delete(key); landing.spell = spell.name; this.landings.set(`you:${spell.name.toLowerCase()}`, landing); }
             this.effects.set(`you:${spell.name.toLowerCase()}`, { ...effect, key:`you:${spell.name.toLowerCase()}`, name:spell.name, durationMs, endsAt:effect.startedAt + durationMs,
-                ambiguous:false, alternatives:[], group:spell.harmful ? 'harmful' : 'buffs' });
+                ambiguous:false, alternatives:[], group:spell.harmful ? 'harmful' : 'buffs', kind:kindOf(spell), harmful:Boolean(spell.harmful) });
             return true;
         }
         return false;
@@ -156,6 +168,10 @@ export class SpellTracker {
     }
 
     put(effect) {
+        const spell = this.spellNamed(effect.spell || effect.name);
+        effect.kind = kindOf(spell, effect.spell || effect.name); effect.harmful = Boolean(spell?.harmful);
+        if (effect.kind === 'discipline' && effect.target === 'You') this.disciplines.set(effect.name, { name:effect.name, readyAt:effect.startedAt + (spell?.reuseSeconds || 0) * 1000 });
+        while (this.disciplines.size > 12) this.disciplines.delete(this.disciplines.keys().next().value);
         this.effects.delete(effect.key);
         this.effects.set(effect.key, effect);
         if (!effect.ambiguous) { this.landings.delete(effect.key); this.landings.set(effect.key, { spell:effect.spell || effect.name, startedAt:effect.startedAt }); }
@@ -270,7 +286,7 @@ export class SpellTracker {
         const name = String(target || '').toLowerCase();
         let changed = false;
         for (const [key, effect] of this.effects) {
-            if (effect.group !== 'mine' || effect.target.toLowerCase() !== name || KEEP_ON_KILL.test(effect.spell || effect.name)) continue;
+            if (effect.group !== 'mine' || effect.target.toLowerCase() !== name || KEEP_KINDS.has(effect.kind || kindOf(null, effect.spell || effect.name))) continue;
             this.effects.delete(key); this.landings.delete(key); changed = true;
         }
         return changed;
@@ -366,21 +382,46 @@ export class SpellTracker {
         return [...counts.values()].sort((a, b) => b.count - a.count || a.line.localeCompare(b.line)).slice(0, limit);
     }
 
+    // Effects from before the app started: replay earlier log lines in a separate
+    // tracker (so nothing is spoken or stored) and take over what is still running.
+    prime(lines = [], at = this.now()) {
+        if (!this.settings.enabled || !this.index.size) return 0;
+        const past = new SpellTracker({ now:() => at });
+        Object.assign(past, { index:this.index, stemYou:this.stemYou, stemOff:this.stemOff, book:this.book, loggedLevel:this.loggedLevel,
+            learned:new Map(this.learned), messages:{ you:new Map(this.messages.you), off:new Map(this.messages.off) }, settings:{ ...this.settings } });
+        for (const line of lines) {
+            const when = Date.parse(String(line).slice(1, 25));
+            if (Number.isFinite(when) && when <= at) past.consume(line, when);
+        }
+        let added = 0;
+        for (const [key, effect] of past.effects) {
+            if (effect.endsAt <= at || this.effects.has(key) || this.landings.has(key)) continue;
+            this.put({ ...effect, reminded:effect.reminded || effect.endsAt - at <= this.settings.buffReminderSeconds * 1000 }); added += 1;
+        }
+        for (const [name, item] of past.disciplines) if (!this.disciplines.has(name)) this.disciplines.set(name, item);
+        this.loggedLevel ||= past.loggedLevel; this.primed = true;
+        return added;
+    }
+
     snapshot(at = this.now()) {
         const groups = { harmful:[], buffs:[], mine:[] };
         for (const [key, effect] of this.effects) {
             if (effect.endsAt <= at) { this.effects.delete(key); continue; }
             const remainingMs = effect.endsAt - at;
-            if (effect.open) { groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs:OPEN_MS * 2, durationMs:0, open:true,
+            if (effect.open) { groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs:OPEN_MS * 2, durationMs:0, open:true, kind:effect.kind, harmful:effect.harmful,
                 estimated:false, ambiguous:effect.ambiguous, alternatives:effect.alternatives.map(name => text(name, 80)), fresh:at - effect.startedAt < 6000 }); continue; }
+            if (effect.group === 'mine' && effect.kind === 'mez' && this.settings.announceControl && !effect.warned && remainingMs <= 10000 && effect.durationMs >= 20000) {
+                effect.warned = true; this.cue(`${baseSpellName(effect.name)} breaking on ${effect.target}`, 'high', at);
+            }
             const reminder = this.settings.buffReminderSeconds * 1000;
-            if (effect.group === 'buffs' && reminder && !effect.reminded && remainingMs <= reminder && effect.durationMs > reminder * 2) {
+            if (effect.group === 'buffs' && effect.kind !== 'song' && reminder && !effect.reminded && remainingMs <= reminder && effect.durationMs > reminder * 2) {
                 effect.reminded = true; this.cue(`${effect.name} fading`, 'normal', at);
             }
-            groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs, durationMs:effect.durationMs,
+            groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs, durationMs:effect.durationMs, kind:effect.kind, harmful:effect.harmful,
                 estimated:effect.estimated, ambiguous:effect.ambiguous, alternatives:effect.alternatives.map(name => text(name, 80)), fresh:at - effect.startedAt < 6000 });
         }
         for (const list of Object.values(groups)) list.sort((left, right) => left.remainingMs - right.remainingMs);
-        return { enabled:this.settings.enabled, settings:{ ...this.settings }, level:this.level(), catalog:{ ...this.catalogInfo }, ...groups };
+        return { enabled:this.settings.enabled, settings:{ ...this.settings }, level:this.level(), catalog:{ ...this.catalogInfo }, primed:this.primed === true,
+            disciplines:[...this.disciplines.values()].filter(item => at - item.readyAt < 600000).map(item => ({ name:text(item.name, 80), readyInMs:Math.max(0, item.readyAt - at) })), ...groups };
     }
 }

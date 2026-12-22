@@ -6,7 +6,7 @@ import { SessionStats, coinValue } from '../app/session-stats.js';
 import { effectRow, effectList, statsList } from '../app/alert-board.js';
 import { catalogLine } from '../app/spell-timer-settings.js';
 import { FightTracker } from '../app/fight-tracker.js';
-import { renderSpellGroups, petTotals } from '../app/overlay.js';
+import { renderCombatSections, renderClassBar, petTotals, sideOf } from '../app/overlay.js';
 import { readFileSync } from 'node:fs';
 import { renderLogCheck } from '../app/timer-settings.js';
 import { createOverlaySession } from '../app/overlay-session.js';
@@ -98,7 +98,7 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     // Lines outside the cast window or with no catalog never match.
     clock += 60000; assert.equal(say(t, 'a test mob slows down.'), false);
     t.setSettings({ enabled:false }); assert.equal(say(t, 'You slow down.'), false, 'Disabled tracking reads nothing');
-    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125, overlayHarmful:true, overlayBuffs:true, overlayMine:true });
+    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125, overlayHarmful:true, overlayBuffs:true, overlayMine:true, announceControl:true, overlayTanking:'auto' });
     assert.equal(normalizeSpellSettings({ overlayBuffs:false }).overlayBuffs, false, 'Overlay groups can be turned off');
 }
 
@@ -230,12 +230,12 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     assert.deepEqual(missing, [{ line:'You feel woozy.', count:2 }], 'Only unknown spell-like lines are listed, with counts');
     assert.match(renderLogCheck({ lines:5, triggers:[], spellLines:[{ line:'You feel <woozy>.', count:2 }] }), /don't recognize[\s\S]*You feel &lt;woozy&gt;\.[\s\S]*×2/);
 
-    const html = renderSpellGroups({ enabled:true, settings:{ overlayHarmful:true, overlayBuffs:false, overlayMine:true },
-        harmful:[{ name:'Lingering Chill', remainingMs:60000, durationMs:120000 }], buffs:[{ name:'Hidden', remainingMs:5000, durationMs:9000 }],
-        mine:[{ name:'Mesmerize', target:'a <gnoll>', remainingMs:9000, durationMs:24000 }, { name:'Charm', target:'a gnoll pup', remainingMs:1, durationMs:0, open:true }] }, 0);
+    const html = renderCombatSections({ spells:{ enabled:true, settings:{ overlayHarmful:true, overlayBuffs:false, overlayMine:true },
+        harmful:[{ name:'Lingering Chill', remainingMs:60000, durationMs:120000 }], buffs:[{ name:'Hidden', kind:'buff', remainingMs:5000, durationMs:9000 }],
+        mine:[{ name:'Mesmerize', kind:'mez', target:'a <gnoll>', remainingMs:9000, durationMs:24000 }, { name:'Charm', kind:'charm', target:'a gnoll pup', remainingMs:1, durationMs:0, open:true }] } }, 0);
     assert(html.includes('Lingering Chill') && !html.includes('Hidden'), 'Groups follow their checkboxes');
-    assert(html.includes('a &lt;gnoll&gt;') && /Charm → a gnoll pup<\/span><span class="timer-value">on/.test(html), 'Escaped, permanent shows on');
-    assert(html.indexOf('Mesmerize') < html.indexOf('Charm'), 'Least time left first');
+    assert(html.includes('a &lt;gnoll&gt;') && /a gnoll pup <small>Charm · charm<\/small><\/span><span class="timer-value">on/.test(html), 'Escaped, permanent shows on');
+    assert(html.indexOf('Mesmerize') < html.indexOf('Charm ·'), 'Least time left first');
     // DoT with no landing line starts at its first tick; kills clear timers but keep mez.
     const dots = parseSpellPage(smart('Bug Swarm', 'Detrimental', '1 minute', 'You are stung.', 'The bugs leave.'));
     const mez = parseSpellPage(smart('Entrancing Glow', 'Detrimental', '24 seconds', 'You see lights.', 'The lights fade.'));
@@ -251,7 +251,7 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     t2.consume('You feel resistant to cold.', now += 1000);
     assert.equal(t2.snapshot(now).buffs[0]?.name, 'Frost Guard', 'Same words with different glue still match');
 
-    assert.equal(renderSpellGroups({ enabled:false, harmful:[{ name:'x', remainingMs:1 }] }), '');
+    assert.equal(renderCombatSections({ spells:{ enabled:false, harmful:[{ name:'x', remainingMs:1 }] } }), '');
 }
 
 // --- Fight tracker: charmed pet is never the target (synthetic) -------------
@@ -356,6 +356,6 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
 }
 // Spell timer rows keep the timer grid: no other overlay stylesheet may claim their class.
 assert.doesNotMatch(readFileSync(new URL('../app/planning.css', import.meta.url), 'utf8'), /\.spell-timer-row/);
-assert.match(renderSpellGroups({ settings:{}, mine:[{ name:'Slow', target:'a gnoll', remainingMs:9000, durationMs:9000 }] }), /timer-row spell-timer-row/);
+assert.match(renderCombatSections({ spells:{ settings:{}, mine:[{ name:'Slow', kind:'slow', target:'a gnoll', remainingMs:9000, durationMs:9000 }] } }), /timer-row spell-timer-row/);
 
 console.log('Spell timers: wiki parsing, durations, shared messages, harmful/buff/mine tracking, learning, stats, board boundary and catalog download, permanent/instant/Quick Buff handling, overlay groups and the fight tracker passed.');

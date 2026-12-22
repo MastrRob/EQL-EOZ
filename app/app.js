@@ -743,8 +743,8 @@ async function pollLog() {
                 try {
                     const outcome = consumeText(incoming, !data.reset);
                     requiresFullRender ||= outcome.requiresFullRender;
-                    // Started mid-charm: the charm may be further back than this read.
-                    if (data.reset && !overlaySession.fightPet()) void api('/api/log-tail').then(tail => overlaySession.learnPetFrom(tail?.text)).catch(() => {});
+                    // Started mid-game: what was already running may be further back than this read.
+                    if (data.reset) primeOverlaySession();
                 } catch (error) {
                     ({partialLine,discardingOversizedLogLine,observedLogCursor}=checkpoint);
                     throw error;
@@ -945,6 +945,23 @@ const mapDataLoader = createMapDataLoader({ getManifest:() => api('/api/eq-files
     readText:async path => { const response = await fetch(`/api/eq-file?path=${encodeURIComponent(path)}`); if (!response.ok) throw new Error('The local map could not be read.'); return response.text(); },
     resolveZone:zoneRecord, getRootKey:() => bridgeInfo?.eqRootPath || '' });
 
+// Loot order: upgrades for you, then mixed or unknown, then worse than what you
+// wear. Comparing is only redone when your gear, classes or item level change.
+const upgradeRanks = new Map();
+let upgradeRankKey = '';
+function upgradesFirst(items) {
+    const context = JSON.stringify([planning.plans.revision,planning.plans.scopeRevision,settings.itemTier,settings.itemAmplified,settings.era,effectiveProfile(state()).classes]);
+    if (context !== upgradeRankKey) { upgradeRanks.clear(); upgradeRankKey = context; }
+    const rank = item => {
+        const id = item.name;
+        if (!upgradeRanks.has(id)) {
+            const kinds = (planning.view.summary(item,Number(settings.itemTier)||0)?.changes || []).map(change => change.kind);
+            upgradeRanks.set(id, kinds.includes('gain') ? kinds.includes('loss') ? 1 : 0 : kinds.includes('loss') ? 3 : 2);
+        }
+        return upgradeRanks.get(id);
+    };
+    return items.map((item,index) => ({item,index,rank:rank(item)})).sort((a,b) => a.rank - b.rank || a.index - b.index).map(row => row.item);
+}
 function overlaySessionSnapshot() {
     planning.sync();
     const s = state();
@@ -964,7 +981,7 @@ function overlaySessionSnapshot() {
     const important=item=>wanted(item)||planning.needed(item);
     const preview=source=>{
         const shown=settings.intelMyClassOnly?source.items:source.allItems;
-        return [...source.allItems.filter(important),...shown.filter(item=>!important(item))];
+        return [...source.allItems.filter(important),...upgradesFirst(shown.filter(item=>!important(item)))];
     };
     const npcs = (featureEnabled('npcIntel')?sources:[]).map(source => {
         const relevant=preview(source);
@@ -996,6 +1013,7 @@ function overlaySessionSnapshot() {
 async function handleOverlayCommand({ action, panel, payload = {} }) {
     if(!featureEnabled('overlays')||!featureEnabled(featureForPanel(panel))||['session:route','session:map-data','session:map-focus','session:cancel-route'].includes(action)&&!featureEnabled('map'))throw Error('This feature is disabled in Settings.');
     if (action === 'session:new-session') { startNewSession(); return; }
+    if(action==='session:set-classes')return overlaySession.chooseClasses(payload.classes);
     if(action==='session:crawl-mode'){
         crawlMode.context(crawlContext());crawlMode.setEnabled(payload.enabled);renderAll();return crawlMode.snapshot();
     }
@@ -1041,7 +1059,7 @@ async function handleOverlayCommand({ action, panel, payload = {} }) {
         const loot = npcLoot(npc,knownDropsForNpc(npc).filter(item=>eraAllowed(item.era)));
         const items = loot.items.filter(item => planning.plans.get().stars.includes(itemKey(item.name)) || planning.needed(item) || !settings.intelMyClassOnly || (itemMatchesProfile(item,profile) && itemHasClassStats(item)));
         const budget = {remaining:1024*1024};
-        return intelLootResponse(items, loot.spells, item => overlayItemSummary(item,budget,planning.view.summary(item,Number(settings.itemTier)||0)));
+        return intelLootResponse([...items.filter(item=>planning.plans.get().stars.includes(itemKey(item.name))||planning.needed(item)),...upgradesFirst(items.filter(item=>!planning.plans.get().stars.includes(itemKey(item.name))&&!planning.needed(item)))], loot.spells, item => overlayItemSummary(item,budget,planning.view.summary(item,Number(settings.itemTier)||0)));
     }
     if (action === 'session:select-npc') {
         const npc = resolveNpc(); focusedIntelTarget = {id:intelIdentity(npc),name:npc.name,zone:requestedZone,raidInstance:raidVariant(npc)}; intelFocusSequence++; return;
@@ -3029,6 +3047,29 @@ function wireUi() {
 
 buildClassChips();
 wireUi();
+// The classes you are playing changed (see class-tracker.js): the parser's
+// classes feed the item filters, con colors and plans. A hand-picked filter from
+// the old classes would hide the new ones' items, so a switch clears it.
+function applyDetectedClasses(next, before) {
+    if (!next.classes.length) return;
+    parser.classes = next.classes.slice();
+    const switched = before.classes.length > 0 && next.classes.some(code => !before.classes.includes(code)) && (before.complete || before.classes.some(code => !next.classes.includes(code)));
+    if ((switched || next.source === 'picked') && settings.manualClasses.length) { settings.manualClasses = []; prefs.save(settings); }
+    queueMicrotask(() => {
+        if (switched || next.source === 'picked') spellbookView?.setClasses(next.classes);
+        updateClassChipState(); renderAll();
+    });
+}
+// Buffs, spells on mobs, pet and classes from before the app started, once the
+// spell list is loaded. Read-only; nothing old is spoken.
+let primeWanted = false;
+function primeOverlaySession() {
+    primeWanted = true;
+    if (!gameSpellCatalogReady) return;
+    primeWanted = false;
+    void api('/api/log-tail').then(tail => { overlaySession.prime(tail?.text); }).catch(() => {});
+}
+let gameSpellCatalogReady = false;
 const overlaySession = createOverlaySession({ api:window.eyeOfZommOverlays, storage:preferences.storage, getSession:overlaySessionSnapshot,features,
     onLiveEvent:(event,context)=>{
         if(!featureEnabled('character')||(!featureEnabled('items')&&!featureEnabled('npcIntel')))return;
@@ -3036,7 +3077,7 @@ const overlaySession = createOverlaySession({ api:window.eyeOfZommOverlays, stor
         camp.consume(event,context.text,{...context,source:parser.sourceContextId,visit:log.visit,instance:log.instance,instanceId:log.instanceId,
             session:parser.sessionNumber,playerNames:parser.knownPlayerNames});
     },
-    onCommand:handleOverlayCommand, onCues:cues => timerAlerts.play(cues), notify:message => showNotice(message, { tone:'warning' }) });
+    onCommand:handleOverlayCommand, onClasses:applyDetectedClasses, onCues:cues => timerAlerts.play(cues), notify:message => showNotice(message, { tone:'warning' }) });
 const timerAlerts = createTimerAlerts();
 const wikiDiscovery = createWikiDiscovery({storage:preferences.storage,getPack:()=>pack,
     getSuppression:(kind,name,options)=>captureWorkspace.suppression?.(kind,name,options),
@@ -3095,9 +3136,10 @@ let gameSpellCatalog = false;
 const loadGameSpellCatalog = () => api('/api/game-spells/catalog').then(data => {
     if (!Array.isArray(data?.spells) || !data.spells.length) return false;
     overlaySession.setSpellCatalog(gameCatalogSpells(data.spells, data.instantYou), { source:'game', fetchedAt:data.builtAt });
-    gameSpellCatalog = true; return true;
+    overlaySession.setSpellNames(data.classNames);
+    gameSpellCatalog = true; gameSpellCatalogReady = true; if (primeWanted) primeOverlaySession(); return true;
 }).catch(() => false);
-const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { if (!gameSpellCatalog) overlaySession.setSpellCatalog(spells, info); spellbookView.setWikiSpells(spells); } });
+const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { if (!gameSpellCatalog) { overlaySession.setSpellCatalog(spells, info); gameSpellCatalogReady = true; if (primeWanted) primeOverlaySession(); } spellbookView.setWikiSpells(spells); } });
 void loadGameSpellCatalog();
 // Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.
 const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
