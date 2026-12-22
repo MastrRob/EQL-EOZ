@@ -69,7 +69,10 @@ export class FightTracker {
             const splash = SPLASH_SKILLS.has(String(event.skill || '').toLowerCase()) || SPLASH_TEXT.test(this.lastText || '');
             return this.hit(event.victim, LEAD_KINDS.has(event.kind) && !splash ? 'you' : 'you-passive', event.amount, at);
         }
-        if (event.type === 'taken' && event.attackerKnown !== false && event.attacker) return this.hit(event.attacker, 'none', 0, at);
+        // Being hit keeps a fight going, but not a damage-over-time tick: a long
+        // DoT (Rabies) would otherwise hold a fight open for minutes. Your
+        // charmed pet is never the fight, even if an old DoT of its still ticks.
+        if (event.type === 'taken' && event.attackerKnown !== false && event.attacker && event.kind !== 'dot' && !this.isPet(event.attacker)) return this.hit(event.attacker, 'none', 0, at);
         if (event.type === 'combatant-damage' && this.pet) {
             if (this.isPet(event.actor) && event.actorKnown !== false && event.target && !this.isYou(event.target)) return this.hit(event.target, 'pet', event.amount, at);
             if (this.isPet(event.target) && event.actorKnown !== false && event.actor && !this.isYou(event.actor)) return this.hit(event.actor, 'none', 0, at);
@@ -94,6 +97,9 @@ export class FightTracker {
         if (who === 'you') fight.youAt = at;
         if (who === 'you' || who === 'you-passive') fight.you += finite(amount);
         if (who === 'pet') fight.pet += finite(amount);
+        // DPS is measured from the first to the last damage you or your pet did,
+        // not from the first hit you took or the last swing that missed.
+        if (who !== 'none' && finite(amount) > 0) { fight.damageFrom ??= at; fight.damageTo = Math.max(fight.damageTo || 0, at); }
         fight.lastAt = Math.max(fight.lastAt, at);
         return true;
     }
@@ -110,7 +116,7 @@ export class FightTracker {
         const fight = this.fight;
         const active = Boolean(fight && fight.target && !fight.ended && at - fight.lastAt <= QUIET_MS);
         const recent = Boolean(fight && fight.target && at - fight.lastAt <= 30000);
-        const seconds = fight ? Math.max(1, (fight.lastAt - fight.startedAt) / 1000) : 0;
+        const seconds = fight ? Math.max(1, ((fight.damageTo ?? fight.lastAt) - (fight.damageFrom ?? fight.startedAt)) / 1000) : 0;
         return {
             pet:this.pet ? text(this.pet.name, 80) : '',
             fight:recent ? { target:text(fight.target), active, seconds:Math.round(seconds),
