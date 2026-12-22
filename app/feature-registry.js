@@ -5,10 +5,10 @@ export const FEATURE_CATALOG = Object.freeze([
     {id:'npcIntel',label:'NPC intelligence',description:'NPC browsing, live target intelligence and the Intel overlay.',views:['npcs'],panels:['intel']},
     {id:'items',label:'Item browser',description:'Browse and compare cached wiki items.',views:['items'],panels:[]},
     {id:'drops',label:'Drop history',description:'Record and display this session’s personal loot history.',views:['drops'],panels:[]},
-    {id:'combat',label:'Combat parsing',description:'Damage, healing, encounters and the Parse overlay.',views:['combat'],panels:['parse','target']},
+    {id:'combat',label:'Combat parsing',description:'Damage, healing, encounters and the Parse overlay.',views:['combat'],panels:['parse','target','crits']},
     {id:'triggers',label:'Triggers and timers',description:'Log triggers, countdowns, alerts and the Timers overlay.',views:['timers','spells'],panels:['timers']},
     {id:'contributions',label:'Wiki contributions',description:'Discoveries, contribution drafts and automatic or reviewed wiki publishing.',views:['contribute'],panels:[]},
-    {id:'character',label:'Character',description:'Private inventories, Character statistics and sharing.',views:['character'],panels:[]},
+    {id:'character',label:'Character',description:'Private inventories, Character statistics and sharing.',views:['character','gear'],panels:[]},
     {id:'overlays',label:'Overlay windows',description:'All independent native overlay windows.',views:[],panels:[]},
     {id:'screenReading',label:'Screen reading',description:'Allow the separate Screen Reading consent control to enable local OCR.',views:[],panels:[]},
     {id:'dropObservations',label:'Drop observations',description:'Allow the separate collection preference to collect and sync observations.',views:[],panels:[]}

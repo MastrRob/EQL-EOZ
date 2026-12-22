@@ -46,6 +46,10 @@ import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
 import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
+import { mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
+import { mountLivePosition } from './live-position.js';
+import { loggedLocationToWorld } from './coordinate-system.js';
+import { zoneLinks } from './zone-links.js';
 import { lootVerdict, sortLoot } from './target-panel.js';
 import { gameCatalogSpells } from './spell-catalog-core.js';
 import { createMapDataLoader } from './map-overlay-data.js';
@@ -134,6 +138,8 @@ let viewerFolderStatus = 'idle';
 let viewerZoneState = { zone:'', status:'idle', message:'' };
 let focusedIntelTarget = null;
 let spellbookView = null;
+let gearHelper = null;
+let livePosition = null;
 let intelFocusSequence = 0;
 let overlayMapFocus = null;
 let overlayMapFocusSequence = 0;
@@ -199,7 +205,7 @@ for (const key of Object.keys(settings)) if (key.startsWith('minimal') || key ==
 if (!['first', 'top', 'map'].includes(settings.mapMode)) settings.mapMode = 'first';
 if (!['recommended', 'name'].includes(settings.itemSort)) settings.itemSort = 'recommended';
 settings.itemAnyClass = settings.itemAnyClass === true;
-if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
+if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'gear', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
 let itemZoneFilterExplicit = Boolean(settings.itemZoneFilterExplicit || settings.itemCurrentZoneOnly === false);
 settings.appearance = normalizeAppearance(settings.appearance);
 applyAppearance(document,settings.appearance);
@@ -904,6 +910,7 @@ function startNewSession() {
     parser.startNewSession();
     crawlMode.reset();
     camp.reset();
+    overlaySession.resetCrits?.();
     selectedEncounterId = '';
     clearTimeout(fightExpiryTimer);
     renderAll();
@@ -976,18 +983,63 @@ const mapDataLoader = createMapDataLoader({ getManifest:() => api('/api/eq-files
 // wear. Comparing is only redone when your gear, classes or item level change.
 const upgradeRanks = new Map();
 let upgradeRankKey = '';
-function upgradesFirst(items) {
+function refreshUpgradeRanks() {
     const context = JSON.stringify([planning.plans.revision,planning.plans.scopeRevision,settings.itemTier,settings.itemAmplified,settings.era,effectiveProfile(state()).classes]);
     if (context !== upgradeRankKey) { upgradeRanks.clear(); upgradeRankKey = context; }
-    const rank = item => {
-        const id = item.name;
-        if (!upgradeRanks.has(id)) {
-            const kinds = (planning.view.summary(item,Number(settings.itemTier)||0)?.changes || []).map(change => change.kind);
-            upgradeRanks.set(id, kinds.includes('gain') ? kinds.includes('loss') ? 1 : 0 : kinds.includes('loss') ? 3 : 2);
-        }
-        return upgradeRanks.get(id);
-    };
-    return items.map((item,index) => ({item,index,rank:rank(item)})).sort((a,b) => a.rank - b.rank || a.index - b.index).map(row => row.item);
+}
+function upgradeRank(item) {
+    const id = item.name;
+    if (!upgradeRanks.has(id)) {
+        const kinds = (planning.view.summary(item,Number(settings.itemTier)||0)?.changes || []).map(change => change.kind);
+        upgradeRanks.set(id, kinds.includes('gain') ? kinds.includes('loss') ? 1 : 0 : kinds.includes('loss') ? 3 : 2);
+    }
+    return upgradeRanks.get(id);
+}
+function upgradesFirst(items) {
+    refreshUpgradeRanks();
+    return items.map((item,index) => ({item,index,rank:upgradeRank(item)})).sort((a,b) => a.rank - b.rank || a.index - b.index).map(row => row.item);
+}
+// For the map: mobs that drop a clear upgrade, when you last killed each one, and
+// where you died. Kept in memory for this run of the app only.
+const recentKills = new Map();
+let corpseMark = null;
+function dropsUpgrade(source) { return planning.plans.matched && source.items.some(item => eraAllowed(item.era) && upgradeRank(item) === 0); }
+function noteForMap(event, at) {
+    if (event?.type === 'kill' && event.victim) {
+        recentKills.set(`${zoneKey(parser.zone)}|${npcNameKey(event.victim)}`, at);
+        if (recentKills.size > 400) recentKills.delete(recentKills.keys().next().value);
+    } else if (event?.type === 'death' && parser.location && npcNameKey(event.target) === npcNameKey(parser.character || 'You')) corpseMark = { x:parser.location.x, y:parser.location.y, z:parser.location.z, at, zone:parser.zone };
+}
+// Position read off the screen: the same as a /loc line, without typing it.
+function applyLivePosition(value) {
+    if (!featureEnabled('map') || !parser.zone || ![value?.x,value?.y,value?.z].every(Number.isFinite)) return;
+    // The interface shows X, Y, Z in the order /loc prints its three numbers.
+    const location = { ...loggedLocationToWorld(value.x,value.y,value.z), at:Number(value.at) || Date.now(), live:true }, previous = parser.location;
+    parser.location = location;
+    if (previous && ['x','y','z'].every(key => previous[key] === location[key])) return;
+    overlaySession.requestPublish();
+    if (embeddedViewerNeeded()) queueLatestLocationSync(location);
+}
+// The Gear screen's data: what you own, and drops here and one zone away.
+function gearHelperData() {
+    const plans = planning.plans, s = state(), profile = effectiveProfile(s), tier = Number(settings.itemTier) || 0;
+    if (!plans.matched || !plans.data.baseline.size) return { ready:false, signature:'none', message:'Import your gear first. In game, type /outputfile inventory and then /outputfile achievements. Then open Character and choose Import files. Gear uses that to compare what drops with what you wear.' };
+    const at = plans.data.snapshot?.inventoryExport?.importedAt, days = at ? Math.floor((Date.now() - new Date(at)) / 86400000) : null;
+    return { ready:true, owned:plans.data.owned, classes:plans.classes,
+        signature:[plans.revision,plans.scopeRevision,zoneKey(s.zone),tier,settings.itemAmplified,settings.era,pack.meta?.manifestVersion || pack.meta?.version || ''],
+        note:`Compared as ${plans.classes.join(' / ')}${days === null ? '' : `, from the inventory you imported ${days < 1 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}`}. Export and import again (Character → Import files) after you change gear or classes.${plans.complete ? '' : ' Still reading your bags and bank.'}`,
+        build() {
+            const here = zoneKey(s.zone), zones = new Map(here ? [[here,s.zone]] : []);
+            for (const [from,to,,oneWay] of zoneLinks) { if (zoneKey(from) === here) zones.set(zoneKey(to),to); else if (!oneWay && zoneKey(to) === here) zones.set(zoneKey(from),from); }
+            const drops = [];
+            for (const item of pack.items) {
+                if (!item.slots?.length || !eraAllowed(item.era) || !itemMatchesClasses(item,plans.classes)) continue;
+                for (const source of item.dropSources || []) if (source.zone && zones.has(zoneKey(source.zone))) drops.push({ item, npc:source.name, zone:zones.get(zoneKey(source.zone)), near:zoneKey(source.zone) === here, raid:raidVariant(source) });
+            }
+            const plan = plans.get(), kept = new Set([...plan.stars,...plan.keep]);
+            return { zone:s.zone, tier, slots:slotUpgrades(drops,item => plans.compare(item,tier,settings.itemAmplified === true)),
+                spare:spareGear(plans.data.owned,{ lookup:itemRecord, compare:(item,level) => plans.compare(item,level,false), usable:item => itemMatchesClasses(item,plans.classes), keep:(key,item) => kept.has(key) || planning.needed(item) }) };
+        } };
 }
 // What the mob you are fighting drops, with one verdict per item, for the
 // Current target overlay. Worked out once per mob and gear state.
@@ -1042,6 +1094,7 @@ function overlaySessionSnapshot() {
         const shown=settings.intelMyClassOnly?source.items:source.allItems;
         return [...source.allItems.filter(important),...upgradesFirst(shown.filter(item=>!important(item)))];
     };
+    refreshUpgradeRanks();
     const npcs = (featureEnabled('npcIntel')?sources:[]).map(source => {
         const relevant=preview(source);
         const list=source.spellLabel?relevant.filter(item=>!isSpellScroll(item.name)):relevant;
@@ -1063,9 +1116,10 @@ function overlaySessionSnapshot() {
         parse:featureEnabled('combat')?compactParseSnapshot(s):null, intel:{ npcs, revision:planning.plans.revision,zone:s.zone, crawlEnabled:crawl.enabled, myClassOnly:Boolean(settings.intelMyClassOnly), itemTier:Number(settings.itemTier) || 0, itemAmplified:settings.itemAmplified===true, canRoute,
             packVersion:pack.meta?.manifestVersion || pack.meta?.version || '', profileKey:JSON.stringify([profile.classes.slice().sort(),settings.itemTier,settings.itemAmplified,settings.era,planning.plans.scopeRevision]),
             focusedNpcId:selected?.id || '', focusSequence:intelFocusSequence },
-        map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
+        map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, live:livePosition?.wanted===true, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
             focus:overlayMapFocus && overlayMapFocus.dataVersion === mapDataRevision && zoneKey(overlayMapFocus.zone) === zoneKey(s.zone) ? overlayMapFocus : null,
-            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source))})),
+            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
+            corpse:corpseMark && zoneKey(corpseMark.zone) === zoneKey(s.zone) && Date.now() - corpseMark.at < 3600000 ? corpseMark : null,
             route:{ points:navigation?.points || [], message:activeRoute && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? activeRoute.message : '' } } };
 }
 
@@ -2102,6 +2156,7 @@ function setView(view, options = {}) {
     $$('.nav-button').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
     $$('[data-view-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.viewPanel === view));
     if (view === 'spells') spellbookView?.show();
+    if (view === 'gear') gearHelper?.show(); else gearHelper?.hide?.();
     document.body.classList.toggle('map-active', view === 'map');
     if (options.remember !== false) {
         settings.lastView = view === 'map' ? 'overview' : view;
@@ -3138,6 +3193,7 @@ function primeOverlaySession() {
 let gameSpellCatalogReady = false;
 const overlaySession = createOverlaySession({ api:window.eyeOfZommOverlays, storage:preferences.storage, getSession:overlaySessionSnapshot,features,
     onLiveEvent:(event,context)=>{
+        noteForMap(event,context.at || Date.now());
         if(!featureEnabled('character')||(!featureEnabled('items')&&!featureEnabled('npcIntel')))return;
         const log=parser.logContext;
         camp.consume(event,context.text,{...context,source:parser.sourceContextId,visit:log.visit,instance:log.instance,instanceId:log.instanceId,
@@ -3253,9 +3309,15 @@ const planning = mountPlanningWorkspace({
     refresh:()=>{
         const s=state(),view=$('.nav-button.is-active')?.dataset.view;
         if(['items','map','npcs'].includes(view))renderViewPanel(view,s,effectiveProfile(s));
+        if(view==='gear')gearHelper?.render();
         overlaySession.requestPublish();
     }
 });
+gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, itemAttrs:itemHoverAttrs,
+    onTier:tier => { settings.itemTier = tier; prefs.save(settings); renderAll(); },
+    openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
+    openItem:name => { $('#item-search').value = name; setView('items'); } });
+mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
 planning.sync();
 planning.updateCharacter();
 const camp=createCampJournal({planning,zoneKey,featureEnabled,named:isNamedSource,lookup:itemRecord,sourceId:intelIdentity,raidVariant,

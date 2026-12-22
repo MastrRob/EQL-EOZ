@@ -23,12 +23,12 @@ export function addCopy(index,card,slot) {
     if (!Object.hasOwn(locationLabels,group) || (!slot && group==='equipment') || card.itemRole==='exaltation')return;
     const key=itemKey(origin?.baseName||card.name);
     if (!key)return;
-    if (!index.has(key))index.set(key,{total:0,places:{},copies:[],count:0});
+    if (!index.has(key))index.set(key,{name:origin?.baseName||card.name,total:0,places:{},copies:[],count:0});
     const entry=index.get(key), count=origin?.count||1;
     entry.total+=count;
     entry.places[group]=(entry.places[group]||0)+count;
     entry.count++;
-    if (entry.copies.length<48)entry.copies.push({id:card.id,location:origin?.location||slot,group,count,tier:card.tier,at:origin?.importedAt});
+    if (entry.copies.length<48)entry.copies.push({id:card.id,name:origin?.baseName||card.name,location:origin?.location||slot,group,count,tier:card.tier,at:origin?.importedAt});
 }
 
 export function createPlayerPlans({storage,lookup,change,warn}) {

@@ -1,3 +1,4 @@
+import { CritTracker } from './crit-tracker.js';
 import { SpellTracker } from './spell-tracker.js';
 import { SessionStats } from './session-stats.js';
 import { FightTracker } from './fight-tracker.js';
@@ -142,7 +143,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
     const engine = new TimerEngine({ now, state:saved });
     // Automatic spell timers and session stats read the same live lines.
     const spells = new SpellTracker({ now, storage }), stats = new SessionStats({ now });
-    const fight = new FightTracker({ now }), classes = new ClassTracker({ storage }), defense = new DefenseTracker({ now });
+    const fight = new FightTracker({ now }), classes = new ClassTracker({ storage }), defense = new DefenseTracker({ now }), crits = new CritTracker({ now });
     function classesChanged(before) {
         const next = classes.snapshot();
         try { onClasses(next, before); } catch { /* A screen that cannot refresh does not stop the log. */ }
@@ -200,7 +201,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (timers) { cues(); persist(); emitTimers(timers); }
             const spellState = availability.triggers ? spells.snapshot(now()) : null, statState = availability.triggers ? stats.snapshot(now()) : null;
             if (spellState) cues();
-            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), classes:classes.snapshot(), defense:defense.snapshot(now()), notice } }));
+            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), classes:classes.snapshot(), defense:defense.snapshot(now()), crits:availability.combat ? crits.snapshot() : null, notice } }));
         } catch { /* A closing renderer or unavailable panel cannot stop the owner. */ }
         finally { busy = false; if (publishPending && !disposed) { publishPending = false; requestPublish(); } }
     }
@@ -272,6 +273,8 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightSequence:() => fight.sequence,
         fightPet:() => fight.petName(),
         getFight:() => fight.snapshot(now()),
+        getCrits:() => crits.snapshot(),
+        resetCrits:() => crits.reset(),
         getClasses:() => classes.snapshot(),
         setSpellNames(entries) { classes.setSpellNames(entries); },
         // Your choice in the class picker: exact, like a /who line.
@@ -320,7 +323,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (!disposed && context?.live && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();
                 fight.consumeText(context.text, at); fight.consumeEvent(event, at);
-                defense.consumeText(context.text, at); defense.consumeEvent(event, at);
+                defense.consumeText(context.text, at); defense.consumeEvent(event, at); crits.consume(context.text, at);
             } else if (!disposed && typeof context?.text === 'string') fight.learnPet(context.text, Number.isFinite(context.at) ? context.at : now());
             if(!availability.triggers||disposed)return;
             if (context?.live && availability.triggers && typeof context.text === 'string') {

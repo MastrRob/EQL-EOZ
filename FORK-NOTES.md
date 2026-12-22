@@ -130,3 +130,15 @@ the new upstream release and rebuild to keep the features.
 
 ## Item card at the mouse
 - Hover a drop in Current target: its full item box and the comparison with what you wear appear at the mouse in a click-through window (`desktop/item-card-host.cjs`, `app/item-card.*`). It follows the mouse and hides when the mouse leaves the panel. The panel only sends the item's name; the stats come from the session snapshot.
+
+## Live position, better map, crits and gear (branch `alert-upgrades`)
+- **Live position** (Settings → Live position, off by default). `desktop/position-reader.cjs` copies the top 72
+  rows of the game window from the screen about three times a second and reads the X, Y and Z that the Zomm
+  interface shows beside the compass. No game memory, no input, no pictures kept. Stops when Live Map or
+  Screen reading is off. Letter shapes are in `desktop/position-glyphs.cjs`; shown X, Y, Z are `/loc`'s three
+  numbers in order. A single odd reading is ignored until it repeats.
+- **Map overlay:** walked path, "Your corpse", green names for mobs with a clear upgrade, "killed 4m ago",
+  and a find box (Enter goes there).
+- **Crits panel** (`app/crit-tracker.js`): critical hits, spells, DoTs and heals with the best of each this session.
+- **Gear screen** (`app/gear-helper.js`): clear upgrades by slot from this zone and the next ones over, where an
+  owned item is, and gear that beats nothing you wear. It only lists things.
