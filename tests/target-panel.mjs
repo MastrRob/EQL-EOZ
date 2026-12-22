@@ -72,4 +72,26 @@ assert.deepEqual(bannerView({ alert:{ id:'1', label:'Run', note:'+1 more', expir
     const wants = value => { board.preferences = { ...board.preferences, ...value }; return board.bannerWanted(); };
     assert.deepEqual([wants({ bannerMode:'auto', enabled:false }), wants({ enabled:true, displayId:1 }), wants({ displayId:99 }), wants({ bannerMode:'always', displayId:1 }), wants({ bannerMode:'off', enabled:false })], [true, false, true, true, false]);
 }
+// ---- item card at the mouse
+const { cardPosition, ItemCardHost } = require('../desktop/item-card-host.cjs');
+const { itemCardMarkup } = await import('../app/item-card.js');
+const area = { x:0, y:0, width:1920, height:1040 }, size = { width:400, height:300 };
+assert.deepEqual(cardPosition({ x:100, y:100 }, size, area), { x:116, y:116, ...size });
+assert.deepEqual(cardPosition({ x:1800, y:1000 }, size, area), { x:1384, y:740, ...size }, 'Left of the cursor and above the bottom edge');
+const cardHtml = itemCardMarkup({ item:{ name:'Glorb <Ring>', stats:{ AC:8 }, slots:['FINGER'] }, versus:'Old & Ring', changes:[{ text:'+8 AC', gain:true }, { text:'−2 WIS', gain:false }], review:true });
+assert(cardHtml.includes('Glorb &lt;Ring&gt;') && cardHtml.includes('Compared with Old &amp; Ring')); assert.match(cardHtml, /is-gain">\+8 AC[\s\S]*is-loss">−2 WIS[\s\S]*not counted/);
+assert(!itemCardMarkup({ item:{ name:'Glorb Ring' } }).includes('Compared'), 'No inventory, no comparison'); assert.equal(itemCardMarkup(null), '');
+{
+    let tick = null, cursor = { x:50, y:50 }; const made = [];
+    class Card extends EventEmitter { constructor() { super(); this.visible = false; this.bounds = { x:0, y:0, width:420, height:600 }; this.webContents = Object.assign(new EventEmitter(), { mainFrame:{}, sent:[], send:(...args) => this.webContents.sent.push(args), setWindowOpenHandler() {} }); made.push(this); }
+        isDestroyed() { return false; } setAlwaysOnTop() {} setIgnoreMouseEvents(value) { this.through = value; } getBounds() { return this.bounds; } setBounds(value) { this.bounds = value; } showInactive() { this.visible = true; } hide() { this.visible = false; } destroy() {} async loadURL() {} }
+    const owner = { isDestroyed:() => false, isVisible:() => true, getBounds:() => ({ x:0, y:0, width:340, height:300 }) };
+    const host = new ItemCardHost({ electron:{ BrowserWindow:Card, ipcMain:{ handle() {}, removeHandler() {} }, screen:{ getCursorScreenPoint:() => cursor, getDisplayNearestPoint:() => ({ workArea:area }) } }, origin:'http://x', setInterval:callback => { tick = callback; return 1; }, clearInterval() { tick = null; } });
+    host.initialize(); host.show({ item:{ name:'A' } }, owner); const win = made[0]; assert.equal(win.through, true); win.webContents.emit('did-finish-load');
+    assert(!win.visible, 'Not before it is measured'); host.measured({ serial:1, width:400, height:200 }); assert(win.visible); assert.deepEqual(win.bounds, { x:66, y:66, width:400, height:200 });
+    cursor = { x:80, y:90 }; tick(); assert.equal(win.bounds.x, 96, 'Follows the mouse');
+    host.show({ item:{ name:'B' } }, owner); host.measured({ serial:1, width:400, height:999 }); assert.notEqual(win.bounds.height, 999, 'A late answer about the last item is ignored'); assert.equal(made.length, 1);
+    cursor = { x:900, y:90 }; tick(); assert(!win.visible && tick === null, 'Gone when the mouse leaves the panel');
+    host.show(null, owner); host.dispose();
+}
 console.log('Current target: verdicts, drops, session, duplicate charm timer, game position and the alert banner passed.');

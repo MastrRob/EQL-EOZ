@@ -11,7 +11,7 @@ import { isItemStatModified, itemAccuracyIsPercent } from './item-stat-presentat
 import { catalogItemboxMarkup } from './catalog-itembox.js';
 import { characterItemboxStatLabel } from './character-itembox.js';
 import { mountOverlayDrag } from './overlay-drag.js';
-import { createTooltipHover } from './tooltip-delay.js';
+import { createTooltipHover, TOOLTIP_HOVER_DELAY_MS } from './tooltip-delay.js';
 import { combatSections, classLabel, isPetTimer } from './combat-sections.js';
 import { renderTarget } from './target-panel.js';
 import { CLASS_CODES } from './class-tracker.js';
@@ -388,6 +388,23 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             return item?.name === active.name && String(npc?.id || npc?.name) === active.npcId && isRaidSource(npc) === active.raid && !target.closest('[hidden]');
         });
         if (target) showItemTooltip(target,active.point,true); else hideItemTooltip();
+    }
+    // Hovering a drop opens its card at the mouse, in a window of its own. The
+    // rows are redrawn every second in a fight, so the hover follows the name.
+    let hoveredDrop = '', dropTimer = null;
+    function hoverDrop(name) {
+        if (name === hoveredDrop) return;
+        const wasShown = hoveredDrop && dropTimer === null;
+        hoveredDrop = name; clearTimeout(dropTimer); dropTimer = null;
+        const send = value => void Promise.resolve(bridge?.action?.('item-card',value)).catch(() => {});
+        if (!name) { send(null); return; }
+        // Moving along the list switches at once; the first card waits a moment.
+        dropTimer = setTimeout(() => { dropTimer = null; if (!disposed && hoveredDrop === name) send(name); },wasShown ? 0 : TOOLTIP_HOVER_DELAY_MS);
+    }
+    if (panel === 'target') {
+        for (const name of ['pointerover','pointermove']) listen(document,name,event => hoverDrop(event.target?.closest?.('[data-target-drop]')?.dataset.targetDrop || ''));
+        listen(document.documentElement,'pointerleave',() => hoverDrop(''));
+        listen(document,'pointerdown',() => hoverDrop(''));
     }
     // The window is as tall as its content, plus room for the open gear menu.
     let measuredTargetHeight = 0;

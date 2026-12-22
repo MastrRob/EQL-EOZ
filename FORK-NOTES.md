@@ -127,3 +127,6 @@ the new upstream release and rebuild to keep the features.
 - The focus helper also reports the game window's position (GetWindowRect). Nothing is read from or sent to the game.
 - Your own "Charm: <pet>" count-up is not drawn while the pet bar is up; the trigger still runs.
 - Undo: branch `backup-pre-target-panel`.
+
+## Item card at the mouse
+- Hover a drop in Current target: its full item box and the comparison with what you wear appear at the mouse in a click-through window (`desktop/item-card-host.cjs`, `app/item-card.*`). It follows the mouse and hides when the mouse leaves the panel. The panel only sends the item's name; the stats come from the session snapshot.
