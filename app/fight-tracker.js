@@ -150,6 +150,7 @@ export class FightTracker {
             pet:this.pet ? text(this.pet.name, 80) : '',
             petState:this.pet ? { name:text(this.pet.name, 80), kind:this.pet.kind, status:'active', forMs:Math.max(0, at - this.pet.at) }
                 : this.lostPet && at - this.lostPet.at <= 45000 ? { name:text(this.lostPet.name, 80), kind:this.lostPet.kind, status:this.lostPet.reason, forMs:Math.max(0, at - this.lostPet.at) } : null,
+            last:fight?.target && fight.you + fight.pet > 0 ? { target:text(fight.target), totalDps:Math.round((fight.you + fight.pet) / seconds) } : null,
             fight:recent ? { target:text(fight.target), active, seconds:Math.round(seconds),
                 you:Math.round(fight.you), pet:Math.round(fight.pet),
                 youDps:Math.round(fight.you / seconds), petDps:Math.round(fight.pet / seconds), totalDps:Math.round((fight.you + fight.pet) / seconds) } : null

@@ -20,6 +20,8 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
             <label>Text size <select data-board-scale><option value="0.85">Small</option><option value="1">Normal</option><option value="1.25">Large</option><option value="1.5">Largest</option></select></label>
             <button class="secondary-button" type="button" data-board-test>Send a test alert</button>
         </div>
+        <p class="overlay-controller-note">Without a second monitor, critical alerts and a lost pet appear as a red banner over the game. Clicks go straight through it.</p>
+        <div class="board-settings-grid"><label>Alert banner over the game <select data-banner-mode><option value="auto">When the alert board is off</option><option value="always">Always</option><option value="off">Never</option></select></label></div>
         <p class="overlay-controller-note" data-board-shortcut></p>
         <p class="overlay-controller-note" role="status" aria-live="polite" data-board-status></p>`;
     const $ = selector => root.querySelector(selector);
@@ -32,7 +34,8 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
         $('[data-board-enabled]').checked = state.enabled === true;
         $('[data-board-display]').innerHTML = boardDisplayOptions(state);
         $('[data-board-scale]').value = String([0.85, 1, 1.25, 1.5].reduce((best, value) => Math.abs(value - state.fontScale) < Math.abs(best - state.fontScale) ? value : best, 1));
-        $('[data-board-test]').disabled = !state.enabled || state.displayId === null;
+        $('[data-banner-mode]').value = state.bannerMode || 'auto';
+        $('[data-board-test]').disabled = (!state.enabled || state.displayId === null) && state.bannerMode === 'off';
         $('[data-board-shortcut]').textContent = state.shortcutRegistered ? `Critical alerts clear on their own. To clear one early, tap it or press ${state.shortcut}. Double-tap empty space to open Eye of Zomm.` : 'Critical alerts clear on their own. The clear-early hotkey is unavailable (another app may use it).';
     }
     async function refresh() { if (disposed || !api?.getState) { render(); return; } try { state = await api.getState(); } catch { state = null; } if (!disposed) render(); }
@@ -46,7 +49,8 @@ export function mountAlertBoardSettings({ root = globalThis.document?.getElement
             void set({ enabled:event.target.checked }, event.target.checked ? 'Alert board shown.' : 'Alert board hidden.');
         } else if (event.target.matches('[data-board-display]') && event.target.value !== '') {
             void set({ displayId:Number(event.target.value) }, 'Display saved.');
-        } else if (event.target.matches('[data-board-scale]')) void set({ fontScale:Number(event.target.value) }, 'Text size saved.');
+        } else if (event.target.matches('[data-banner-mode]')) void set({ bannerMode:event.target.value }, 'Alert banner setting saved.');
+        else if (event.target.matches('[data-board-scale]')) void set({ fontScale:Number(event.target.value) }, 'Text size saved.');
     }
     async function click(event) {
         if (!event.target.closest?.('[data-board-test]')) return;
