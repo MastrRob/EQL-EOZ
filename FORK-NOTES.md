@@ -118,3 +118,12 @@ the new upstream release and rebuild to keep the features.
 - **Parse**: live header is the mob you are on; the table is the whole pull, your side first, enemies dimmed.
 - **Zone & loot**: upgrades first, worse items last; a focused mob shows three drops, the rest behind Show More.
 - Undo everything: branch `backup-pre-all-classes`.
+
+## Current target panel, alert banner, two-panel layout
+- **Current target** (`app/target-panel.js`, overlay panel `target`, part of Combat parsing): the mob you are on, DPS with you/pet bars, and its drops with one verdict each: Upgrade (gains, no loss), Trade-off, Check (effects or unknown values), or counted as skipped. Items your classes cannot use are skipped. Verdicts need an imported inventory. Between fights: XP, kills, coin, recent alerts. The footer shows/hides Zone & loot and Parse. As tall as its content.
+- **Two-panel layout** (Settings → Native overlays): Triggers left, Current target right, inside the game window, everything else hidden. It is also what a new profile gets from its first Show. Existing layouts are never moved.
+- Hide/show all brings back the panels you had instead of opening every panel.
+- **Alert banner** (`desktop/alert-banner-host.cjs`): critical alerts and a lost pet over the game, click-through, centered on the game window. Automatic = only while the alert board is off. Settings → Alert board.
+- The focus helper also reports the game window's position (GetWindowRect). Nothing is read from or sent to the game.
+- Your own "Charm: <pet>" count-up is not drawn while the pet bar is up; the trigger still runs.
+- Undo: branch `backup-pre-target-panel`.

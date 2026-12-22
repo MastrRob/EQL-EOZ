@@ -5,8 +5,8 @@ const {allowMapRequest}=require('./overlay-map-policy.cjs');
 const {normalizeAppearance}=require('./appearance.cjs');
 const {snapOverlayBounds,applyOverlayDock,normalizeOverlayDocks}=require('./overlay-docking.cjs');
 
-const PANEL_IDS = Object.freeze(['parse', 'map', 'intel', 'timers']);
-const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers' });
+const PANEL_IDS = Object.freeze(['parse', 'map', 'intel', 'timers', 'target']);
+const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers', target:'Current target' });
 const IPC_MAIN = 'eye-of-zomm:overlays';
 const IPC_OVERLAY = 'eye-of-zomm:overlay';
 const RECOVERY_SHORTCUT = 'CommandOrControl+Shift+O';
@@ -20,7 +20,9 @@ const SESSION_ACTIONS = new Set([
     'timer:reset', 'timer:cancel', 'timer:delete', 'timer:create-spawn', 'timer:reset-swing',
     'timer:set-zone', 'timer:cancel-all', 'timer:set-swing-enabled', 'timer:set-swing-delay'
 ]);
-const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64] };
+const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64], target:[340, 260] };
+// Panels that are only as tall as what they show.
+const minimumHeight = id => id === 'timers' ? 36 : id === 'target' ? 60 : 160;
 // A small gold eye is embedded so the packaged tray never depends on build resources.
 const TRAY_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAATklEQVR4nGNgGAWjgObg6saw//gwTQwl2zJcGjkEpLFikiwixlBi5LBaQo5riVFHtAWkBN3gtIDiIKJ5JNMlmRJj0YDkarIMHQWjgCQAAOw009RU8GzvAAAAAElFTkSuQmCC';
 
@@ -88,7 +90,7 @@ function normalizePreferences(raw, displays) {
         const width = Math.min(SIZES[id][0], columnWidth);
         const height = Math.min(SIZES[id][1], rowHeight);
         const right = id === 'intel' || id === 'map';
-        const bottom = id === 'timers' || id === 'intel';
+        const bottom = id === 'timers' || id === 'intel' || id === 'target';
         // Fresh layouts keep the center clear. Each panel gets one corner;
         // saved positions are used directly and only clamped to live screens.
         const fallback = { x:primary.x + (right ? primary.width - margin - width : margin),
@@ -99,7 +101,7 @@ function normalizePreferences(raw, displays) {
             passThrough:saved.passThrough === true,
             backgroundOpacity:clamp(finite(saved.backgroundOpacity, 0.9), 0.15, 1),
             fontScale:clamp(finite(saved.fontScale, 1), 0.75, 1.75),
-            bounds:clampBounds(saved.bounds, displays, fallback, id === 'timers' ? 36 : 160)
+            bounds:clampBounds(saved.bounds, displays, fallback, minimumHeight(id))
         };
         if(id==='timers')panels[id].manualHeight=saved.manualHeight===true;
     });
@@ -178,7 +180,9 @@ class OverlayHost {
 
     displays() { return this.electron.screen.getAllDisplays(); }
     async initialize() {
-        this.preferences = normalizePreferences(await this.readPreferences(), this.displays());
+        const saved = await this.readPreferences();
+        this.starter = !saved?.panels; // Nothing chosen yet: the first Show brings up the two-panel layout.
+        this.preferences = normalizePreferences(saved, this.displays());
         for(const id of PANEL_IDS)if(!this.isPanelEnabled(id))this.featureSuspended.add(id);
         this.docksSuspended=!this.hasVisiblePanels()&&PANEL_IDS.some(id=>this.preferences.panels[id].dock);
         this.electron.ipcMain.handle(IPC_MAIN, (event, action, value) => this.handleMainRequest(event, action, value));
@@ -295,16 +299,23 @@ class OverlayHost {
             if(delta&&(!Number.isFinite(payload.deltaWidth)||!Number.isFinite(payload.deltaHeight)||Math.abs(payload.deltaWidth)>4000||Math.abs(payload.deltaHeight)>4000))throw new Error('Invalid overlay size.');
             const width=delta?current.width+payload.deltaWidth:payload.width,height=delta?current.height+payload.deltaHeight:payload.height;
             if(!Number.isFinite(width)||!Number.isFinite(height)||!delta&&(width<1||height<1||width>4000||height>4000))throw new Error('Invalid overlay size.');
-            const displays=this.displays();let bounds=clampBounds({...current,width:Math.round(width),height:Math.round(height)},displays,prefs.bounds,id==='timers'?36:160);
-            bounds=clampBounds({...bounds,x:edge.includes('w')?current.x+current.width-bounds.width:current.x,y:edge.includes('n')?current.y+current.height-bounds.height:current.y},displays,prefs.bounds,id==='timers'?36:160);
+            const displays=this.displays();let bounds=clampBounds({...current,width:Math.round(width),height:Math.round(height)},displays,prefs.bounds,minimumHeight(id));
+            bounds=clampBounds({...bounds,x:edge.includes('w')?current.x+current.width-bounds.width:current.x,y:edge.includes('n')?current.y+current.height-bounds.height:current.y},displays,prefs.bounds,minimumHeight(id));
             if(id==='timers'&&height!==current.height)prefs.manualHeight=true;
             this.updateDocking(id,bounds);this.scheduleSave();return{ok:true,bounds:clone(prefs.bounds)};
         }
         if (action === 'content-height') {
-            if (id !== 'timers' || typeof payload !== 'number' || !Number.isFinite(payload) || payload < 36 || payload > 2400) throw new Error('Invalid timer content height.');
+            if (!['timers', 'target'].includes(id) || typeof payload !== 'number' || !Number.isFinite(payload) || payload < 36 || payload > 2400) throw new Error('Invalid timer content height.');
+            if (id === 'target') { this.targetContentHeight = Math.min(1200,Math.max(60,Math.ceil(payload))); this.fitTargetWindow(); return {ok:true}; }
             this.timerContentHeight = Math.min(1200,Math.ceil(payload)); this.fitTimerWindow(); return {ok:true};
         }
         if (action === 'show-main') { this.showMain(); return { ok:true }; }
+        // Current target opens the detailed panels it summarizes.
+        if (action === 'toggle-panel') {
+            if (id !== 'target' || !['intel', 'parse'].includes(payload)) throw new Error('Unknown overlay panel.');
+            await this.control('toggle', payload);
+            return this.getState(id);
+        }
         if (['hide', 'lock', 'pass-through', 'opacity', 'font-scale'].includes(action)) {
             await this.control(action, id, payload);
             return this.getState(id);
@@ -335,7 +346,7 @@ class OverlayHost {
         if (this.windows.has(id)) return this.windows.get(id);
         const prefs = this.preferences.panels[id];
         const win = new this.electron.BrowserWindow({
-            ...prefs.bounds, minWidth:260, minHeight:id === 'timers' ? 36 : 160, maxWidth:1200, maxHeight:1200,
+            ...prefs.bounds, minWidth:260, minHeight:minimumHeight(id), maxWidth:1200, maxHeight:1200,
             title:`Eye of Zomm — ${PANEL_NAMES[id]}`, frame:false, transparent:true,
             backgroundColor:'#00000000', autoHideMenuBar:true, show:false,
             skipTaskbar:true, alwaysOnTop:true, hasShadow:false,
@@ -393,13 +404,13 @@ class OverlayHost {
                     clearTimeout(this.nativeMoveTimers.get(id));
                     const timer=setTimeout(()=>{this.nativeMoveTimers.delete(id);this.finishPanelMove(id,{cancel:true});},250);
                     timer.unref?.();this.nativeMoveTimers.set(id,timer);
-                }else{prefs.bounds=clampBounds(current,displays,prefs.bounds,id==='timers'?36:160);this.scheduleSave();}
+                }else{prefs.bounds=clampBounds(current,displays,prefs.bounds,minimumHeight(id));this.scheduleSave();}
                 return;
             }
             // Native move/resize notifications can be duplicated. A same-size
             // resize is not a request to magnet back to the previous dock.
             if(sameSize)return;
-            let bounds=clampBounds(current,displays,prefs.bounds,id==='timers'?36:160);
+            let bounds=clampBounds(current,displays,prefs.bounds,minimumHeight(id));
             this.updateDocking(id,bounds,{snap:!prefs.locked&&!prefs.passThrough});
             this.scheduleSave();
         };
@@ -494,6 +505,8 @@ class OverlayHost {
     async control(action, panel, value) {
         if (this.disposed) throw new Error('Overlays have closed.');
         const all = ['cycle-all', 'show-all', 'hide-all', 'unlock-all', 'restore-mouse', 'reset-layout'];
+        if (action === 'two-panel' || (action === 'cycle-all' && this.starter && !this.hasVisiblePanels())) { this.twoPanelLayout(); this.broadcast(); await this.save(); return this.getState(); }
+        this.starter = false;
         if (action === 'show-main') { this.showMain(); return this.getState(); }
         if (action === 'auto-hide') {
             if (typeof value !== 'boolean') throw new Error('Invalid auto-hide setting.');
@@ -511,6 +524,8 @@ class OverlayHost {
             for(const id of PANEL_IDS)this.cancelPanelMove(id);
             const defaults = normalizePreferences({}, this.displays());
             const cycleMode=action==='cycle-all'?globalOverlayMode(this.getState().panels):null;
+            // Hiding and showing everything brings back the panels you had, not all of them.
+            if((action==='hide-all'||cycleMode==='locked')&&this.hasVisiblePanels())this.shownBefore=PANEL_IDS.filter(id=>this.preferences.panels[id].visible);
             if(action==='hide-all'||cycleMode==='locked')this.docksSuspended=true;
             if(action==='show-all'||cycleMode==='hidden')this.docksSuspended=false;
             if(action==='reset-layout')this.docksSuspended=false;
@@ -519,7 +534,8 @@ class OverlayHost {
                 const prefs = this.preferences.panels[id];
                 if(action==='show-all'||cycleMode)this.featureSuspended.delete(id);
                 if (cycleMode) {
-                    prefs.visible=cycleMode!=='locked';
+                    if(cycleMode==='locked')prefs.visible=false;
+                    else if(cycleMode==='hidden')prefs.visible=!this.shownBefore?.length||this.shownBefore.includes(id);
                     if (cycleMode!=='locked') prefs.locked=cycleMode==='unlocked';
                     if (cycleMode==='hidden') prefs.passThrough=false;
                 }
@@ -559,6 +575,29 @@ class OverlayHost {
         return this.getState();
     }
 
+    // Everything important on one monitor: Triggers on the left edge of the game,
+    // Current target on the right. The first thing a new player sees.
+    twoPanelLayout() {
+        this.starter = false; this.docksSuspended = false;
+        const displays = this.displays(), screen = displays[0]?.workArea || { x:0, y:0, width:1280, height:720 };
+        const game = this.gameBounds, area = game ? boundsArea(game, displays) || screen : screen;
+        const left = Math.max(area.x, game?.x ?? area.x), right = Math.min(area.x + area.width, game ? game.x + game.width : Infinity), top = Math.max(area.y, game?.y ?? area.y);
+        const width = clamp(Math.round((right - left) * 0.18), 280, 340), y = top + Math.round((Math.min(area.y + area.height, game ? game.y + game.height : Infinity) - top) * 0.14);
+        for (const id of PANEL_IDS) {
+            const prefs = this.preferences.panels[id];
+            this.cancelPanelMove(id); delete prefs.dock;
+            prefs.visible = (id === 'timers' || id === 'target') && this.isPanelEnabled(id);
+            if (prefs.visible) {
+                this.featureSuspended.delete(id);
+                prefs.locked = false; prefs.passThrough = false; if (id === 'timers') prefs.manualHeight = false;
+                prefs.bounds = clampBounds({ x:id === 'timers' ? left + 16 : right - 16 - width, y, width, height:SIZES[id][1] }, displays, prefs.bounds, minimumHeight(id));
+                this.recoverPanel(id);
+            }
+            this.apply(id);
+        }
+    }
+    setGameBounds(bounds) { this.gameBounds = bounds && bounds.width >= 400 && bounds.height >= 300 ? { ...bounds } : this.gameBounds || null; }
+
     apply(id) {
         if(!this.isPanelEnabled(id)||this.featureSuspended.has(id)){const win=this.windows.get(id);if(win&&!win.isDestroyed())win.destroy();return;}
         const prefs = this.preferences.panels[id];
@@ -576,6 +615,18 @@ class OverlayHost {
         if (Object.keys(prefs.bounds).some(key => current[key] !== prefs.bounds[key])) {const wasSync=this.dockingSync;this.dockingSync=true;try{win.setBounds(prefs.bounds);}finally{this.dockingSync=wasSync;}}
         if (!prefs.visible || this.hiddenForFocus()) win.hide();
         else if (this.ready.has(id)) win.showInactive();
+    }
+
+    // As tall as its content, but never pushed off the bottom of the screen while
+    // there is still a useful amount of room below it.
+    fitTargetWindow() {
+        const prefs = this.preferences?.panels.target;
+        if (!prefs || !this.targetContentHeight || !this.isPanelEnabled('target') || this.featureSuspended.has('target') || this.docksSuspended || this.moveGestures.size) return;
+        const area = boundsArea(prefs.bounds, this.displays()), room = area ? area.y + area.height - prefs.bounds.y : Infinity;
+        const height = Math.min(this.targetContentHeight, Math.max(200, room));
+        if (height === prefs.bounds.height) return;
+        this.updateDocking('target', clampBounds({ ...prefs.bounds, height }, this.displays(), prefs.bounds, minimumHeight('target')), { snap:false, maintain:true });
+        this.scheduleSave();
     }
 
     fitTimerWindow() {
@@ -635,7 +686,7 @@ class OverlayHost {
         for(const id of PANEL_IDS)this.cancelPanelMove(id);
         for (const id of PANEL_IDS) {
             const prefs = this.preferences.panels[id];
-            prefs.bounds = clampBounds(prefs.bounds, this.displays(), prefs.bounds, id === 'timers' ? 36 : 160);
+            prefs.bounds = clampBounds(prefs.bounds, this.displays(), prefs.bounds, minimumHeight(id));
             this.apply(id);
         }
         this.pruneDocks({includeHidden:this.docksSuspended});

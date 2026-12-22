@@ -20,7 +20,9 @@ const color = value => /^#[0-9a-f]{6}$/i.test(String(value || '')) ? value : '';
 function normalizeBoardPreferences(raw) {
     const displayId = Number(raw?.displayId);
     return { schemaVersion:1, enabled:raw?.enabled === true, displayId:Number.isSafeInteger(displayId) ? displayId : null,
-        fontScale:Math.max(0.75, Math.min(2, Number(raw?.fontScale) || 1)) };
+        fontScale:Math.max(0.75, Math.min(2, Number(raw?.fontScale) || 1)),
+        // Alerts over the game: auto = while the board is off.
+        bannerMode:['auto', 'always', 'off'].includes(raw?.bannerMode) ? raw.bannerMode : 'auto' };
 }
 
 function displayLabel(display, index) {
@@ -36,6 +38,12 @@ function effects(list, limit) {
         kind:text(effect.kind, 16), harmful:effect.harmful === true, alternatives:(Array.isArray(effect.alternatives) ? effect.alternatives : []).slice(0, 4).map(name => text(name, 80)) }));
 }
 
+// Your own "Charm: <pet>" count-up says what the pet bar already shows. Same rule
+// as isPetTimer in app/combat-sections.js.
+function isPetTimer(timer, pet) {
+    return Boolean(timer?.countUp && pet?.status === 'active' && pet.name && /charm|pet/i.test(String(timer.label || '')) && String(timer.label).toLowerCase().includes(String(pet.name).toLowerCase()));
+}
+
 function boardSnapshot(snapshot, now = Date.now()) {
     const session = snapshot?.session || {};
     const timers = session.timers || {};
@@ -44,7 +52,7 @@ function boardSnapshot(snapshot, now = Date.now()) {
     return {
         at:now, available:Boolean(snapshot), character:text(session.character, 80), zone:text(session.zone, 120),
         alerts:(timers.alerts || []).slice(-8).map(alert => ({ id:text(alert.id, 100), label:text(alert.label), count:Math.max(1, Math.round(number(alert.count))), createdAt:number(alert.createdAt), expiresAt:number(alert.expiresAt) })),
-        timers:(timers.timers || []).filter(timer => timer.visible !== false && timer.status !== 'ended').slice(0, MAX_TIMERS).map(timer => ({
+        timers:(timers.timers || []).filter(timer => timer.visible !== false && timer.status !== 'ended' && !isPetTimer(timer, session.fight?.petState)).slice(0, MAX_TIMERS).map(timer => ({
             id:text(timer.id, 100), label:text(timer.label), status:timer.status === 'paused' ? 'paused' : 'running',
             durationMs:number(timer.durationSeconds) * 1000, remainingMs:number(timer.remainingMs), countUp:timer.countUp === true,
             warningMs:number(timer.warningSeconds) * 1000, lowMs:number(timer.lowSeconds ?? 5) * 1000,
@@ -76,8 +84,8 @@ function boardSnapshot(snapshot, now = Date.now()) {
 }
 
 class AlertBoardHost {
-    constructor({ electron, origin, getMainWindow, showMain, sendCommand, readPreferences, writePreferences, warn = console.warn, now = Date.now }) {
-        Object.assign(this, { electron, origin, getMainWindow, showMain, sendCommand, readPreferences, writePreferences, warn, now });
+    constructor({ electron, origin, getMainWindow, showMain, sendCommand, readPreferences, writePreferences, warn = console.warn, now = Date.now, onState = () => {} }) {
+        Object.assign(this, { onState, electron, origin, getMainWindow, showMain, sendCommand, readPreferences, writePreferences, warn, now });
         this.preferences = normalizeBoardPreferences({});
         this.window = null; this.ready = false; this.state = boardSnapshot(null, now()); this.disposed = false;
         this.writeQueue = Promise.resolve(); this.shortcutRegistered = false;
@@ -135,8 +143,9 @@ class AlertBoardHost {
                 next.displayId = value.displayId;
             }
             if (value.fontScale !== undefined) next.fontScale = value.fontScale;
+            if (value.bannerMode !== undefined) next.bannerMode = value.bannerMode;
             this.preferences = normalizeBoardPreferences(next);
-            this.place(); await this.save();
+            this.place(); this.push(); await this.save();
             return this.getControlState();
         }
         if (action === 'test') { this.flashTest(); return this.getControlState(); }
@@ -179,7 +188,10 @@ class AlertBoardHost {
     markUnavailable() { this.state = { ...boardSnapshot(null, this.now()), alerts:[] }; this.push(); }
 
     payload() { return { ...this.state, fontScale:this.preferences.fontScale, shortcut:ACK_SHORTCUT.replace('CommandOrControl', 'Ctrl') }; }
-    push() { const win = this.window; if (win && !win.isDestroyed() && this.ready) win.webContents.send(STATE_EVENT, this.payload()); }
+    // The board is on and its monitor is connected.
+    boardShown() { return Boolean(this.preferences.enabled && this.targetDisplay()); }
+    bannerWanted() { return this.preferences.bannerMode === 'always' || (this.preferences.bannerMode === 'auto' && !this.boardShown()); }
+    push() { try { this.onState(this.state, { fontScale:this.preferences.fontScale }); } catch (error) { this.warn(error); } const win = this.window; if (win && !win.isDestroyed() && this.ready) win.webContents.send(STATE_EVENT, this.payload()); }
 
     place() {
         if (this.disposed) return;

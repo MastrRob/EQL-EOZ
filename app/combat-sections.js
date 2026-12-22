@@ -22,6 +22,12 @@ function row(effect, { name = effect.name, note = '', tone = 'mine' } = {}) {
         title:effect.ambiguous && effect.alternatives?.length ? `One of: ${effect.alternatives.join(', ')}` : effect.name };
 }
 
+// Your own "Charm: <pet>" count-up trigger says what the pet bar already shows, so
+// it is not drawn while the bar is up. The trigger itself keeps working.
+export function isPetTimer(timer, pet) {
+    return Boolean(timer?.countUp && pet?.status === 'active' && pet.name && /charm|pet/i.test(String(timer.label || '')) && key(timer.label).includes(key(pet.name)));
+}
+
 export function petBar(state, elapsed = 0, charm = null) {
     if (!state?.name) return null;
     const kind = state.kind === 'summoned' ? 'Summoned pet' : 'Charmed pet';

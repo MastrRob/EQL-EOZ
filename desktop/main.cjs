@@ -37,6 +37,8 @@ const { createObservationStartup } = require('./drop-observation-startup.cjs');
 const { IconFinderHost } = require('./icon-finder-host.cjs');
 const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { AlertBoardHost } = require('./alert-board-host.cjs');
+const { AlertBannerHost } = require('./alert-banner-host.cjs');
+const { screenBounds } = require('./screen-bounds.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
 const { GameSpellStore } = require('./game-spells.cjs');
@@ -81,6 +83,7 @@ let appUpdater = null;
 let overlayHost = null;
 let gameFocusWatcher = null;
 let alertBoardHost = null;
+let alertBannerHost = null;
 let spellCatalog = null;
 let spellBook = null;
 let gameSpells = null;
@@ -1385,10 +1388,13 @@ async function bootstrap() {
     });
     await overlayHost.initialize();
     // Hide overlays while another app is in front (Settings → Native overlays).
-    gameFocusWatcher = new GameFocusWatcher({ onChange:focused => overlayHost?.setGameFocus(focused), warn:message => console.warn(message) });
+    gameFocusWatcher = new GameFocusWatcher({ onChange:focused => { overlayHost?.setGameFocus(focused); alertBannerHost?.setGameFocus(focused); },
+        onGameBounds:bounds => { overlayHost?.setGameBounds(screenBounds(electron.screen, bounds)); alertBannerHost?.setGameBounds(bounds); }, warn:message => console.warn(message) });
     gameFocusWatcher.start();
     // Opaque full-screen alert board on a chosen monitor (Settings → Alert board).
-    alertBoardHost = new AlertBoardHost({ electron, origin:`http://${HOST}:${port}`, getMainWindow:() => windowRef, showMain:showMainWindow,
+    alertBannerHost = new AlertBannerHost({ electron, origin:`http://${HOST}:${port}`, isWanted:() => Boolean(alertBoardHost?.bannerWanted()) });
+    alertBannerHost.initialize();
+    alertBoardHost = new AlertBoardHost({ electron, onState:(state, options) => alertBannerHost?.update(state, options), origin:`http://${HOST}:${port}`, getMainWindow:() => windowRef, showMain:showMainWindow,
         sendCommand:command => overlayHost?.sendSessionCommand(command),
         readPreferences:() => readJson(alertBoardPreferencesPath(), {}), writePreferences:preferences => atomicWriteJson(alertBoardPreferencesPath(), preferences),
         warn:message => console.warn(message) });
@@ -1655,7 +1661,7 @@ app.on('before-quit', event => {
             quitting=false;rendererDrain.resume();
             dialog.showErrorBox('Eye of Zomm could not save pending changes','The app has been left open. Check available disk space and try closing it again.');return;
         }
-        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();alertBoardHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
+        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();alertBoardHost?.dispose();alertBannerHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
         try { server?.close(); } catch {}
         await Promise.allSettled([datasetVault?.dispose(),profilePreferences?.idle(),windowPlacement?.dispose(),configWriteQueue,overlayHost?.writeQueue,captureHost?.dispose(),wikiHost?.client.persistChain,characterRepository?.close(),characterStorage?.close(),observationHost?.close()]);
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();

@@ -6,7 +6,7 @@ import { mountTravel } from './travel-planner.js';
 import { drawRecaps } from './combat-review.js';
 import { mountPlanningWorkspace } from './planning-workspace.js';
 import { mountAmplificationPreview } from './amplification-preview.js';
-import { itemKey } from './gear-comparison.js';
+import { itemKey, signed } from './gear-comparison.js';
 import { EQLogParser } from './parser.js';
 import { defaultBrowseEra } from './contribution-era.js';
 import {frameLogLines} from './log-line-buffer.js';
@@ -46,6 +46,7 @@ import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
 import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
+import { lootVerdict, sortLoot } from './target-panel.js';
 import { gameCatalogSpells } from './spell-catalog-core.js';
 import { createMapDataLoader } from './map-overlay-data.js';
 import { createTimerAlerts } from './timer-alerts.js';
@@ -988,6 +989,35 @@ function upgradesFirst(items) {
     };
     return items.map((item,index) => ({item,index,rank:rank(item)})).sort((a,b) => a.rank - b.rank || a.index - b.index).map(row => row.item);
 }
+// What the mob you are fighting drops, with one verdict per item, for the
+// Current target overlay. Worked out once per mob and gear state.
+let targetCardKey = '', targetCardValue = null;
+function targetCard(s) {
+    const name = overlaySession.getFight?.().fight?.target;
+    if (!name || !featureEnabled('npcIntel')) return null;
+    const profile = effectiveProfile(s);
+    const context = JSON.stringify([name,s.zone,pack.meta?.manifestVersion || pack.meta?.version || '',planning.plans.revision,planning.plans.scopeRevision,settings.itemTier,settings.itemAmplified,settings.era,profile.classes]);
+    if (context === targetCardKey) return targetCardValue;
+    targetCardKey = context;
+    const npc = npcRecordForName(name, s.zone);
+    if (!npc || (npc.zone && zoneKey(npc.zone) !== zoneKey(s.zone))) return targetCardValue = { name, found:false };
+    const loot = npcLoot(npc,knownDropsForNpc(npc).filter(item => eraAllowed(item.era)));
+    const items = loot.label ? loot.items.filter(item => !isSpellScroll(item.name)) : loot.items;
+    const stars = new Set(planning.plans.get().stars);
+    // A mob first seen in the log has no level of its own; the wiki entry does.
+    const known = pack.npcs.find(entry => entry.avgLevel && npcNameKey(entry.name) === npcNameKey(npc.name) && zoneKey(entry.zone) === zoneKey(s.zone));
+    let compared = false;
+    const drops = items.map(item => {
+        const best = planning.plans.compare(item,Number(settings.itemTier)||0,settings.itemAmplified===true)[0];
+        if (best) compared = true;
+        return { name:String(item.name || '').slice(0,120), wanted:stars.has(itemKey(item.name)) || planning.needed(item), usable:!profile.classes.length || itemMatchesProfile(item,profile),
+            verdict:lootVerdict(best), slots:(item.slots || []).slice(0,3).join(', ').slice(0,60),
+            gain:best?.gain ? `${signed(best.gain.change,best.gain.key)} ${best.gain.key}` : '', loss:best?.loss ? `${signed(best.loss.change,best.loss.key)} ${best.loss.key}` : '' };
+    });
+    const gearKnown = compared || planning.plans.classes.length > 0;
+    return targetCardValue = { name, found:true, compared:gearKnown, level:Math.round(Number(npc.avgLevel || known?.avgLevel) || 0), named:isNamedSource(npc.name), known:drops.length, spellLabel:String(loot.label || '').slice(0,60),
+        drops:sortLoot(drops.map(drop => ({ ...drop, verdict:drop.usable ? drop.verdict : 'skip' }))).slice(0,8) };
+}
 function overlaySessionSnapshot() {
     planning.sync();
     const s = state();
@@ -1026,7 +1056,7 @@ function overlaySessionSnapshot() {
     };});
     const selected = focusedIntelTarget && zoneKey(focusedIntelTarget.zone) === zoneKey(s.zone) ? focusedIntelTarget : null;
     const navigation = activeRoute?.status === 'ready' && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? viewerApi()?.overlayNavigation?.() : null;
-    return { character:s.character, zone:s.zone, crawl, logStatus:bridgeInfo?.logExists ? 'Following selected log' : 'Waiting for log',
+    return { character:s.character, zone:s.zone, crawl, target:targetCard(s), logStatus:bridgeInfo?.logExists ? 'Following selected log' : 'Waiting for log',
         parse:featureEnabled('combat')?compactParseSnapshot(s):null, intel:{ npcs, revision:planning.plans.revision,zone:s.zone, crawlEnabled:crawl.enabled, myClassOnly:Boolean(settings.intelMyClassOnly), itemTier:Number(settings.itemTier) || 0, itemAmplified:settings.itemAmplified===true, canRoute,
             packVersion:pack.meta?.manifestVersion || pack.meta?.version || '', profileKey:JSON.stringify([profile.classes.slice().sort(),settings.itemTier,settings.itemAmplified,settings.era,planning.plans.scopeRevision]),
             focusedNpcId:selected?.id || '', focusSequence:intelFocusSequence },
