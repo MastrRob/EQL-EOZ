@@ -266,16 +266,25 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightSequence:() => fight.sequence,
         fightPet:() => fight.petName(),
         getFight:() => fight.snapshot(now()),
+        // A long charm can be older than the first log read: look further back
+        // once, unless a pet is already known.
+        learnPetFrom(log) {
+            if (disposed || fight.petName()) return fight.petName();
+            const past = new FightTracker({ now });
+            for (const line of String(log || '').split(/\r?\n/)) if (line) past.learnPet(line, Date.parse(line.slice(1, 25)) || now());
+            if (!fight.petName() && past.pet) fight.pet = past.pet;
+            return fight.petName();
+        },
         consume(event, context) {
             if(!disposed&&context?.live){
                 try {onLiveEvent?.(event,context);}
                 catch {if(!journalWarning){journalWarning=true;notify('Some camp or trade details could not be recorded.');}}
             }
+            if (!disposed && context?.character) fight.setCharacter(context.character);
             if (!disposed && context?.live && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();
-                if (context.character) fight.setCharacter(context.character);
                 fight.consumeText(context.text, at); fight.consumeEvent(event, at);
-            }
+            } else if (!disposed && typeof context?.text === 'string') fight.learnPet(context.text, Number.isFinite(context.at) ? context.at : now());
             if(!availability.triggers||disposed)return;
             if (context?.live && availability.triggers && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();

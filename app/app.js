@@ -743,6 +743,8 @@ async function pollLog() {
                 try {
                     const outcome = consumeText(incoming, !data.reset);
                     requiresFullRender ||= outcome.requiresFullRender;
+                    // Started mid-charm: the charm may be further back than this read.
+                    if (data.reset && !overlaySession.fightPet()) void api('/api/log-tail').then(tail => overlaySession.learnPetFrom(tail?.text)).catch(() => {});
                 } catch (error) {
                     ({partialLine,discardingOversizedLogLine,observedLogCursor}=checkpoint);
                     throw error;
