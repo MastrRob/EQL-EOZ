@@ -217,3 +217,11 @@ the new upstream release and rebuild to keep the features.
   inventory export, takes every item effect's own limits from `spells_us.txt`, and finds the best focus set for the
   spells you cast. Procs are listed by damage, since proc rates are not in the files. It never changes the game.
 - Undo: branch `backup-pre-imports`.
+
+## Map floors
+
+- `app/map-floor.js`: the overlay map follows the ground from your feet instead of cutting a flat slice of ±25. Rooms and
+  slopes you can walk to stay bright however far they climb; stacked floors are a faint sketch. It works from the map's own
+  lines, so every zone has it. Dark map lines get a light version of their color.
+- Controls: **My floor** (the default), **All**, and **By height**, which brings back the slider and the ± box.
+- Undo: branch `backup-pre-floors`.
