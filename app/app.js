@@ -3225,6 +3225,7 @@ function applyDetectedClasses(next, before) {
 let primeWanted = false;
 function primeOverlaySession() {
     primeWanted = true;
+    if (featureEnabled('combat')) void api('/api/crit-history').then(history => { overlaySession.seedCrits(history); }).catch(() => {});
     if (!gameSpellCatalogReady) return;
     primeWanted = false;
     void api('/api/log-tail').then(tail => { overlaySession.prime(tail?.text); }).catch(() => {});
@@ -3300,6 +3301,7 @@ const loadGameSpellCatalog = () => api('/api/game-spells/catalog').then(data => 
     overlaySession.setSpellNames(data.classNames);
     gameSpellCatalog = true; gameSpellCatalogReady = true; if (primeWanted) primeOverlaySession(); return true;
 }).catch(() => false);
+for (const box of document.querySelectorAll('[data-crit-setting]')) { box.checked = overlaySession.critSettings()[box.dataset.critSetting]; box.addEventListener('change', () => overlaySession.setCritSetting(box.dataset.critSetting, box.checked)); }
 const spellTimerSettings = mountSpellTimerSettings({ session:overlaySession, api, onCatalog:(spells, info) => { if (!gameSpellCatalog) { overlaySession.setSpellCatalog(spells, info); gameSpellCatalogReady = true; if (primeWanted) primeOverlaySession(); } spellbookView.setWikiSpells(spells); } });
 void loadGameSpellCatalog();
 // Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.

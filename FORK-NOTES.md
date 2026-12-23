@@ -176,3 +176,13 @@ the new upstream release and rebuild to keep the features.
 - Quest steps were compiled from the EverQuest Legends Wiki, which every quest links to.
 - Mobs needed for the epics you follow get the watch ring, the item name on the map and an "Up:" notice.
 - Lockouts are the game's own replay timer lines, not a guessed reset day.
+
+## Crits window
+
+- `app/crit-tracker.js`: every hit and heal of yours is counted per attack, not only the tagged ones. A crit gets its own
+  row when it is in the top fifth for that attack; the rest share one "Smaller" line. Rows stay 20 seconds.
+- `desktop/crit-history.cjs` (`/api/crit-history`) counts the whole log once at startup, so the usual rate is known at once.
+- Records per character are saved (`eye-of-zomm-crits-v1`) and survive a cleared log. A beaten record (after 10 crits of
+  that attack) is shown and said at most once a minute. Settings: "Crits overlay" has switches for that and for pet crits.
+- Click the top line for rate, average crit and best per attack; it closes when the next fight starts.
+- Undo: branch `backup-pre-crits`.

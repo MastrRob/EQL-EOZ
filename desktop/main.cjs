@@ -87,6 +87,7 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let positionReader = null;
 let mobReader = null;
+const critHistory = new (require('./crit-history.cjs').CritHistory)();
 const logJournal = new (require('./log-journal.cjs').LogJournal)();
 let alertBoardHost = null;
 let alertBannerHost = null;
@@ -1081,6 +1082,14 @@ async function requestHandler(req, res) {
             const logPath = await resolveLogPath().catch(() => '');
             if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
             try { return sendJson(res, 200, await logJournal.read(logPath)); }
+            catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
+        }
+        // Your hits and crits per attack, counted from the whole log (the Crits panel).
+        if (pathname === '/api/crit-history') {
+            if (!featureEnabled('combat')) return sendJson(res, 403, { code:'feature-disabled', error:'Combat is disabled in Settings.' });
+            const logPath = await resolveLogPath().catch(() => '');
+            if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
+            try { return sendJson(res, 200, { character:/^eqlog_([^_]+)_/i.exec(path.basename(logPath))?.[1] || '', ...await critHistory.read(logPath) }); }
             catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
         }
         // Your casts from the log: count, last cast and highest rank per spell.
