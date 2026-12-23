@@ -372,6 +372,7 @@ class OverlayHost {
         });
         this.windows.set(id, win);
         if(id==='map')win.webContents.session.webRequest.onBeforeRequest({urls:['<all_urls>']},(details,callback)=>callback({cancel:!allowMapRequest(details,this.origin)}));
+        if (id === 'map' && this.mapHiddenFromCapture) win.setContentProtection?.(true);
         win.setAlwaysOnTop(true, 'screen-saver');
         win.setIgnoreMouseEvents(prefs.passThrough, { forward:true });
         win.webContents.setWindowOpenHandler(() => ({ action:'deny' }));
@@ -662,6 +663,11 @@ class OverlayHost {
         const main = this.getMainWindow();
         if (!main || main.isDestroyed()) throw new Error('The main window is unavailable.');
         main.webContents.send('eye-of-zomm:overlay-command', { panel:'timers', action, payload:jsonObject(payload, MAX_COMMAND_BYTES) });
+    }
+    setMapHiddenFromCapture(hidden) {
+        this.mapHiddenFromCapture = hidden === true;
+        const win = this.windows.get('map');
+        if (win && !win.isDestroyed()) win.setContentProtection?.(this.mapHiddenFromCapture);
     }
     hiddenForFocus() { return Boolean(this.preferences?.autoHideUnfocused) && !this.gameFocused && this.moveGestures.size === 0; }
     setGameFocus(focused) {
