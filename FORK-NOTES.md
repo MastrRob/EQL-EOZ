@@ -193,3 +193,15 @@ the new upstream release and rebuild to keep the features.
   or below you) and ahead of mob names. Before, names further than the floor slice (25 units) were hidden.
 - `app/zone-identity.js`: 16 more of the game's own zone names (both Guks, the Karanas, Cazic-Thule, Greater Faydark...)
   find their zone, so their map, mobs and drops load. Cabilis uses the redrawn `cabeast` map.
+
+## Travel
+
+- **Travel** screen (`app/travel-view.js`, `app/travel-routes.js`, `/api/travel`): a map of how the zones connect, a search
+  (nicknames work: "kc", "lguk"), and the quickest route. It replaces the small "Zone travel" list on the Live Map.
+- Port spells, their class levels and landing zones come from the game's `spells_us.txt` (`ports` in
+  `desktop/game-spells.cjs`), so patches are picked up. A class you leveled but are not playing counts as a ritual; a druid
+  or wizard in your group can be ticked. "Bring everyone" leaves out self-only spells.
+- `desktop/travel-log.cjs` learns where Gate and Origin take you, and your level, from the log.
+- The overlay map says the next step and rings the exit to take in gold.
+- `CLOSED` in `travel-routes.js` lists Velious. Empty it when Velious opens, and give the zones a place in `PLACES`.
+- Undo: branch `backup-pre-travel`.

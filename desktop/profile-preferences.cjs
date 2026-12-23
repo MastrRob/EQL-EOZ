@@ -22,7 +22,8 @@ const PREFERENCE_KEYS = Object.freeze([
     'eye-of-zomm-watch-v1',
     'eye-of-zomm-respawns-v1',
     'eye-of-zomm-goals-v1',
-    'eye-of-zomm-crits-v1'
+    'eye-of-zomm-crits-v1',
+    'eye-of-zomm-travel-v1'
 ]);
 const arrayPreferences = new Set(['eye-of-zomm-watch-v1', 'eql-eye-of-zomm-ocr-areas-v1', 'eql-eye-of-zomm-contribution-filters-v1']);
 const MAX_VALUE_LENGTH = 5 * 1024 * 1024;
