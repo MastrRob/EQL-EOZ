@@ -143,7 +143,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
     const engine = new TimerEngine({ now, state:saved });
     // Automatic spell timers and session stats read the same live lines.
     const spells = new SpellTracker({ now, storage }), stats = new SessionStats({ now });
-    const fight = new FightTracker({ now }), classes = new ClassTracker({ storage }), defense = new DefenseTracker({ now }), crits = new CritTracker({ now });
+    const fight = new FightTracker({ now }), classes = new ClassTracker({ storage }), defense = new DefenseTracker({ now }), crits = new CritTracker({ now, storage }); let recordAt = -Infinity;
     function classesChanged(before) {
         const next = classes.snapshot();
         try { onClasses(next, before); } catch { /* A screen that cannot refresh does not stop the log. */ }
@@ -274,7 +274,10 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightPet:() => fight.petName(),
         getFight:() => fight.snapshot(now()),
         getCrits:() => crits.snapshot(),
-        resetCrits:() => crits.reset(),
+        resetCrits:() => crits.resetFight(),
+        seedCrits(history) { crits.seed(history); void publish(); },
+        critSettings:() => ({ ...crits.settings }),
+        setCritSetting(name, on) { const result = crits.set(name, on); void publish(); return result; },
         getClasses:() => classes.snapshot(),
         setSpellNames(entries) { classes.setSpellNames(entries); },
         // Your choice in the class picker: exact, like a /who line.
@@ -313,7 +316,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             }
             if (!disposed && context?.character) {
                 const known = classes.character;
-                fight.setCharacter(context.character); classes.setCharacter(context.character);
+                fight.setCharacter(context.character); if (crits.setCharacter(context.character)) recordAt = -Infinity; classes.setCharacter(context.character);
                 if (known !== classes.character && classes.classes.length) classesChanged({ classes:[], race:'', complete:false, source:'' });
             }
             if (!disposed && typeof context?.text === 'string') {
@@ -323,7 +326,10 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (!disposed && context?.live && typeof context.text === 'string') {
                 const at = Number.isFinite(context.at) ? context.at : now();
                 fight.consumeText(context.text, at); fight.consumeEvent(event, at);
-                defense.consumeText(context.text, at); defense.consumeEvent(event, at); crits.consume(context.text, at);
+                defense.consumeText(context.text, at); defense.consumeEvent(event, at);
+                const crit = crits.consume(context.text, at, { isPet:name => fight.isPet(name) });
+                // A record you had to beat: shown with the timers and said, once a minute at most.
+                if (crit?.record && crits.settings.records && at - recordAt >= 60000) { recordAt = at; engine.announce({ id:'zomm-crit-record', label:`New best ${crit.what}: ${crit.amount.toLocaleString()}`, speech:`New best ${crit.what}, ${crit.amount}`, seconds:8 }); scheduleFlush(); }
             } else if (!disposed && typeof context?.text === 'string') fight.learnPet(context.text, Number.isFinite(context.at) ? context.at : now());
             if(!availability.triggers||disposed)return;
             if (context?.live && availability.triggers && typeof context.text === 'string') {
