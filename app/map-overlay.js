@@ -31,7 +31,7 @@ export function drawMapPlayerMarker(context,point,heading){
     else context.arc(point.x,point.y,5,0,Math.PI*2);
     context.fill();context.stroke();
 }
-const mapNpcColor = npc => npc.selected?'#fff0ad':npc.raidInstance?'#e79b9b':npc.upgrade?'#86dca0':'#d8b75c';
+const mapNpcColor = npc => npc.live&&!npc.upgrade?MOB_COLORS[npc.color]||'#eef2f7':npc.selected?'#fff0ad':npc.raidInstance?'#e79b9b':npc.upgrade?'#86dca0':'#d8b75c';
 // "4m" since you last killed it; blank once it is old news.
 export const killedAgo = (at,now=Date.now()) => { const minutes=(now-Number(at))/60000; return Number(at)>0&&minutes>=0&&minutes<60?minutes<1?'just killed':`killed ${Math.floor(minutes)}m ago`:''; };
 // Where you have walked, thinned to one point every few steps.
@@ -42,15 +42,25 @@ export function addTrailPoint(trail,location,{step=8,jump=300,limit=500}={}){
     trail.push({x:location.x,y:location.y,z:location.z,start:!last||distance>jump});if(trail.length>limit)trail.splice(0,trail.length-limit);
     return trail;
 }
+// With live mobs showing, a hollow ring is only the usual spot; solid dots are really there.
 export function drawMapNpcMarker(context,npc){
-    context.save();context.globalAlpha=npc.defeated===true ? .42 : 1;context.fillStyle=mapNpcColor(npc);
-    context.beginPath();context.arc(npc.screen.x,npc.screen.y,npc.selected?5:3,0,Math.PI*2);context.fill();context.restore();
+    context.save();context.globalAlpha=npc.defeated===true||npc.track==='away' ? .42 : 1;context.fillStyle=context.strokeStyle=mapNpcColor(npc);
+    context.beginPath();context.arc(npc.screen.x,npc.screen.y,npc.selected?5:3,0,Math.PI*2);if(npc.hollow){context.lineWidth=1.2;context.stroke();}else context.fill();context.restore();
 }
 export function drawMapNpcLabel(context,label,fontScale=1){
-    context.save();context.globalAlpha=label.defeated===true ? .42 : 1;context.fillStyle=mapNpcColor(label);context.fillText(label.text,label.x,label.y);
+    context.save();context.globalAlpha=label.defeated===true||label.track==='away' ? .42 : 1;context.fillStyle=mapNpcColor(label);context.fillText(label.text,label.x,label.y);
     if(label.defeated===true){context.strokeStyle=context.fillStyle;context.lineWidth=Math.max(1,fontScale);context.beginPath();context.moveTo(label.x,label.y+label.height*.45);context.lineTo(label.x+label.width,label.y+label.height*.45);context.stroke();}
     context.restore();
 }
+// The same colors the game uses for how tough a mob is to you.
+const MOB_COLORS={red:'#f4574d',yellow:'#f4e04a',white:'#eef2f7',blue:'#5a86ff',lightblue:'#4fdce6',green:'#57c96a',gray:'#8d97a5'};
+export function drawLiveMob(context,mob){
+    const {x,y}=mob.screen;context.save();context.fillStyle=MOB_COLORS[mob.color]||'#eef2f7';context.strokeStyle='#07101a';context.lineWidth=1;
+    context.beginPath();context.arc(x,y,mob.named?4.5:3,0,Math.PI*2);context.fill();context.stroke();
+    if(mob.named){context.strokeStyle=mob.upgrade?'#86dca0':'#d8b75c';context.lineWidth=1.6;context.beginPath();context.arc(x,y,8,0,Math.PI*2);context.stroke();}
+    context.restore();
+}
+export const liveMobName=mob=>mob?.name?`${mob.name}${mob.sure?'':'?'}`:'';
 export function mapBounds(lines) {
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for (const line of lines || []) for (const index of [0,3]) { minX=Math.min(minX,line[index]);maxX=Math.max(maxX,line[index]);minY=Math.min(minY,line[index+1]);maxY=Math.max(maxY,line[index+1]); }
@@ -173,7 +183,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     const crawlLabel=document.createElement('label');crawlLabel.className='native-map-crawl';crawlLabel.title='Mark defeated monsters during this crawl';
     const crawlInput=document.createElement('input');crawlInput.type='checkbox';crawlInput.dataset.mapCrawl='1';crawlInput.setAttribute('aria-label','Crawl mode');crawlLabel.append(crawlInput,document.createTextNode('Crawl'));slice.append(crawlLabel);
     let data=null,session={},zone='',dataVersion=null,generation=0,disposed=false,follow=true,autoZ=true,lastKnownPlayerZ=null,sliceCenter=null,sliceTolerance=25,zoom=1,center={x:0,y:0},baseScale=1,drag=null,targets=[],mode='map',three=null,threeMode=null,modeSerial=0,visible=true,lastFocus='',pendingFocus=null,playerHeading=null;
-    const headingTracker=createMapHeadingTracker();let trail=[],query='';
+    const headingTracker=createMapHeadingTracker();let zoomed=false,trail=[],query='',liveMarks=[],mouse=null;
     const listeners=[],npcButtons=new Map();let headerCloseTimer=null;
     const listen=(node,event,callback,options)=>{node.addEventListener(event,callback,options);listeners.push(()=>node.removeEventListener(event,callback,options));};
     const headerKeyboardFocus=()=>header.matches(':focus-visible')||Boolean(header.querySelector(':focus-visible'));
@@ -191,8 +201,10 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         const bounds=mapBounds(data?.lines);
         if(resetCenter)center={x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2};
         const rect=canvas.getBoundingClientRect();baseScale=Math.min(rect.width/Math.max(1,bounds.maxX-bounds.minX+80),rect.height/Math.max(1,bounds.maxY-bounds.minY+80));
-        if(resetZoom)zoom=1;
+        if(resetZoom){zoom=closeZoom(rect);zoomed=zoom>1;}
     }
+    // While your position is live, open close in around you rather than on the whole zone.
+    function closeZoom(rect){return session.map?.live&&session.map?.location&&follow?Math.max(1,Math.min(12,Math.min(rect.width,rect.height)/900/baseScale)):1;}
     function release3D(){modeSerial++;three?.dispose();three=null;threeMode=null;$('.native-map-3d-status').textContent='';}
     function update3D(){
         canvas.hidden=mode!=='map';$('.native-map-npc-links').hidden=mode!=='map';$('.native-map-message').hidden=mode!=='map';$('.native-map-3d-stage').hidden=mode==='map';
@@ -235,19 +247,30 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         // The shell owns the user's background opacity. An opaque canvas fill
         // would hide the desktop even when that surrounding window is faded.
         context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);
+        // The first live position in a zone brings the view in close, unless you already zoomed.
+        if(!zoomed&&data&&player&&closeZoom(rect)>1){zoomed=true;if(zoom===1)zoom=closeZoom(rect);}
         if(follow&&player)center={x:player.x,y:player.y};const onFloor=z=>mapSliceContainsZ(z,activeZ,sliceTolerance);context.lineWidth=1;
+        // Live mobs can be on any floor, so sketch the other floors faintly behind this one.
+        if(Array.isArray(map.mobs)&&map.mobs.length){context.save();context.strokeStyle='#5c6b80';context.globalAlpha=.38;context.beginPath();for(const line of data?.lines||[]){if(onFloor(line[2])&&onFloor(line[5]))continue;const a=screen({x:line[0],y:line[1]},width,height),b=screen({x:line[3],y:line[4]},width,height);if((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height))continue;context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);}context.stroke();context.restore();}
         for(const line of data?.lines||[]){const clipped=clipMapSegmentToSlice({x:line[0],y:line[1],z:line[2]},{x:line[3],y:line[4],z:line[5]},activeZ,sliceTolerance);if(!clipped)continue;const a=screen(clipped[0],width,height),b=screen(clipped[1],width,height);if((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height))continue;context.strokeStyle=line[6]+line[7]+line[8]<90?'#8a98ac':`rgb(${line[6]},${line[7]},${line[8]})`;context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}
         if(map.route?.points?.length>1){context.strokeStyle='#f0d77f';context.lineWidth=3;for(let index=1;index<map.route.points.length;index++){const clipped=clipMapSegmentToSlice(map.route.points[index-1],map.route.points[index],activeZ,sliceTolerance);if(!clipped)continue;const a=screen(worldToClientMap(clipped[0]),width,height),b=screen(worldToClientMap(clipped[1]),width,height);context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}}
         const computed=document.defaultView.getComputedStyle(canvas),fontScale=Number.parseFloat(document.defaultView.getComputedStyle(document.documentElement).getPropertyValue('--font-scale'))||1;
         const npcFont=`${11*fontScale}px ${computed.fontFamily}`,labelFont=`${10*fontScale}px ${computed.fontFamily}`;
         const matches=name=>!query||normalizedLabel(name).includes(query);
         if(trail.length>1){context.save();context.strokeStyle='#77d8f1';context.globalAlpha=.35;context.lineWidth=2;context.beginPath();let open=false;for(const point of trail){if(!onFloor(point.z)){open=false;continue;}const at=screen(worldToClientMap(point),width,height);if(open&&!point.start)context.lineTo(at.x,at.y);else context.moveTo(at.x,at.y);open=true;}context.stroke();context.restore();}
-        const markers=[];context.font=npcFont;
-        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2||!onFloor(npc.loc[2]))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true};drawMapNpcMarker(context,marker);markers.push(marker);}
+        const markers=[],live=Array.isArray(map.mobs)?map.mobs:null,liveNames=new Set((live||[]).filter(mob=>mob.named).map(mob=>normalizedLabel(mob.name)));context.font=npcFont;
+        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2||!onFloor(npc.loc[2]))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true,hollow:Boolean(live)};
+            // Its live dot carries the name instead.
+            if(live&&!marker.selected&&liveNames.has(normalizedLabel(npc.name)))continue;
+            if(npc.track==='away'&&!ago)marker.name=`${npc.name} · not up`;drawMapNpcMarker(context,marker);markers.push(marker);}
+        liveMarks=[];for(const mob of live||[]){const point=screen(worldToClientMap(mob),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height||(query&&!matches(mob.name)))continue;liveMarks.push({...mob,screen:point});}
+        liveMarks.sort((a,b)=>Number(a.named)-Number(b.named));for(const mob of liveMarks)drawLiveMob(context,mob);
+        const pointed=mouse&&liveMarks.map(mob=>({mob,far:Math.hypot(mob.screen.x-mouse.x,mob.screen.y-mouse.y)})).sort((a,b)=>a.far-b.far)[0],under=pointed?.far<=9?pointed.mob:null;
+        const liveLabels=liveMarks.filter(mob=>mob.name&&(mob.named||mob.sure||query||mob===under)).map(mob=>({id:`live-${mob.id}`,name:liveMobName(mob),upgrade:mob.upgrade,live:true,color:mob.color,selected:mob===under,screen:mob.screen}));
         const playerScreen=player?screen(player,width,height):null;
-        const placed=layoutMapLabels({npcs:markers,npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
+        const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.name.replace(/\?$/,'')))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.name.replace(/\?$/,''))))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';
-        targets=mapNpcHitTargets(markers,placed.npcs);renderNpcButtons();
+        targets=mapNpcHitTargets(markers,placed.npcs.filter(label=>!label.live));renderNpcButtons();
         if(map.corpse&&onFloor(map.corpse.z)){const at=screen(worldToClientMap(map.corpse),width,height);context.save();context.strokeStyle='#f0938c';context.fillStyle='#f0938c';context.lineWidth=2.5;context.beginPath();context.moveTo(at.x,at.y-8);context.lineTo(at.x,at.y+7);context.moveTo(at.x-5,at.y-3);context.lineTo(at.x+5,at.y-3);context.stroke();context.font=labelFont;context.fillText('Your corpse',at.x+9,at.y+4);context.restore();}
         if(player)drawMapPlayerMarker(context,screen(player,width,height),playerHeading);
         $('.native-map-message').textContent=!zone?'Waiting for a logged zone.':!data?'Loading local map…':data.status!=='ready'?data.message||'No map line data.':!player?map.live?'Looking for your position. Keep the compass showing (Alt+D).':'Type /loc in game, or turn on Live position in Settings, to show where you are.':'';
@@ -256,7 +279,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     function render(next){session=next||getSession?.()||{};const nextZone=session.map?.zone||session.zone||'',nextVersion=session.map?.dataVersion??0;
         const trailScope=JSON.stringify([nextZone,nextVersion]);if(trail.scope!==trailScope){trail=[];trail.scope=trailScope;}addTrailPoint(trail,session.map?.location);
         playerHeading=headingTracker.sample(session.map?.location,JSON.stringify([nextZone,nextVersion]));
-        if(nextZone!==zone||nextVersion!==dataVersion){const changedZone=nextZone!==zone;zone=nextZone;dataVersion=nextVersion;data=null;targets=[];pendingFocus=null;lastKnownPlayerZ=null;if(changedZone){zoom=1;autoZ=true;sliceCenter=defaultMapSliceCenter(zone,session.map?.viewerZone);sliceTolerance=25;$('[data-map-tolerance]').value='25';}generation++;release3D();if(zone)void load(zone);}
+        if(nextZone!==zone||nextVersion!==dataVersion){const changedZone=nextZone!==zone;zone=nextZone;dataVersion=nextVersion;data=null;targets=[];pendingFocus=null;lastKnownPlayerZ=null;if(changedZone){zoom=1;zoomed=false;follow=follow||session.map?.live===true;autoZ=true;sliceCenter=defaultMapSliceCenter(zone,session.map?.viewerZone);sliceTolerance=25;$('[data-map-tolerance]').value='25';}generation++;release3D();if(zone)void load(zone);}
         const focus=session.map?.focus;
         if(focus&&focus.zone===zone&&focus.sequence!==undefined){
             const key=JSON.stringify([zone,focus.sequence]);
@@ -296,9 +319,9 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     listen(canvas,'wheel',event=>{event.preventDefault();zoom=Math.max(.25,Math.min(40,zoom*(event.deltaY<0?1.2:1/1.2)));draw();},{passive:false});
     const pointerPoint=event=>{const rect=canvas.getBoundingClientRect();return{x:event.clientX-rect.left,y:event.clientY-rect.top};};
     listen(canvas,'pointerdown',event=>{drag={x:event.clientX,y:event.clientY,center:{...center},moved:false,target:hitMapNpc(pointerPoint(event),targets)};canvas.setPointerCapture?.(event.pointerId);});
-    listen(canvas,'pointermove',event=>{if(drag){const dx=event.clientX-drag.x,dy=event.clientY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){follow=false;center={x:drag.center.x-dx/(baseScale*zoom),y:drag.center.y-dy/(baseScale*zoom)};canvas.style.cursor='grabbing';draw();return;}}canvas.style.cursor=hitMapNpc(pointerPoint(event),targets)?'pointer':'grab';});
+    listen(canvas,'pointermove',event=>{if(drag){const dx=event.clientX-drag.x,dy=event.clientY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){follow=false;center={x:drag.center.x-dx/(baseScale*zoom),y:drag.center.y-dy/(baseScale*zoom)};canvas.style.cursor='grabbing';draw();return;}}mouse=pointerPoint(event);if(liveMarks.length)draw();canvas.style.cursor=hitMapNpc(pointerPoint(event),targets)?'pointer':'grab';});
     listen(canvas,'pointerup',event=>{if(!drag)return;if(!drag.moved)selectNpc(drag.target);drag=null;canvas.style.cursor=hitMapNpc(pointerPoint(event),targets)?'pointer':'grab';});
-    listen(canvas,'pointercancel',()=>{drag=null;canvas.style.cursor='grab';});listen(canvas,'pointerleave',()=>{if(!drag)canvas.style.cursor='grab';});
+    listen(canvas,'pointercancel',()=>{drag=null;canvas.style.cursor='grab';});listen(canvas,'pointerleave',()=>{mouse=null;if(!drag)canvas.style.cursor='grab';});
     listen(document,'visibilitychange',()=>{if(!isVisible())release3D();else update3D();});
     const observer=globalThis.ResizeObserver?new ResizeObserver(()=>{if(data&&mode==='map'){fit({resetZoom:false,resetCenter:false});draw();}}):null;observer?.observe($('.native-map-stage'));
     render(getSession?.());

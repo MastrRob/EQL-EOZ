@@ -37,6 +37,7 @@ const { createObservationStartup } = require('./drop-observation-startup.cjs');
 const { IconFinderHost } = require('./icon-finder-host.cjs');
 const { GameFocusWatcher } = require('./game-focus-watcher.cjs');
 const { PositionReader } = require('./position-reader.cjs');
+const { MobReader } = require('./mob-reader.cjs');
 const { AlertBoardHost } = require('./alert-board-host.cjs');
 const { AlertBannerHost } = require('./alert-banner-host.cjs');
 const { screenBounds } = require('./screen-bounds.cjs');
@@ -85,6 +86,7 @@ let appUpdater = null;
 let overlayHost = null;
 let gameFocusWatcher = null;
 let positionReader = null;
+let mobReader = null;
 let alertBoardHost = null;
 let alertBannerHost = null;
 let itemCardHost = null;
@@ -1302,10 +1304,14 @@ function createWindow(config = {}, savedPlacement = {}) {
 }
 
 async function syncPositionReader(features = featureControls?.features) {
-    const wanted = (await readConfig()).livePosition === true;
+    const saved = await readConfig(), wanted = saved.livePosition === true, wantsMobs = wanted && saved.liveMobs === true;
     const allowed = wanted && featureRegistry.featureEnabled(features, 'map') && featureRegistry.featureEnabled(features, 'screenReading');
     if (allowed) positionReader?.start(); else positionReader?.stop();
-    return { ...positionReader?.getState(), wanted };
+    if (allowed && wantsMobs) mobReader?.start(); else mobReader?.stop();
+    // Zomm's map may sit on top of the game's own map: leave it out of screen copies so
+    // the reader still sees what is underneath.
+    overlayHost?.setMapHiddenFromCapture(allowed && wantsMobs && saved.liveMobsUnderMap === true);
+    return { ...positionReader?.getState(), wanted, mobs:{ ...mobReader?.getState(), wanted:wantsMobs, underMap:saved.liveMobsUnderMap === true } };
 }
 
 async function bootstrap() {
@@ -1356,9 +1362,15 @@ async function bootstrap() {
     // chosen in Settings; it also stops when Live Map or Screen reading is turned off.
     const sendPosition = (channel, value) => { if (windowRef && !windowRef.isDestroyed()) windowRef.webContents.send(channel, value); };
     positionReader = new PositionReader({ onPosition:value => sendPosition('eye-of-zomm:position', value), onState:value => sendPosition('eye-of-zomm:position-state', value), warn:message => console.warn(message) });
+    // Live mobs: the colored dots on the game's own map and the tracking window's names.
+    mobReader = new MobReader({ onLook:value => sendPosition('eye-of-zomm:mobs', value), onState:value => sendPosition('eye-of-zomm:mobs-state', value), warn:message => console.warn(message),
+        getSource:async () => { const saved = await readConfig(), logPath = await resolveLogPath(saved).catch(() => ''), match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(path.basename(String(logPath || ''))); return match ? { root:String(saved.eqRootPath || inferEqRootPath(logPath) || ''), character:match[1], server:match[2] } : null; } });
     electron.ipcMain.handle('eye-of-zomm:position-control', async (event, action, value) => {
         if (!windowRef || windowRef.isDestroyed() || event.sender !== windowRef.webContents || event.senderFrame !== windowRef.webContents.mainFrame || event.senderFrame?.url !== `http://${HOST}:${port}/`) throw new Error('Live position is only available to Eye of Zomm.');
         if (action === 'set') { if (typeof value !== 'boolean') throw new Error('Invalid live position setting.'); await updateConfig({ livePosition:value }); }
+        // Mobs are placed around you, so they need your position too.
+        else if (action === 'set-mobs') { if (typeof value !== 'boolean') throw new Error('Invalid live mobs setting.'); await updateConfig(value ? { liveMobs:true, livePosition:true } : { liveMobs:false }); }
+        else if (action === 'set-under-map') { if (typeof value !== 'boolean') throw new Error('Invalid live mobs setting.'); await updateConfig({ liveMobsUnderMap:value }); }
         else if (action !== 'get-state') throw new Error('Unknown live position action.');
         return syncPositionReader();
     });
@@ -1623,7 +1635,7 @@ app.on('before-quit', event => {
             quitting=false;rendererDrain.resume();
             dialog.showErrorBox('Eye of Zomm could not save pending changes','The app has been left open. Check available disk space and try closing it again.');return;
         }
-        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();positionReader?.stop();alertBoardHost?.dispose();alertBannerHost?.dispose();itemCardHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
+        stopDataPackRefresh();logContextHistory.dispose();automaticLogReader?.dispose();automaticLootSources?.dispose();gameFocusWatcher?.stop();positionReader?.stop();mobReader?.stop();alertBoardHost?.dispose();alertBannerHost?.dispose();itemCardHost?.dispose();overlayHost?.dispose();discoveryHost?.dispose();wikiHost?.dispose();iconFinderHost?.dispose();shareHost?.dispose();inventoryFileHost?.dispose();achievementFileHost?.dispose();appUpdater?.shutdown();
         try { server?.close(); } catch {}
         await Promise.allSettled([profilePreferences?.idle(),windowPlacement?.dispose(),configWriteQueue,overlayHost?.writeQueue,captureHost?.dispose(),wikiHost?.client.persistChain,characterRepository?.close(),characterStorage?.close(),observationHost?.close()]);
         rendererDrain?.dispose();electron.session.defaultSession.flushStorageData();quitReady=true;app.quit();
