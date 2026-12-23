@@ -496,7 +496,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         if(active&&tick===null)tick=setInterval(renderTimers,100);
         else if(!active&&tick!==null){clearInterval(tick);tick=null;}
     }
-    let classPicker = null;
+    let classPicker = null, critsOpenedAt = 0;
     function renderTimers() {
         const timers = session().timers || {};
         const visible = (timers.timers || []).filter(timer => timer.visible !== false && !isPetTimer(timer, session().fight?.petState));
@@ -667,7 +667,10 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             }
         }
         else if (panel === 'map') { $('#overlay-title').textContent = s.zone || 'Map'; mapController?.setVisible?.(state.preferences?.visible !== false); mapController?.render(s); }
-        else if (panel === 'crits') { $('#overlay-title').textContent = 'Crits'; replace($('#crits-body'), renderCrits(s.crits, { now:now() })); }
+        else if (panel === 'crits') { $('#overlay-title').textContent = 'Crits'; 
+            // The table steps aside when the next fight starts.
+            if (critsOpenedAt && number(s.crits?.fight?.start) > critsOpenedAt) critsOpenedAt = 0;
+            replace($('#crits-body'), renderCrits(s.crits, { now:now(), open:critsOpenedAt > 0 })); }
         else if (panel === 'target') { $('#overlay-title').textContent = 'Current target'; replace($('#target-body'), renderTarget(s, { now:now() })); }
         else renderTimers();
         if(panel!=='intel'||intelDomChanged||lastSessionAvailability!==state.sessionAvailable)document.querySelectorAll('#panel-content button, #panel-content input, #panel-content select').forEach(element => {
@@ -679,6 +682,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         measureTimers(); measureTarget();
     }
     listen($('#panel-menu-button'),'click',event => { const menu = event.currentTarget.closest('.hover-menu'); menu.classList.remove('is-dismissed'); const open = menu.classList.toggle('is-open'); event.currentTarget.setAttribute('aria-expanded',String(open)); });
+    if (panel === 'crits') listen($('#crits-body'),'click',event => { if (!event.target.closest('[data-crits-toggle]')) return; critsOpenedAt = critsOpenedAt ? 0 : now(); render(); });
     if (panel === 'target') for (const name of ['mouseenter','mouseleave','focusin','focusout','click']) listen($('.hover-menu'),name,() => setTimeout(measureTarget,30));
     listen($('.hover-menu'),'mouseleave',event => event.currentTarget.classList.remove('is-dismissed'));
     listen(document,'keydown',event => { if (event.key === 'Escape' && $('#panel-menu-button')) { const active = document.activeElement; $('.hover-menu').classList.remove('is-open'); $('.hover-menu').classList.add('is-dismissed'); $('#panel-menu-button').setAttribute('aria-expanded','false'); if ($('#panel-menu')?.contains(active)) active?.blur(); } });

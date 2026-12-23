@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { parseCrit, CritTracker, renderCrits } from '../app/crit-tracker.js';
+import { parseCrit } from '../app/crit-tracker.js';
 import { slotUpgrades, spareGear, findOwned, describePlace } from '../app/gear-helper.js';
 import { addTrailPoint, killedAgo } from '../app/map-overlay.js';
 import { loggedLocationToWorld, worldToClientMap } from '../app/coordinate-system.js';
@@ -63,12 +63,7 @@ assert.deepEqual(parseCrit('You hit a training dummy for 270 points of magic dam
 assert.equal(parseCrit('a training dummy has taken 244 damage from your Test Rot. (Critical)').kind, 'dot');
 assert.equal(parseCrit('You healed Tester over time for 334 (500) hit points by Test Mending. (Critical)').amount, 334);
 for (const line of ['You slash a training dummy for 12 points of damage.', 'You slash a training dummy for 12 points of damage. (Riposte)', 'Someone slashes a training dummy for 99 points of damage. (Critical)', "Someone says, 'You slash me for 5 points of damage. (Critical)'"]) assert.equal(parseCrit(line), null, line);
-const crits = new CritTracker({ now:() => 5000, keep:3 });
-for (const line of ['You slash a dummy for 100 points of damage. (Critical)', 'You slash a dummy for 300 points of damage. (Critical)', 'You healed Tester for 900 hit points by Test Mending. (Critical)', 'You slash a dummy for 200 points of damage. (Critical)']) crits.consume(`[Mon Jan 01 00:00:00 2026] ${line}`, 5000);
-assert.equal(crits.snapshot().bestHit, 300); assert.equal(crits.snapshot().bestHeal, 900); assert.equal(crits.snapshot().recent.length, 3); assert.equal(crits.snapshot().recent[0].amount, 200);
-assert(renderCrits(crits.snapshot(), { now:5000 }).includes('is-heal')); assert(renderCrits({ recent:[{ kind:'spell', what:'<b>', who:'"', amount:5, at:1 }] }).includes('&lt;b&gt;')); assert(renderCrits(null).includes('show here'));
-crits.reset(); assert.equal(crits.snapshot().count, 0);
-
+// How crits are weighed, kept and shown: tests/crits.mjs.
 // ---- gear screen
 assert.equal(describePlace({ location:'General 5-Slot2' }), 'Bag 5, slot 2'); assert.equal(describePlace({ location:'SharedBank3' }), 'Shared bank 3'); assert.equal(describePlace({ location:'chest', group:'equipment' }), 'Worn');
 const copy = (name, location, group, tier = 0) => ({ name, location, group, tier, count:1 });
