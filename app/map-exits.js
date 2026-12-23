@@ -1,11 +1,15 @@
 // Zone exits on the overlay map. The game's map files name them ("to_Chardok",
 // "Portal_to_The_Feerrott"); here they get a doorway and a name you can always read:
 // on any floor, over any mob name.
+import { viewerZoneName } from './zone-identity.js';
 const EXIT = /^(?:(?:portal|teleport(?:er)?) )?to (.+)$/i;
 export function exitName(label) {
     const name = EXIT.exec(String(label ?? '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim())?.[1] || '';
     return name.charAt(0).toUpperCase() + name.slice(1);
 }
+// "The Burning Woods" is the zone Zomm knows as "Burning Wood" or "Burning Woods".
+const bare = name => String(name || '').toLowerCase().replace(/\s*\([^)]*\)/g, '').replace(/^the /, '').trim();
+export function exitLeadsTo(exit, names = []) { const wanted = new Set(names.map(bare)); return [exit, viewerZoneName(exit), viewerZoneName(String(exit).replace(/\s*\([^)]*\)/g, ''))].some(name => wanted.has(bare(name))); }
 export const mapExits = labels => (labels || []).flatMap(label => { const name = exitName(label.label); return name ? [{ name, x:label.x, y:label.y, z:label.z }] : []; });
 
 const hits = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
@@ -29,11 +33,12 @@ export function placeExits(exits, { width, height, measure, line = 12, floor = n
 export const exitBoxes = placed => placed.flatMap(exit => [exit.box, { x:exit.screen.x - 6, y:exit.screen.y - 7, width:12, height:14 }]);
 export function drawExits(context, placed, font) {
     context.save(); context.font = font; context.textBaseline = 'middle';
-    for (const { screen:{ x, y }, box, text } of placed) {
-        context.fillStyle = '#0b1119e0'; context.strokeStyle = '#7fe3b4'; context.lineWidth = 1.5;
+    for (const { screen:{ x, y }, box, text, next } of placed) {
+        context.fillStyle = '#0b1119e0'; context.strokeStyle = next ? '#ffd76a' : '#7fe3b4'; context.lineWidth = next ? 3 : 1.5;
         context.beginPath(); context.moveTo(x - 4, y + 6); context.lineTo(x - 4, y - 2); context.arc(x, y - 2, 4, Math.PI, 0); context.lineTo(x + 4, y + 6); context.closePath(); context.fill(); context.stroke();
         context.fillStyle = '#0b1119d9'; context.fillRect(box.x, box.y, box.width, box.height);
-        context.fillStyle = '#a5f0cd'; context.fillText(text, box.x + 4, box.y + box.height / 2 + .5);
+        if (next) context.strokeRect(box.x, box.y, box.width, box.height);
+        context.fillStyle = next ? '#ffe9a8' : '#a5f0cd'; context.fillText(text, box.x + 4, box.y + box.height / 2 + .5);
     }
     context.restore();
 }

@@ -15,12 +15,15 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 
-const SCHEMA = 4;
+const SCHEMA = 5;
 // Field positions in spells_us.txt (EverQuest Legends client, 191 fields).
 const F = { id:0, name:1, range:4, cast:8, recovery:9, reuse:10, formula:11, ticks:12, mana:14, beneficial:28, resist:29, target:30, skill:32,
     classes:36, icon:76, resistAdj:79, desc:86, slots:-1 };
 const CLASS_NAMES = ['Warrior', 'Cleric', 'Paladin', 'Ranger', 'Shadow Knight', 'Druid', 'Monk', 'Bard', 'Rogue', 'Shaman', 'Necromancer', 'Wizard', 'Magician', 'Enchanter', 'Beastlord', 'Berserker'];
 const FILES = { spells:'spells_us.txt', strings:'spells_us_str.txt', db:'dbstr_us.txt', stacking:path.join('Resources', 'SpellStackingGroups.txt') };
+// Teleport effects: port, evacuate to a zone, translocate. The game shows four of them under older names.
+const PORT_EFFECTS = new Set([83, 88, 104]);
+const PORT_NAMES = { 1736:'Wind of the North', 1737:'Wind of the South', 1738:"Tishan's Relocation", 1739:"Markar's Relocation" };
 const PERMANENT_FORMULA = 50;
 const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 const text = (value, limit) => String(value ?? '').slice(0, limit);
@@ -42,6 +45,7 @@ function parseSpellLine(line) {
     const levels = {};
     CLASS_NAMES.forEach((name, index) => { const level = num(p[F.classes + index]); if (level > 0 && level < 254) levels[name] = level; });
     return {
+        zone:/^[A-Za-z][a-z0-9_]{1,30}$/.test(p[3]) ? p[3].toLowerCase() : '',
         id:num(p[F.id]), name:text(p[F.name], 120), rangeUnits:num(p[F.range]), castMs:num(p[F.cast]), recoveryMs:num(p[F.recovery]), reuseMs:num(p[F.reuse]),
         durationFormula:num(p[F.formula]), durationTicks:num(p[F.ticks]), manaNum:num(p[F.mana]), beneficial:p[F.beneficial] === '1',
         resist:num(p[F.resist]), targetType:num(p[F.target]), skillId:num(p[F.skill]), icon:num(p[F.icon]), resistAdj:num(p[F.resistAdj]), descId:num(p[F.desc]),
@@ -152,10 +156,16 @@ class GameSpellStore {
         }).catch(() => {});
         // Player spells (any class can learn them) are kept whole; every spell
         // with a duration and a message goes into the timer catalog.
+        const ports = [], gate = {};
         const player = {}, classNames = new Map(), catalog = [], catalogIndex = new Map(), descIds = new Set(), instantYou = new Set();
         await eachLine(path.join(root, FILES.spells), line => {
             const spell = parseSpellLine(line);
             if (!spell) return;
+            const learned = Object.fromEntries(Object.entries(spell.levels).filter(([, level]) => level <= MAX_CLASS_LEVEL));
+            if (spell.name === 'Gate' && Object.keys(learned).length) Object.assign(gate, learned);
+            if (spell.zone && spell.zone !== 'same' && spell.zone !== 'bind' && Object.keys(learned).length && spell.slots.some(slot => PORT_EFFECTS.has(slot[1])))
+                ports.push({ name:PORT_NAMES[spell.id] || spell.name, zone:spell.zone, target:spell.targetType, castMs:spell.castMs, levels:learned });
+            delete spell.zone;
             const msg = messages.get(spell.id);
             const lasting = spell.durationFormula === PERMANENT_FORMULA || spell.durationTicks > 0;
             const isPlayer = Object.keys(spell.levels).length > 0;
@@ -191,7 +201,7 @@ class GameSpellStore {
             if (descIds.has(id)) descriptions[id] = text(line.slice(second + 1).replace(/\^[^^]*\^?$/, ''), 1000);
         }).catch(() => {});
         for (const spell of Object.values(player)) { if (descriptions[spell.descId]) spell.description = descriptions[spell.descId]; delete spell.descId; }
-        return { schemaVersion:SCHEMA, key, builtAt:Date.now(), count:Object.keys(player).length, spells:player, catalog, instantYou:[...instantYou], classNames:[...classNames] };
+        return { schemaVersion:SCHEMA, key, builtAt:Date.now(), count:Object.keys(player).length, ports, gate, spells:player, catalog, instantYou:[...instantYou], classNames:[...classNames] };
     }
 }
 

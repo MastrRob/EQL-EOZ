@@ -47,6 +47,7 @@
     <aside class="sidebar">
         <button class="nav-button is-active" data-view="overview"><span>◆</span>Overview</button>
         <button class="nav-button" data-view="map" data-feature-ui="map" data-feature-ui-hidden><span>⌖</span>Live Map</button>
+        <button class="nav-button" data-view="travel" data-feature-ui="map" data-feature-ui-hidden><span>⇄</span>Travel</button>
         <button class="nav-button" data-view="npcs" data-feature-ui="npcIntel" data-feature-ui-hidden><span>♟</span>NPCs</button>
         <button class="nav-button" data-view="items" data-feature-ui="items" data-feature-ui-hidden><span>◇</span>Items</button>
         <button class="nav-button" data-view="drops" data-feature-ui="drops" data-feature-ui-hidden><span>▣</span>Drops</button>
@@ -178,7 +179,7 @@
                 <button id="clear-route" class="secondary-button" type="button" hidden>Clear</button>
                 <div id="route-status" class="route-status" aria-live="polite">Choose a current-zone named mob or map label.</div>
             </div>
-            <details class="travel-plan" id="travel-plan"><summary>Zone travel</summary><div id="travel-tools"></div></details>
+            <button class="secondary-button" type="button" id="open-travel">Find a route to another zone</button>
             <div id="map-viewer-error" class="panel" role="status" hidden>
                 <p id="map-viewer-error-message"></p>
                 <button id="map-viewer-retry" class="secondary-button" type="button">Retry 3D map</button>
@@ -309,6 +310,10 @@
 
         <section class="view" data-view-panel="contribute" data-feature-ui="contributions" data-feature-ui-hidden><div id="contribution-workspace"></div></section>
         <section class="view" data-view-panel="character" data-feature-ui="character" data-feature-ui-hidden><div id="character-workspace"></div></section>
+        <section class="view" data-view-panel="travel" data-feature-ui="map" data-feature-ui-hidden>
+            <div class="section-heading"><div><span class="eyebrow">CONNECTIONS · ROUTES · PORTS</span><h1>Travel</h1></div></div>
+            <div id="travel" class="panel"></div>
+        </section>
         <section class="view" data-view-panel="gear" data-feature-ui="character" data-feature-ui-hidden>
             <div class="section-heading"><div><span class="eyebrow">UPGRADES · FIND AN ITEM · CLEAR OUT</span><h1>Gear</h1></div></div>
             <div id="gear-helper" class="panel"></div>

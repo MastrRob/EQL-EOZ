@@ -1,4 +1,4 @@
-import { drawExits, exitBoxes, exitName, mapExits, placeExits } from './map-exits.js';
+import { drawExits, exitBoxes, exitLeadsTo, exitName, mapExits, placeExits } from './map-exits.js';
 import { worldToClientMap, formatWorldLocationForPlayer } from './coordinate-system.js';
 import { mountMapOverlay3D } from './map-overlay-3d.js';
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -241,7 +241,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         if(sliceCenter===null&&(knownMapZ(map.location?.z)||data?.status==='ready'))sliceCenter=knownMapZ(map.location?.z)?Number(map.location.z):(elevations.min+elevations.max)/2;
         const activeZ=activeSlice(),zInput=$('[data-map-z]');zInput.min=String(Math.min(elevations.min,Math.floor(activeZ)));zInput.max=String(Math.max(elevations.max,Math.ceil(activeZ)));zInput.value=String(activeZ);
         const sliceText=`Z ${Number(activeZ.toFixed(1))} ±${sliceTolerance}`;$('[data-map-slice-label]').textContent=sliceText;zInput.setAttribute('aria-valuetext',sliceText);zInput.title='Approximate floor slice; mobs without a known Z stay visible';
-        $('.native-map-route').textContent=map.route?.message||map.selectedNpcName||'';
+        $('.native-map-route').textContent=map.route?.message||map.travel?.text||map.selectedNpcName||'';
         $('.native-map-note').textContent=[data?.sourceLabel,player?formatWorldLocationForPlayer(map.location,1):'',map.location?.at&&Date.now()-map.location.at>15000?'Last logged position':''].filter(Boolean).join(' · ');
         update3D();if(mode!=='map'||!context)return;
         const rect=canvas.getBoundingClientRect(),width=rect.width,height=rect.height,dpr=globalThis.devicePixelRatio||1;if(!width||!height)return;
@@ -272,7 +272,8 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         const playerScreen=player?screen(player,width,height):null;
         const playerBox=playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[];
         const exitFont=`600 ${11*fontScale}px ${computed.fontFamily}`;context.font=exitFont;
-        const exits=placeExits(mapExits(data?.labels).filter(exit=>matches(exit.name)).map(exit=>({...exit,screen:screen(exit,width,height)})),{width,height,measure:text=>context.measureText(text).width,line:11*fontScale,floor:activeZ,tolerance:sliceTolerance,blocked:playerBox});
+        const exits=placeExits(mapExits(data?.labels).filter(exit=>matches(exit.name))
+            .map(exit=>({...exit,next:Boolean(map.travel?.names?.length)&&exitLeadsTo(exit.name,map.travel.names),screen:screen(exit,width,height)})).sort((a,b)=>Number(b.next)-Number(a.next)),{width,height,measure:text=>context.measureText(text).width,line:11*fontScale,floor:activeZ,tolerance:sliceTolerance,blocked:playerBox});
         const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.raw))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.raw)))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>!exitName(label.label)&&onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:[...exitBoxes(exits),...playerBox],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';drawExits(context,exits,exitFont);
         targets=mapNpcHitTargets(markers,placed.npcs.filter(label=>!label.live));renderNpcButtons();
