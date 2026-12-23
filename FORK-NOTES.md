@@ -186,3 +186,10 @@ the new upstream release and rebuild to keep the features.
   that attack) is shown and said at most once a minute. Settings: "Crits overlay" has switches for that and for pet crits.
 - Click the top line for rate, average crit and best per attack; it closes when the next fight starts.
 - Undo: branch `backup-pre-crits`.
+
+## Zone exits on the map
+
+- `app/map-exits.js`: every exit the map files name gets a doorway and its zone name, on any floor (▲/▼ when it is above
+  or below you) and ahead of mob names. Before, names further than the floor slice (25 units) were hidden.
+- `app/zone-identity.js`: 16 more of the game's own zone names (both Guks, the Karanas, Cazic-Thule, Greater Faydark...)
+  find their zone, so their map, mobs and drops load. Cabilis uses the redrawn `cabeast` map.

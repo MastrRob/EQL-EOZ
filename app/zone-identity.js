@@ -16,7 +16,24 @@ const gameZoneAliases = new Map(Object.entries({
     "nagafen's lair":"Nagafen's Lair (Sol B)",
     'kerraridge':'Kerra Island',
     'oceanoftears':'Ocean of Tears',
-    'newsebexp':'New Sebilis Expedition'
+    'newsebexp':'New Sebilis Expedition',
+    // The game's full names, as its log and its own map labels write them.
+    'the city of guk':'Upper Guk',
+    'the ruins of old guk':'Lower Guk',
+    'the temple of cazic-thule':'Cazic Thule',
+    'temple of cazic-thule':'Cazic Thule',
+    'the accursed temple of cazic-thule':'Cazic Thule',
+    'the ruins of old paineel':'The Hole',
+    'the eastern plains of karana':'East Karana',
+    'the western plains of karana':'West Karana',
+    'the northern plains of karana':'North Karana',
+    'the southern plains of karana':'South Karana',
+    'the greater faydark':'Greater Faydark',
+    'the howling stones':'Howling Stones (Charasis)',
+    'the liberated citadel of runnyeye':'Runnyeye Citadel',
+    'the qeynos aqueduct system':'Qeynos Aqueducts',
+    'kerra ridge':'Kerra Island',
+    "warslik's woods":'Warsliks Woods'
 }));
 
 function cleanZoneName(value) {

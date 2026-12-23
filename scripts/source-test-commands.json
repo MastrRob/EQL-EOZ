@@ -143,6 +143,8 @@
   ["tests/live-mobs.mjs"],
   ["--check","desktop/crit-history.cjs"],
   ["tests/crits.mjs"],
+  ["--check","app/map-exits.js"],
+  ["tests/map-exits.mjs"],
   ["tests/journal.mjs"],
   ["tests/goals.mjs"],
   ["--check","app/goals.js"],

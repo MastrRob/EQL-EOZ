@@ -2,8 +2,10 @@
 // overlays receive geometry through the authenticated lazy data broker.
 import {viewerArchiveIds} from './zone-identity.js';
 const key = value => String(value || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+// Legends has one Cabilis. Its map file is the redrawn cabeast, which holds both halves.
+const MERGED_MAPS = { cabilis:'cabeast' };
 export function selectMapFamily(files, zone, shortName = '') {
-    const requested=viewerArchiveIds(shortName||zone?.viewerId).map(key),aliases=[...new Set([...requested,...(zone?.aliases||[]),zone?.viewerName,zone?.name].map(key).filter(Boolean))];
+    const requested=viewerArchiveIds(shortName||zone?.viewerId).map(key),aliases=[...new Set([...requested,...(zone?.aliases||[]),zone?.viewerName,zone?.name,MERGED_MAPS[key(zone?.name)]].map(key).filter(Boolean))];
     if(shortName&&zone?.aliases?.length&&!requested.some(id=>zone.aliases.some(alias=>key(alias)===id)))return null;
     const families = new Map();
     for (const file of files || []) {
