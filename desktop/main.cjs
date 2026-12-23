@@ -1063,6 +1063,18 @@ async function requestHandler(req, res) {
                 } finally { await handle.close(); }
             } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
         }
+        // Your /outputfile achievements and inventory exports, straight from the game folder (the Goals screen).
+        if (pathname === '/api/goal-exports') {
+            if (!featureEnabled('character')) return sendJson(res, 403, { code:'feature-disabled', error:'Character is disabled in Settings.' });
+            const logPath = await resolveLogPath().catch(() => ''), match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(path.basename(String(logPath || '')));
+            if (!match) return sendJson(res, 404, { error:'Pick your character log first.' });
+            const root = String((await readConfig()).eqRootPath || inferEqRootPath(logPath) || ''), out = {};
+            for (const kind of ['Achievements', 'Inventory']) {
+                const file = path.join(root, `${match[1]}_${match[2]}-${kind}.txt`), stat = await fsp.stat(file).catch(() => null);
+                out[kind.toLowerCase()] = stat?.isFile() && stat.size < 4 * 1024 * 1024 ? { at:stat.mtimeMs, text:await fsp.readFile(file, 'latin1') } : null;
+            }
+            return sendJson(res, 200, out);
+        }
         // Loot, kills and faction points counted from your log (the Journal screen).
         if (pathname === '/api/journal') {
             if (!featureEnabled('drops')) return sendJson(res, 403, { code:'feature-disabled', error:'Drop history is disabled in Settings.' });
