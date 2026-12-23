@@ -48,6 +48,8 @@ import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
 import { mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
 import { mountLivePosition } from './live-position.js';
+import { MobWatch, Respawns, watchKey, dueText } from './mob-watch.js';
+import { mountJournal } from './journal-view.js';
 import { LiveMobs, COLORS as MOB_COLORS, unpackRuns, mobKey } from './live-mobs.js';
 import { loggedLocationToWorld } from './coordinate-system.js';
 import { zoneLinks } from './zone-links.js';
@@ -139,6 +141,7 @@ let viewerZoneState = { zone:'', status:'idle', message:'' };
 let focusedIntelTarget = null;
 let spellbookView = null;
 let gearHelper = null;
+let journal = null;
 let livePosition = null;
 let intelFocusSequence = 0;
 let overlayMapFocus = null;
@@ -205,7 +208,7 @@ for (const key of Object.keys(settings)) if (key.startsWith('minimal') || key ==
 if (!['first', 'top', 'map'].includes(settings.mapMode)) settings.mapMode = 'first';
 if (!['recommended', 'name'].includes(settings.itemSort)) settings.itemSort = 'recommended';
 settings.itemAnyClass = settings.itemAnyClass === true;
-if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'gear', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
+if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'gear', 'journal', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
 let itemZoneFilterExplicit = Boolean(settings.itemZoneFilterExplicit || settings.itemCurrentZoneOnly === false);
 settings.appearance = normalizeAppearance(settings.appearance);
 applyAppearance(document,settings.appearance);
@@ -977,11 +980,13 @@ function upgradesFirst(items) {
 // For the map: mobs that drop a clear upgrade, when you last killed each one, and
 // where you died. Kept in memory for this run of the app only.
 const recentKills = new Map();
+const mobWatch = new MobWatch({ storage:preferences.storage }), respawns = new Respawns({ storage:preferences.storage });
 let corpseMark = null;
 function dropsUpgrade(source) { return planning.plans.matched && source.items.some(item => eraAllowed(item.era) && upgradeRank(item) === 0); }
 function noteForMap(event, at) {
     if (event?.type === 'kill' && event.victim) {
         recentKills.set(`${zoneKey(parser.zone)}|${npcNameKey(event.victim)}`, at);
+        if (parser.zone && isNamedSource(event.victim) && Date.now() - at < 86400000) respawns.killed(event.victim, parser.zone, at);
         if (recentKills.size > 400) recentKills.delete(recentKills.keys().next().value);
     } else if (event?.type === 'death' && parser.location && npcNameKey(event.target) === npcNameKey(parser.character || 'You')) corpseMark = { x:parser.location.x, y:parser.location.y, z:parser.location.z, at, zone:parser.zone };
 }
@@ -1019,6 +1024,7 @@ function applyMobLook(value) {
     }
     const place = parser.location;
     liveMobs.consume({ map:pictureOf(value.map), list:value.list === undefined ? 'same' : pictureOf(value.list), cursor:value.cursor, sorted:value.sorted }, { zone:key, me:place?.live ? worldToClientMap(place) : null, lines:mobMap.lines, names:mobNames.names, spots:mobNames.spots });
+    if (liveMobs.listReading()) respawns.look(new Set(liveMobs.list.map(row => watchKey(row.name))), zone);
     noticeMobsUp(s);
     overlaySession.requestPublish();
 }
@@ -1026,6 +1032,15 @@ function applyMobLook(value) {
 function noticeMobsUp(s) {
     if (!liveMobs.listReading()) { mobListSince = 0; return; }
     const at = Date.now(), stars = new Set(planning.plans.get().stars), fresh = []; mobListSince ||= at;
+    // The watch list goes by any name on the tracking window, named or not.
+    for (const row of liveMobs.list) {
+        const id = `watch|${watchKey(row.name)}`; if (!row.name || !mobWatch.match(row.name, parser.zone, (a, b) => zoneKey(a) === zoneKey(b))) continue;
+        const before = mobsUpAt.get(id) || 0; mobsUpAt.set(id, at); if (at - before > 180000 && !fresh.includes(row.name)) fresh.push(row.name);
+    }
+    for (const row of respawns.rows.values()) {
+        const due = row.killedAt && mobWatch.match(row.name, row.zone, (a, b) => zoneKey(a) === zoneKey(b)) ? respawns.due(row.name, row.zone, at) : null;
+        if (due && due.left > 0 && due.left <= 30000 && due.seconds > 60 && mobsUpAt.get(`due|${row.name}`) !== row.killedAt) { mobsUpAt.set(`due|${row.name}`, row.killedAt); overlaySession.engine.announce({ id:'zomm-mob-due', label:`${row.name} due in 30 seconds`, speech:`${row.name} is due soon` }); }
+    }
     for (const source of rareMobsForZone(s, effectiveProfile(s))) {
         const id = npcNameKey(source.name); if (!liveMobs.onTrack(source.name)) continue;
         const before = mobsUpAt.get(id) || 0; mobsUpAt.set(id, at);
@@ -1037,7 +1052,7 @@ function noticeMobsUp(s) {
 function liveMobsForMap(sources, upgrades) {
     if (!liveMobs.reading() || liveMobs.scope !== mobMap.key) return null;
     const named = new Map(sources.map(source => [mobKey(source.name), source]));
-    return liveMobs.mobs.slice(0, 200).map(mob => { const source = named.get(mobKey(mob.name)); return { id:mob.id, x:Math.round(-mob.x), y:Math.round(-mob.y), color:MOB_COLORS[mob.color], name:mob.name.slice(0, 80), sure:mob.sure || mob.firm === true, named:Boolean(source), upgrade:Boolean(source && upgrades(source)) }; });
+    return liveMobs.mobs.slice(0, 200).map(mob => { const source = named.get(mobKey(mob.name)); return { id:mob.id, x:Math.round(-mob.x), y:Math.round(-mob.y), color:MOB_COLORS[mob.color], name:mob.name.slice(0, 80), sure:mob.sure || mob.firm === true, named:Boolean(source), watched:Boolean(mob.name && mobWatch.match(mob.name, parser.zone, (a, b) => zoneKey(a) === zoneKey(b))), upgrade:Boolean(source && upgrades(source)) }; });
 }
 // 'up' when it is on your tracking list, 'away' when it should be but is not.
 function trackState(source, place) {
@@ -1144,7 +1159,7 @@ function overlaySessionSnapshot() {
             focusedNpcId:selected?.id || '', focusSequence:intelFocusSequence },
         map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, live:livePosition?.wanted===true, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
             focus:overlayMapFocus && overlayMapFocus.dataVersion === mapDataRevision && zoneKey(overlayMapFocus.zone) === zoneKey(s.zone) ? overlayMapFocus : null,
-            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),track:trackState(source,s.location),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
+            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),track:trackState(source,s.location),due:dueText(respawns.due(source.name,s.zone)),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
             mobs:liveMobsForMap(sources,dropsUpgrade),
             corpse:corpseMark && zoneKey(corpseMark.zone) === zoneKey(s.zone) && Date.now() - corpseMark.at < 3600000 ? corpseMark : null,
             route:{ points:navigation?.points || [], message:activeRoute && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? activeRoute.message : '' } } };
@@ -2184,6 +2199,7 @@ function setView(view, options = {}) {
     $$('[data-view-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.viewPanel === view));
     if (view === 'spells') spellbookView?.show();
     if (view === 'gear') gearHelper?.show(); else gearHelper?.hide?.();
+    if (view === 'journal') journal?.show(); else journal?.hide?.();
     document.body.classList.toggle('map-active', view === 'map');
     if (options.remember !== false) {
         settings.lastView = view === 'map' ? 'overview' : view;
@@ -3337,6 +3353,10 @@ gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, i
     onTier:tier => { settings.itemTier = tier; prefs.save(settings); renderAll(); },
     openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
     openItem:name => { $('#item-search').value = name; setView('items'); } });
+journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isNamed:isNamedSource, watch:mobWatch, respawns, itemAttrs:itemHoverAttrs, getZone:() => state().zone || '',
+    zoneMobs:() => { const s = state(); return s.zone ? [...new Set(rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).map(source => source.name))].sort() : []; },
+    openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); overlaySession.requestPublish(); } });
+if ($('.nav-button.is-active')?.dataset.view === 'journal') journal.show();
 mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
 planning.sync();
 planning.updateCharacter();

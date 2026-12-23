@@ -156,3 +156,14 @@ the new upstream release and rebuild to keep the features.
   the view opens close in when position is live. "Up:" notices cover mobs with a clear upgrade or a starred drop.
 - "Zomm's map can cover the game's map" uses content protection, so that panel is missing from screenshots while on.
 - Tests: `tests/live-mobs.mjs` (all pictures are drawn in the test).
+
+## Journal, watch list, respawn times
+
+- **Journal** screen (`app/journal-view.js`, `desktop/log-journal.cjs`, `/api/journal`): loot history with motes per hour,
+  drop rates (your loot over your kills), faction points earned and which mobs move them, named kills. The whole log is
+  read once, then only new lines. A kill by someone else counts when you were paid experience for it.
+- **Watch list and respawn times** (`app/mob-watch.js`): watched mobs get a violet ring and an "Up:" notice; a respawn is
+  the shortest wait between your kill and the mob's return to the tracking list while the list was being read, or a time
+  you type in. The map shows "back in ~4:10" at the usual spot.
+- Fixed: `/api/spell-usage` and `/api/spell-sets` failed on every request (an undefined `config`).
+- Undo: branch `backup-pre-journal`.
