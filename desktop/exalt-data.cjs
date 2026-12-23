@@ -16,14 +16,15 @@ function effectNames(items) {
 }
 class ExaltData {
     constructor() { this.key = ''; this.effects = null; this.reading = null; }
-    async read(root, packFile) {
-        const files = [path.join(root, FILES.spells), path.join(root, FILES.db), packFile], stats = await Promise.all(files.map(file => fs.promises.stat(file))), key = stats.map((stat, index) => `${files[index]}|${stat.size}|${stat.mtimeMs}`).join('\n');
+    // pack: { revision, load } hands over the wiki catalog, wherever the app keeps it.
+    async read(root, pack) {
+        const files = [path.join(root, FILES.spells), path.join(root, FILES.db)], stats = await Promise.all(files.map(file => fs.promises.stat(file))), key = stats.map((stat, index) => `${files[index]}|${stat.size}|${stat.mtimeMs}`).concat(pack.revision).join('\n');
         if (this.key === key) return this.effects;
-        this.reading ||= this.build(files).then(effects => { this.effects = effects; this.key = key; return effects; }).finally(() => { this.reading = null; });
+        this.reading ||= this.build(files, pack).then(effects => { this.effects = effects; this.key = key; return effects; }).finally(() => { this.reading = null; });
         return this.reading;
     }
-    async build([spells, texts, pack]) {
-        const names = effectNames(JSON.parse(await fs.promises.readFile(pack, 'utf8')).items), effects = {}, wanted = new Map();
+    async build([spells, texts], pack) {
+        const names = effectNames((await pack.load())?.items), effects = {}, wanted = new Map();
         const lines = file => readline.createInterface({ input:fs.createReadStream(file, { encoding:'latin1', highWaterMark:1 << 20 }), crlfDelay:Infinity });
         for await (const line of lines(spells)) {
             const first = line.indexOf('^'), name = line.slice(first + 1, line.indexOf('^', first + 1)).toLowerCase();

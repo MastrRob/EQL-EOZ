@@ -1164,7 +1164,7 @@ async function requestHandler(req, res) {
             try {
                 const file = path.join(root, `${who[1]}_${who[2]}-Inventory.txt`), stat = await fsp.stat(file).catch(() => null);
                 const inventory = stat?.isFile() && stat.size < 4 * 1024 * 1024 ? { at:stat.mtimeMs, text:await fsp.readFile(file, 'latin1') } : null;
-                const [effects, book, usage, travel] = await Promise.all([exaltData.read(root, productionPackPath()), Promise.resolve(gameSpells?.get()).catch(() => null), spellUsage.read(logPath), travelLog.read(logPath).catch(() => ({}))]);
+                const [effects, book, usage, travel] = await Promise.all([exaltData.read(root, { revision:datasetVault?.revision || '', load:() => datasetVault?.revision ? datasetVault.snapshot() : readJson(productionPackPath(), null) }), Promise.resolve(gameSpells?.get()).catch(() => null), spellUsage.read(logPath), travelLog.read(logPath).catch(() => ({}))]);
                 return sendJson(res, 200, { inventory, effects, casts:castSpells(book, usage.spells), level:travel.level || 0 });
             } catch (error) { return sendJson(res, 500, { error:`The game's files could not be read: ${String(error?.message || error).slice(0, 160)}` }); }
         }
