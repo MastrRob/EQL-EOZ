@@ -87,6 +87,7 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let positionReader = null;
 let mobReader = null;
+const travelLog = new (require('./travel-log.cjs').TravelLog)();
 const critHistory = new (require('./crit-history.cjs').CritHistory)();
 const logJournal = new (require('./log-journal.cjs').LogJournal)();
 let alertBoardHost = null;
@@ -1152,6 +1153,13 @@ async function requestHandler(req, res) {
             if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
             try { return sendJson(res, 200, await logJournal.read(logPath)); }
             catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
+        }
+        // Port spells from the game's spell file, and where Gate and Origin take you (the Travel screen).
+        if (pathname === '/api/travel') {
+            if (!featureEnabled('map')) return sendJson(res, 403, { code:'feature-disabled', error:'Live Map is disabled in Settings.' });
+            const logPath = await resolveLogPath().catch(() => ''), log = logPath ? await travelLog.read(logPath).catch(() => ({})) : {};
+            const spells = await Promise.resolve(gameSpells?.get()).catch(() => null);
+            return sendJson(res, 200, { ports:spells?.ports || [], gate:spells?.gate || {}, log });
         }
         // Your hits and crits per attack, counted from the whole log (the Crits panel).
         if (pathname === '/api/crit-history') {

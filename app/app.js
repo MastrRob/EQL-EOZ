@@ -2,7 +2,7 @@ import { createCampJournal,raidStatus } from './camp-journal.js';
 import spellLootLevels from './spell-loot-levels.json' with {type:'json'};
 import {groupSpellLoot, intelLootResponse, isSpellScroll, spellLevel, spellRows} from './spell-loot.js';
 import {esc as escapeAttr} from './plan-markup.js';
-import { mountTravel } from './travel-planner.js';
+import { fullZone, mountTravelView } from './travel-view.js';
 import { drawRecaps } from './combat-review.js';
 import { mountPlanningWorkspace } from './planning-workspace.js';
 import { mountAmplificationPreview } from './amplification-preview.js';
@@ -145,6 +145,7 @@ let spellbookView = null;
 let gearHelper = null;
 let journal = null;
 let goals = null;
+let travelView = null, travelLeg = null;
 let livePosition = null;
 let intelFocusSequence = 0;
 let overlayMapFocus = null;
@@ -211,7 +212,7 @@ for (const key of Object.keys(settings)) if (key.startsWith('minimal') || key ==
 if (!['first', 'top', 'map'].includes(settings.mapMode)) settings.mapMode = 'first';
 if (!['recommended', 'name'].includes(settings.itemSort)) settings.itemSort = 'recommended';
 settings.itemAnyClass = settings.itemAnyClass === true;
-if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'gear', 'journal', 'goals', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
+if (!['overview', 'npcs', 'items', 'drops', 'combat', 'timers', 'spells', 'contribute', 'character', 'gear', 'journal', 'goals', 'travel', 'settings'].includes(settings.lastView)) settings.lastView = 'overview';
 let itemZoneFilterExplicit = Boolean(settings.itemZoneFilterExplicit || settings.itemCurrentZoneOnly === false);
 settings.appearance = normalizeAppearance(settings.appearance);
 applyAppearance(document,settings.appearance);
@@ -1190,6 +1191,7 @@ function overlaySessionSnapshot() {
             npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),track:trackState(source,s.location),due:dueText(respawns.due(source.name,s.zone)),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
             mobs:liveMobsForMap(sources,dropsUpgrade),
             corpse:corpseMark && zoneKey(corpseMark.zone) === zoneKey(s.zone) && Date.now() - corpseMark.at < 3600000 ? corpseMark : null,
+            travel:travelLeg,
             route:{ points:navigation?.points || [], message:activeRoute && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? activeRoute.message : '' } } };
 }
 
@@ -1371,11 +1373,6 @@ function selectMapLoot(name, raidInstance) {
 
 function renderMapLootPane(s,profile) {
     const advice=planning.sync();
-    travel??=mountTravel({root:$('#travel-tools'),plans:planning.plans,zoneKey,profile:()=>{
-        const current=state();
-        return current.classes?.length?current:planning.plans.matched?planning.plans.data.snapshot.metadata:{};
-    }});
-    travel(s.zone);
     const host = $('#map-loot-pane');
     mapLootTier=Number(settings.itemTier)||0;
     if (!host) return;
@@ -2229,6 +2226,7 @@ function setView(view, options = {}) {
     if (view === 'gear') gearHelper?.show(); else gearHelper?.hide?.();
     if (view === 'journal') journal?.show(); else journal?.hide?.();
     if (view === 'goals') goals?.show(); else goals?.hide?.();
+    if (view === 'travel') travelView?.show(); else travelView?.hide();
     document.body.classList.toggle('map-active', view === 'map');
     if (options.remember !== false) {
         settings.lastView = view === 'map' ? 'overview' : view;
@@ -3395,6 +3393,14 @@ journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isN
     zoneMobs:() => { const s = state(); return s.zone ? [...new Set(rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).map(source => source.name))].sort() : []; },
     openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); overlaySession.requestPublish(); } });
 if ($('.nav-button.is-active')?.dataset.view === 'journal') journal.show();
+// The exit to take on your trip is lit up on the overlay map.
+travelView = mountTravelView({ root:$('#travel'), storage:preferences.storage, load:() => api('/api/travel'), resolve:name => zoneRecord(name)?.name || '',
+    getMe:() => { const s = state(), me = effectiveProfile(s); return { zone:s.zone || '', character:s.character || '', level:me.level || 0, classes:me.classes.map(code => ({ DRU:'Druid', WIZ:'Wizard', CLR:'Cleric', SHM:'Shaman', NEC:'Necromancer', MAG:'Magician', ENC:'Enchanter' })[code]).filter(Boolean) }; },
+    onRoute:leg => { const zone = leg?.next ? zoneRecord(leg.next) : null, next = leg ? { text:`To ${fullZone(leg.to)}: ${leg.text}`, names:zone ? [zone.name, zone.viewerName, ...(zone.aliases || [])].filter(Boolean).slice(0, 12) : [] } : null;
+        if (JSON.stringify(next) !== JSON.stringify(travelLeg)) { travelLeg = next; overlaySession.requestPublish(); } } });
+$('#open-travel').addEventListener('click', () => setView('travel'));
+if ($('.nav-button.is-active')?.dataset.view === 'travel') travelView.show(); else if (featureEnabled('map')) setTimeout(() => void travelView.refresh(), 8000);
+let travelSeen = ''; setInterval(() => { const s = state(), now = [s.zone, s.character, s.level, s.classes].join('|'); if (now !== travelSeen) { travelSeen = now; if (travelView.target()) void travelView.refresh(); else travelView.update(); } }, 1000);
 goals = mountGoals({ root:$('#goals'), storage:preferences.storage, loadExports:() => api('/api/goal-exports'), loadJournal:() => api('/api/journal'), getClasses:() => effectiveProfile(state()).classes, getZone:() => state().zone || '', getCharacter:() => state().character || '',
     sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => overlaySession.requestPublish() });
 if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if (featureEnabled('character')) setTimeout(() => void goals.refresh(), 5000);
@@ -3405,7 +3411,6 @@ planning.sync();
 planning.updateCharacter();
 const camp=createCampJournal({planning,zoneKey,featureEnabled,named:isNamedSource,lookup:itemRecord,sourceId:intelIdentity,raidVariant,
     startTimer:args=>overlaySession.commandTimer('start',args),notify:message=>showNotice(message,{tone:'warning'})});
-let travel;
 const stopLiveWikiEntries=window.eyeOfZommWiki?.onLiveEntriesChanged?.(snapshot=>{if(needsCatalog(features))acceptLiveWikiEntries(snapshot);});
 function startCatalog(){
     if(!needsCatalog(features))return;

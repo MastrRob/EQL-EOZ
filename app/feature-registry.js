@@ -1,7 +1,7 @@
 // Availability is separate from consent and saved feature data. Adding a feature
 // here supplies one stable identity to Settings, native policy and navigation.
 export const FEATURE_CATALOG = Object.freeze([
-    {id:'map',label:'Live Map',description:'3D maps, minimap, routes and map file reading.',views:['map'],panels:['map']},
+    {id:'map',label:'Live Map',description:'3D maps, minimap, routes and map file reading.',views:['map','travel'],panels:['map']},
     {id:'npcIntel',label:'NPC intelligence',description:'NPC browsing, live target intelligence and the Intel overlay.',views:['npcs'],panels:['intel']},
     {id:'items',label:'Item browser',description:'Browse and compare cached wiki items.',views:['items'],panels:[]},
     {id:'drops',label:'Drop history',description:'Record and display this session’s personal loot history.',views:['drops','journal'],panels:[]},
