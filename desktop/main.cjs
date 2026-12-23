@@ -87,6 +87,8 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let positionReader = null;
 let mobReader = null;
+const { ExaltData, castSpells } = require('./exalt-data.cjs');
+const exaltData = new ExaltData();
 const travelLog = new (require('./travel-log.cjs').TravelLog)();
 const critHistory = new (require('./crit-history.cjs').CritHistory)();
 const logJournal = new (require('./log-journal.cjs').LogJournal)();
@@ -1084,6 +1086,18 @@ async function requestHandler(req, res) {
             if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
             try { return sendJson(res, 200, await logJournal.read(logPath)); }
             catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
+        }
+        // Your inventory export, the effects items carry and the spells you cast (the exaltation planner).
+        if (pathname === '/api/exaltations') {
+            if (!featureEnabled('character')) return sendJson(res, 403, { code:'feature-disabled', error:'Character is disabled in Settings.' });
+            const logPath = await resolveLogPath().catch(() => ''), who = /^eqlog_([^_]+)_([^.]+)\.txt$/i.exec(path.basename(logPath || '')), root = String((await readConfig()).eqRootPath || inferEqRootPath(logPath) || '');
+            if (!who || !root) return sendJson(res, 404, { error:'Pick your character log first.' });
+            try {
+                const file = path.join(root, `${who[1]}_${who[2]}-Inventory.txt`), stat = await fsp.stat(file).catch(() => null);
+                const inventory = stat?.isFile() && stat.size < 4 * 1024 * 1024 ? { at:stat.mtimeMs, text:await fsp.readFile(file, 'latin1') } : null;
+                const [effects, book, usage, travel] = await Promise.all([exaltData.read(root, productionPackPath()), Promise.resolve(gameSpells?.get()).catch(() => null), spellUsage.read(logPath), travelLog.read(logPath).catch(() => ({}))]);
+                return sendJson(res, 200, { inventory, effects, casts:castSpells(book, usage.spells), level:travel.level || 0 });
+            } catch (error) { return sendJson(res, 500, { error:`The game's files could not be read: ${String(error?.message || error).slice(0, 160)}` }); }
         }
         // Port spells from the game's spell file, and where Gate and Origin take you (the Travel screen).
         if (pathname === '/api/travel') {

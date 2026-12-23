@@ -2,6 +2,7 @@ import { createCampJournal,raidStatus } from './camp-journal.js';
 import spellLootLevels from './spell-loot-levels.json' with {type:'json'};
 import {groupSpellLoot, intelLootResponse, isSpellScroll, spellLevel, spellRows} from './spell-loot.js';
 import {esc as escapeAttr} from './plan-markup.js';
+import { mountExaltPlanner } from './exalt-planner.js';
 import { fullZone, mountTravelView } from './travel-view.js';
 import { drawRecaps } from './combat-review.js';
 import { mountPlanningWorkspace } from './planning-workspace.js';
@@ -3305,7 +3306,7 @@ void loadGameSpellCatalog();
 // Rank-aware timers: the spell book gives durations and the "healing kind" for ranks.
 const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
 void loadSpellBookForTimers().then(count => { if (!count) setTimeout(() => void loadSpellBookForTimers(), 90000); });
-const timerSettings = mountTimerSettings({ root:document.getElementById('timer-settings'), session:overlaySession, readLogTail:() => api('/api/log-tail') });
+const timerSettings = mountTimerSettings({ root:document.getElementById('timer-settings'), session:overlaySession, readLogTail:() => api('/api/log-tail'), getMe:() => { const s = state(); return { character:s.character || '', classes:effectiveProfile(s).classes }; } });
 const appUpdatesUi = mountAppUpdates({
     openSettings:async () => {
         setView('settings');
@@ -3356,6 +3357,7 @@ gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, i
     onTier:tier => { settings.itemTier = tier; prefs.save(settings); renderAll(); },
     openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
     openItem:name => { $('#item-search').value = name; setView('items'); } });
+mountExaltPlanner({ root:$('#exalt-planner'), load:() => api('/api/exaltations'), getMe:() => effectiveProfile(state()), getItems:() => pack.items || [], allowed:item => eraAllowed(item.era), itemAttrs:itemHoverAttrs });
 journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isNamed:isNamedSource, watch:mobWatch, respawns, itemAttrs:itemHoverAttrs, getZone:() => state().zone || '',
     zoneMobs:() => { const s = state(); return s.zone ? [...new Set(rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).map(source => source.name))].sort() : []; },
     openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); overlaySession.requestPublish(); } });

@@ -1,4 +1,4 @@
-import { drawExits, exitBoxes, exitLeadsTo, exitName, mapExits, placeExits } from './map-exits.js';
+import { drawExits, edgeExits, exitBoxes, exitLeadsTo, exitName, mapExits, placeExits } from './map-exits.js';
 import { worldToClientMap, formatWorldLocationForPlayer } from './coordinate-system.js';
 import { mountMapOverlay3D } from './map-overlay-3d.js';
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -272,8 +272,10 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         const playerScreen=player?screen(player,width,height):null;
         const playerBox=playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[];
         const exitFont=`600 ${11*fontScale}px ${computed.fontFamily}`;context.font=exitFont;
-        const exits=placeExits(mapExits(data?.labels).filter(exit=>matches(exit.name))
-            .map(exit=>({...exit,next:Boolean(map.travel?.names?.length)&&exitLeadsTo(exit.name,map.travel.names),screen:screen(exit,width,height)})).sort((a,b)=>Number(b.next)-Number(a.next)),{width,height,measure:text=>context.measureText(text).width,line:11*fontScale,floor:activeZ,tolerance:sliceTolerance,blocked:playerBox});
+        const allExits=mapExits(data?.labels).filter(exit=>matches(exit.name))
+            .map(exit=>({...exit,next:Boolean(map.travel?.names?.length)&&exitLeadsTo(exit.name,map.travel.names),screen:screen(exit,width,height)})).sort((a,b)=>Number(b.next)-Number(a.next));
+        const measureExit=text=>context.measureText(text).width,inView=placeExits(allExits,{width,height,measure:measureExit,line:11*fontScale,floor:activeZ,tolerance:sliceTolerance,blocked:playerBox});
+        const exits=[...inView,...edgeExits(allExits,{width,height,measure:measureExit,line:11*fontScale,player:playerScreen,scale:baseScale*zoom,boxes:[...playerBox,...exitBoxes(inView)]})];
         const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.raw))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.raw)))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>!exitName(label.label)&&onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:[...exitBoxes(exits),...playerBox],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';drawExits(context,exits,exitFont);
         targets=mapNpcHitTargets(markers,placed.npcs.filter(label=>!label.live));renderNpcButtons();

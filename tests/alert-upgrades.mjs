@@ -78,7 +78,7 @@ const live = (e, text, at = clock) => e.consume({ text }, { live:true, at, text,
     assert.equal(e.drainCues().length, 1, 'After the window, the next break speaks again');
 }
 
-// --- Stops, count-up and the 256-trigger cap ----------------------------------
+// --- Stops, count-up and the 600-trigger cap ----------------------------------
 {
     const e = engine();
     e.command('save-definition', { durationSeconds:30, label:'Charm held', type:'text', trigger:'has been charmed', durationSeconds:1500, countUp:true });
@@ -89,8 +89,8 @@ const live = (e, text, at = clock) => e.consume({ text }, { live:true, at, text,
     live(e, 'Your Allure spell has worn off of a drolvarg guardian.');
     timers = e.snapshot().timers; assert.equal(timers.length, 0, 'A charm break ends the charm timer');
     const big = engine();
-    for (let i = 0; i < 256; i += 1) big.command('save-definition', { label:`T${i}`, type:'manual', durationSeconds:5 });
-    assert.throws(() => big.command('save-definition', { label:'One more', type:'manual', durationSeconds:5 }), /256/);
+    for (let i = 0; i < 600; i += 1) big.command('save-definition', { label:`T${i}`, type:'manual', durationSeconds:5 });
+    assert.throws(() => big.command('save-definition', { label:'One more', type:'manual', durationSeconds:5 }), /600/);
 }
 
 // --- Import / export ----------------------------------------------------------
@@ -237,4 +237,4 @@ assert.match(renderSavedTimerDefinitions([{ id:'a', label:'Charm', priority:'cri
     host.dispose(); assert.equal(handlers.size, 0);
 }
 
-console.log('Alert upgrades: critical repeat/acknowledge, collapse, stops/count-up, 256 cap, import/export, Check my log, playback priority, board boundary and host authorization passed.');
+console.log('Alert upgrades: critical repeat/acknowledge, collapse, stops/count-up, 600 cap, import/export, Check my log, playback priority, board boundary and host authorization passed.');
