@@ -142,3 +142,17 @@ the new upstream release and rebuild to keep the features.
 - **Crits panel** (`app/crit-tracker.js`): critical hits, spells, DoTs and heals with the best of each this session.
 - **Gear screen** (`app/gear-helper.js`): clear upgrades by slot from this zone and the next ones over, where an
   owned item is, and gear that beats nothing you wear. It only lists things.
+
+## Live mobs (on top of 1.1.8)
+
+- **Live mobs on the map** (Settings → Live position, off by default; turns Live position on too).
+  `desktop/mob-reader.cjs` finds the game's map and tracking windows from `UI_<Character>_<server>*.ini`, copies
+  those two areas of the screen about twice a second as color numbers, and `app/live-mobs.js` reads them: the green
+  range circle (your place), the walls against the zone's map lines (the scale), the diamond dots, the tracking list,
+  and the name shown while the mouse rests on a dot. It never reads the game's memory, sends input or writes files.
+- Names: hovering in game is exact; a named mob near its usual spot is taken as certain; the rest pair the two
+  nearest-first lists by color and show a `?`. `app/live-mobs-letters.js` holds the letter shapes.
+- Map: solid dots are live, hollow rings are usual spots, "not up" is dimmed, other floors are sketched faintly, and
+  the view opens close in when position is live. "Up:" notices cover mobs with a clear upgrade or a starred drop.
+- "Zomm's map can cover the game's map" uses content protection, so that panel is missing from screenshots while on.
+- Tests: `tests/live-mobs.mjs` (all pictures are drawn in the test).

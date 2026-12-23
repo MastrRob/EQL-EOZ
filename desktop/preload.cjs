@@ -170,6 +170,10 @@ contextBridge.exposeInMainWorld('eyeOfZommAlertBoard', {
 contextBridge.exposeInMainWorld('eyeOfZommPosition', {
     getState:() => ipcRenderer.invoke('eye-of-zomm:position-control', 'get-state'),
     setEnabled:value => ipcRenderer.invoke('eye-of-zomm:position-control', 'set', value),
+    setMobs:value => ipcRenderer.invoke('eye-of-zomm:position-control', 'set-mobs', value),
+    setUnderMap:value => ipcRenderer.invoke('eye-of-zomm:position-control', 'set-under-map', value),
+    onMobs:callback => subscribe('eye-of-zomm:mobs', callback),
+    onMobsState:callback => subscribe('eye-of-zomm:mobs-state', callback),
     onPosition:callback => subscribe('eye-of-zomm:position', callback),
     onState:callback => subscribe('eye-of-zomm:position-state', callback)
 });

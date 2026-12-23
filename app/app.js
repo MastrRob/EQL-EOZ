@@ -37,7 +37,7 @@ import { itemHasClassStats, itemHasZoneSource, itemMatchesClasses, scoreItemForB
 import { locationPollDelay } from './movement-tracking.js';
 import { buildDiagnosticSnapshot } from './diagnostics.js';
 import { routeDistanceLabel } from './route-guidance.js';
-import { formatWorldLocationForPlayer, waypointCommandForWorldLocation, wikiLocationToWorld } from './coordinate-system.js';
+import { worldToClientMap, formatWorldLocationForPlayer, waypointCommandForWorldLocation, wikiLocationToWorld } from './coordinate-system.js';
 import { resolveZoneRecord, viewerZoneTarget, loggedZoneName } from './zone-identity.js';
 import { mountAppUpdates } from './app-update-ui.js';
 import { compactParseSnapshot, createOverlaySession } from './overlay-session.js';
@@ -48,6 +48,7 @@ import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
 import { mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
 import { mountLivePosition } from './live-position.js';
+import { LiveMobs, COLORS as MOB_COLORS, unpackRuns, mobKey } from './live-mobs.js';
 import { loggedLocationToWorld } from './coordinate-system.js';
 import { zoneLinks } from './zone-links.js';
 import { lootVerdict, sortLoot } from './target-panel.js';
@@ -994,6 +995,57 @@ function applyLivePosition(value) {
     overlaySession.requestPublish();
     if (embeddedViewerNeeded()) queueLatestLocationSync(location);
 }
+// Mobs read off the game's own map. Kept only while the zone lasts, and only in memory.
+const liveMobs = new LiveMobs();
+let mobMap = { key:'', lines:[], loading:false }, mobNames = { key:'', names:[], spots:[] };
+const mobsUpAt = new Map();
+let mobListSince = 0;
+function pictureOf(value) {
+    if (!value) return value;
+    const text = atob(value.data), bytes = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return unpackRuns(value.width, value.height, bytes);
+}
+function applyMobLook(value) {
+    if (!featureEnabled('map') || !parser.zone) return;
+    const zone = parser.zone, key = `${zoneKey(zone)}|${mapDataRevision}`;
+    if (mobMap.key !== key) {
+        mobMap = { key, lines:[] }; mobsUpAt.clear(); mobListSince = 0;
+        void mapDataLoader.load(zone, parser.zoneShortName).then(data => { if (mobMap.key === key) mobMap.lines = data?.lines || []; }).catch(() => {});
+    }
+    const s = state(), catalogKey = `${key}|${settings.era}|${pack.meta?.manifestVersion || pack.meta?.version || ''}`;
+    if (mobNames.key !== catalogKey) {
+        const all = rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true });
+        mobNames = { key:catalogKey, names:[...new Set(all.map(source => source.name))], spots:all.filter(source => source.loc?.length >= 2).map(source => { const at = worldToClientMap({ x:source.loc[0], y:source.loc[1] }); return { name:source.name, x:at.x, y:at.y }; }) };
+    }
+    const place = parser.location;
+    liveMobs.consume({ map:pictureOf(value.map), list:value.list === undefined ? 'same' : pictureOf(value.list), cursor:value.cursor, sorted:value.sorted }, { zone:key, me:place?.live ? worldToClientMap(place) : null, lines:mobMap.lines, names:mobNames.names, spots:mobNames.spots });
+    noticeMobsUp(s);
+    overlaySession.requestPublish();
+}
+// Say so when a named mob you have a reason to want comes onto your tracking list.
+function noticeMobsUp(s) {
+    if (!liveMobs.listReading()) { mobListSince = 0; return; }
+    const at = Date.now(), stars = new Set(planning.plans.get().stars), fresh = []; mobListSince ||= at;
+    for (const source of rareMobsForZone(s, effectiveProfile(s))) {
+        const id = npcNameKey(source.name); if (!liveMobs.onTrack(source.name)) continue;
+        const before = mobsUpAt.get(id) || 0; mobsUpAt.set(id, at);
+        if (at - before > 180000 && (dropsUpgrade(source) || source.allItems.some(item => stars.has(itemKey(item.name)))) && !fresh.includes(source.name)) fresh.push(source.name);
+    }
+    if (fresh.length) overlaySession.engine.announce({ id:'zomm-mob-up', label:`Up: ${fresh.slice(0, 4).join(', ')}${fresh.length > 4 ? ` and ${fresh.length - 4} more` : ''}`, speech:fresh.length > 2 ? `${fresh.length} mobs you want are up` : `${fresh.join(' and ')} ${fresh.length > 1 ? 'are' : 'is'} up` });
+}
+// What the map draws: every dot, with a name where one is known.
+function liveMobsForMap(sources, upgrades) {
+    if (!liveMobs.reading() || liveMobs.scope !== mobMap.key) return null;
+    const named = new Map(sources.map(source => [mobKey(source.name), source]));
+    return liveMobs.mobs.slice(0, 200).map(mob => { const source = named.get(mobKey(mob.name)); return { id:mob.id, x:Math.round(-mob.x), y:Math.round(-mob.y), color:MOB_COLORS[mob.color], name:mob.name.slice(0, 80), sure:mob.sure || mob.firm === true, named:Boolean(source), upgrade:Boolean(source && upgrades(source)) }; });
+}
+// 'up' when it is on your tracking list, 'away' when it should be but is not.
+function trackState(source, place) {
+    if (!liveMobs.reading() || !liveMobs.listReading() || liveMobs.scope !== mobMap.key) return '';
+    if (liveMobs.onTrack(source.name)) return 'up';
+    const far = place && source.loc?.length >= 2 ? Math.hypot(source.loc[0] - place.x, source.loc[1] - place.y) : Infinity;
+    return Date.now() - mobListSince > 5000 && far < liveMobs.reach * .85 && far < liveMobs.listedOut() * .85 ? 'away' : '';
+}
 // The Gear screen's data: what you own, and drops here and one zone away.
 function gearHelperData() {
     const plans = planning.plans, s = state(), profile = effectiveProfile(s), tier = Number(settings.itemTier) || 0;
@@ -1092,7 +1144,8 @@ function overlaySessionSnapshot() {
             focusedNpcId:selected?.id || '', focusSequence:intelFocusSequence },
         map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, live:livePosition?.wanted===true, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
             focus:overlayMapFocus && overlayMapFocus.dataVersion === mapDataRevision && zoneKey(overlayMapFocus.zone) === zoneKey(s.zone) ? overlayMapFocus : null,
-            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
+            npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),track:trackState(source,s.location),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
+            mobs:liveMobsForMap(sources,dropsUpgrade),
             corpse:corpseMark && zoneKey(corpseMark.zone) === zoneKey(s.zone) && Date.now() - corpseMark.at < 3600000 ? corpseMark : null,
             route:{ points:navigation?.points || [], message:activeRoute && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? activeRoute.message : '' } } };
 }
@@ -3284,7 +3337,7 @@ gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, i
     onTier:tier => { settings.itemTier = tier; prefs.save(settings); renderAll(); },
     openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
     openItem:name => { $('#item-search').value = name; setView('items'); } });
-mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
+mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
 planning.sync();
 planning.updateCharacter();
 const camp=createCampJournal({planning,zoneKey,featureEnabled,named:isNamedSource,lookup:itemRecord,sourceId:intelIdentity,raidVariant,
