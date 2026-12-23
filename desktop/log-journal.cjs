@@ -8,6 +8,8 @@ const readline = require('node:readline');
 const MAX_RECENT = 4000, MAX_ROWS = 20000;
 const LOOT = /^(?:--)?You (?:have )?looted (?:(an?|the|\d+) )?(.+?) from (.+?)(?: and sold it for (.+?)| to create an? (.+?))?\.?(?:--)?$/;
 const FACTION = /^Your faction standing with (.+) (?:has been adjusted by (-?\d+)|could not possibly get any (better|worse))\.$/;
+// The game's own lockout message, and the lines /dzListTimers prints.
+const LOCKOUT = /^(?:You have received a replay timer for '(.+?)':|'(.+?)' replay timer:)\s*(\d+)d:\s*(\d+)h:\s*(\d+)m:\s*(\d+)s remaining\.$/;
 const ENTERED = /^You have entered (.+)\.$/;
 
 // "The Ruins of Old Guk 4 (Refined)" and "Nagafen's Lair - Solo" are the same place.
@@ -22,12 +24,13 @@ function readLoot(text) {
 
 class LogJournal {
     constructor() { this.reading = null; this.reset(''); }
-    reset(file) { Object.assign(this, { file, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), pending:[], pendingAt:0, expAt:0, unpaid:null, since:0, activeMs:0, lastAt:0 }); }
+    reset(file) { Object.assign(this, { file, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
     line(line) {
         if (line.length < 30 || line.length > 400 || line[0] !== '[') return;
         const end = line.indexOf('] '); if (end < 20) return;
         const text = line.slice(end + 2), first = text[0];
         // Skip chat and the bulk of combat before parsing a date.
+        if (text.includes('replay timer') && (text.startsWith('You have received a replay timer') || first === "'")) { const match = LOCKOUT.exec(text), at = match && Date.parse(line.slice(1, end)); if (at && this.lockouts.size < 500) this.lockouts.set(match[1] || match[2], { name:match[1] || match[2], until:at + (((+match[3] * 24 + +match[4]) * 60 + +match[5]) * 60 + +match[6]) * 1000, at }); return; }
         const kind = first === 'Y' || first === '-' ? text.startsWith('You have slain ') ? 'kill' : text.startsWith('Your faction standing') ? 'faction' : text.startsWith('You gain ') && text.includes('experience') ? 'exp' : text.startsWith('You have entered ') ? 'zone' : text.startsWith('You looted ') || text.startsWith('You have looted ') || text.startsWith('--You have looted ') ? 'loot' : '' : '';
         const other = !kind && text.endsWith('!') && text.includes(' has been slain by ');
         if (!kind && !other) return;
@@ -35,7 +38,7 @@ class LogJournal {
         if (!this.since) this.since = at;
         if (this.lastAt && at > this.lastAt && at - this.lastAt < 300000) this.activeMs += at - this.lastAt;
         this.lastAt = at;
-        if (kind === 'zone') { const match = ENTERED.exec(text); if (match && isZone(match[1])) this.zone = baseZone(match[1]); return; }
+        if (kind === 'zone') { const match = ENTERED.exec(text); if (match && isZone(match[1])) { this.zone = baseZone(match[1]); this.tier = /(\d+)\s*\(([^)]+)\)$/.exec(match[1])?.slice(1).join(' ') || ''; } return; }
         if (kind === 'exp') { this.expAt = at; if (this.unpaid && at - this.unpaid.at <= 1000) { this.kill(this.unpaid.name, at); this.unpaid = null; } return; }
         if (kind === 'faction') { this.faction(text, at); return; }
         if (kind === 'loot') { this.take(readLoot(text), at); return; }
@@ -50,7 +53,7 @@ class LogJournal {
     kill(name, at) {
         const key = `${this.zone}|${name.toLowerCase()}`; let row = this.kills.get(key);
         if (!row) { if (this.kills.size >= MAX_ROWS) return; row = { name, zone:this.zone, count:0, last:0 }; this.kills.set(key, row); }
-        row.count++; row.last = at;
+        row.count++; row.last = at; if (this.tier) (row.tiers ||= {})[this.tier] = at;
         if (at - this.pendingAt <= 2000) for (const change of this.pending) { const by = change.faction.by, mob = name.toLowerCase(), old = by.get(mob); if (old) { old.kills++; if (change.points) old.points = change.points; } else if (by.size < 400) by.set(mob, { name, zone:this.zone, points:change.points, kills:1 }); }
         this.pending = [];
     }
@@ -65,7 +68,7 @@ class LogJournal {
         if (!entry) return;
         const key = `${this.zone}|${entry.mob.toLowerCase()}|${entry.item.toLowerCase()}`; let row = this.loot.get(key);
         if (!row) { if (this.loot.size >= MAX_ROWS) return; row = { item:entry.item, mob:entry.mob, zone:this.zone, count:0, last:0 }; this.loot.set(key, row); }
-        row.count += entry.count; row.last = at;
+        row.count += entry.count; row.last = at; if (!entry.sold) row.keptAt = at;
         this.recent.push({ at, item:entry.item, tier:entry.tier, count:entry.count, mob:entry.mob, zone:this.zone, sold:entry.sold, made:entry.made });
         if (this.recent.length > MAX_RECENT + 500) this.recent.splice(0, 500);
     }
@@ -85,7 +88,7 @@ class LogJournal {
         return this.reading;
     }
     result() {
-        return { bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
+        return { bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
             factions:[...this.factions.values()].map(row => ({ ...row, by:[...row.by.values()].filter(mob => mob.points).sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.kills - a.kills).slice(0, 12) })) };
     }
 }

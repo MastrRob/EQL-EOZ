@@ -167,3 +167,12 @@ the new upstream release and rebuild to keep the features.
   you type in. The map shows "back in ~4:10" at the usual spot.
 - Fixed: `/api/spell-usage` and `/api/spell-sets` failed on every request (an undefined `config`).
 - Undo: branch `backup-pre-journal`.
+
+## Goals
+
+- **Goals** screen (`app/goals.js`, `app/epic-steps.js`, `/api/goal-exports`): epic checklists for all 16 classes, the two
+  Kunark keys, race unlocks, named mobs (Hunter) and raid bosses (Conqueror). The exports in the game folder decide what
+  is done; the log adds only what happened after them; a tick by hand always wins.
+- Quest steps were compiled from the EverQuest Legends Wiki, which every quest links to.
+- Mobs needed for the epics you follow get the watch ring, the item name on the map and an "Up:" notice.
+- Lockouts are the game's own replay timer lines, not a guessed reset day.

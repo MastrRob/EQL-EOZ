@@ -61,7 +61,7 @@ export function drawLiveMob(context,mob){
     if(mob.named){context.strokeStyle=mob.upgrade?'#86dca0':'#d8b75c';context.lineWidth=1.6;context.beginPath();context.arc(x,y,8,0,Math.PI*2);context.stroke();}
     context.restore();
 }
-export const liveMobName=mob=>mob?.name?`${mob.name}${mob.sure?'':'?'}`:'';
+export const liveMobName=mob=>mob?.name?`${mob.name}${mob.sure?'':'?'}${mob.goal?` · ${mob.goal}`:''}`:'';
 export function mapBounds(lines) {
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for (const line of lines || []) for (const index of [0,3]) { minX=Math.min(minX,line[index]);maxX=Math.max(maxX,line[index]);minY=Math.min(minY,line[index+1]);maxY=Math.max(maxY,line[index+1]); }
@@ -267,9 +267,9 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         liveMarks=[];for(const mob of live||[]){const point=screen(worldToClientMap(mob),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height||(query&&!matches(mob.name)))continue;liveMarks.push({...mob,screen:point});}
         liveMarks.sort((a,b)=>Number(a.named)-Number(b.named));for(const mob of liveMarks)drawLiveMob(context,mob);
         const pointed=mouse&&liveMarks.map(mob=>({mob,far:Math.hypot(mob.screen.x-mouse.x,mob.screen.y-mouse.y)})).sort((a,b)=>a.far-b.far)[0],under=pointed?.far<=9?pointed.mob:null;
-        const liveLabels=liveMarks.filter(mob=>mob.name&&(mob.named||mob.watched||mob.sure||query||mob===under)).map(mob=>({id:`live-${mob.id}`,name:liveMobName(mob),upgrade:mob.upgrade,live:true,color:mob.color,selected:mob===under,screen:mob.screen}));
+        const liveLabels=liveMarks.filter(mob=>mob.name&&(mob.named||mob.watched||mob.sure||query||mob===under)).map(mob=>({id:`live-${mob.id}`,name:liveMobName(mob),raw:mob.name,upgrade:mob.upgrade,live:true,color:mob.color,selected:mob===under,screen:mob.screen}));
         const playerScreen=player?screen(player,width,height):null;
-        const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.name.replace(/\?$/,'')))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.name.replace(/\?$/,''))))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
+        const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.raw))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.raw)))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:playerScreen?[{x:playerScreen.x-13,y:playerScreen.y-13,width:26,height:26}]:[],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';
         targets=mapNpcHitTargets(markers,placed.npcs.filter(label=>!label.live));renderNpcButtons();
         if(map.corpse&&onFloor(map.corpse.z)){const at=screen(worldToClientMap(map.corpse),width,height);context.save();context.strokeStyle='#f0938c';context.fillStyle='#f0938c';context.lineWidth=2.5;context.beginPath();context.moveTo(at.x,at.y-8);context.lineTo(at.x,at.y+7);context.moveTo(at.x-5,at.y-3);context.lineTo(at.x+5,at.y-3);context.stroke();context.font=labelFont;context.fillText('Your corpse',at.x+9,at.y+4);context.restore();}
