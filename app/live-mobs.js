@@ -220,7 +220,8 @@ export function readList(image, names = [], cache = new Map()) {
         const { 3:white, 7:gray } = line.counts, ranked = [1, 2, 4, 5, 6].map(color => [color, line.counts[color]]).concat([[white * 2 > gray ? 3 : 7, white + gray]]).sort((a, b) => b[1] - a[1]);
         if (!read || read.cost > .2) { result.push({ name:'', color:ranked[0][0], y:line.top }); continue; }
         const text = read.text.replace(/^[^A-Za-z]+/, ''), known = nearestName(text, names);
-        result.push({ name:known || text, known:Boolean(known), color:ranked[0][0], y:line.top });
+        // Keep the game's own capitals when only those differ.
+        result.push({ name:known && plain(known) !== plain(text) ? known : text, known:Boolean(known), color:ranked[0][0], y:line.top });
     }
     return result;
 }
@@ -300,7 +301,7 @@ export class LiveMobs {
         const units = this.scale.units, dots = findDots(map, arrow);
         const seen = dots.map(dot => ({ dot, color:dot.color, x:me.x + (dot.x - middle.x) * units, y:me.y + (dot.y - middle.y) * units, far:Math.hypot(dot.x - middle.x, dot.y - middle.y) * units })).sort((a, b) => a.far - b.far);
         this.follow(seen, at, units);
-        const hover = readHover(map, dots, cursor, [...new Set([...this.list.map(row => row.name).filter(Boolean), ...names])]);
+        const hover = readHover(map, dots, cursor, [...new Set([...this.list.map(row => row.name).filter(Boolean), ...names, ...names.filter(name => /^An? /.test(name)).map(name => name[0].toLowerCase() + name.slice(1))])]);
         if (hover?.name) { const entry = seen.find(item => item.dot === hover.dot); if (entry?.mob) Object.assign(entry.mob, { name:hover.name, sure:true }); }
         this.name(seen, spots, sorted, at);
         this.me = me; this.at = at; this.status = 'reading';
