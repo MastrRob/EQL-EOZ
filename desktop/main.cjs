@@ -87,6 +87,7 @@ let overlayHost = null;
 let gameFocusWatcher = null;
 let positionReader = null;
 let mobReader = null;
+const logJournal = new (require('./log-journal.cjs').LogJournal)();
 let alertBoardHost = null;
 let alertBannerHost = null;
 let itemCardHost = null;
@@ -1116,10 +1117,10 @@ async function requestHandler(req, res) {
         // <Character>_<server>_LO1.ini in the game folder are sent.
         if (pathname === '/api/spell-sets') {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
-            const logPath = await resolveLogPath(config).catch(() => '');
+            const logPath = await resolveLogPath().catch(() => '');
             const match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(path.basename(String(logPath || '')));
             if (!match) return sendJson(res, 404, { error:'Pick your character log first, so Zomm knows which character file to read.' });
-            const root = String(config.eqRootPath || inferEqRootPath(logPath) || '');
+            const root = String((await readConfig()).eqRootPath || inferEqRootPath(logPath) || '');
             const name = `${match[1]}_${match[2]}_LO1.ini`;
             try {
                 const handle = await fs.promises.open(path.join(root, name), 'r');
@@ -1131,10 +1132,18 @@ async function requestHandler(req, res) {
                 } finally { await handle.close(); }
             } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
         }
+        // Loot, kills and faction points counted from your log (the Journal screen).
+        if (pathname === '/api/journal') {
+            if (!featureEnabled('drops')) return sendJson(res, 403, { code:'feature-disabled', error:'Drop history is disabled in Settings.' });
+            const logPath = await resolveLogPath().catch(() => '');
+            if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
+            try { return sendJson(res, 200, await logJournal.read(logPath)); }
+            catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
+        }
         // Your casts from the log: count, last cast and highest rank per spell.
         if (pathname === '/api/spell-usage') {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
-            const logPath = await resolveLogPath(config).catch(() => '');
+            const logPath = await resolveLogPath().catch(() => '');
             if (!logPath) return sendJson(res, 404, { error:'Pick your character log first.' });
             try { const data = await spellUsage.read(logPath); return sendJson(res, 200, { file:path.basename(data.file), bytes:data.bytes, spells:data.spells }); }
             catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }

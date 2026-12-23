@@ -18,9 +18,11 @@ const PREFERENCE_KEYS = Object.freeze([
     'eye-of-zomm-spell-messages-v1',
     'eye-of-zomm-spellbook-view-v1',
     'eye-of-zomm-spell-owned-v1',
-    'eye-of-zomm-classes-v1'
+    'eye-of-zomm-classes-v1',
+    'eye-of-zomm-watch-v1',
+    'eye-of-zomm-respawns-v1'
 ]);
-const arrayPreferences = new Set(['eql-eye-of-zomm-ocr-areas-v1', 'eql-eye-of-zomm-contribution-filters-v1']);
+const arrayPreferences = new Set(['eye-of-zomm-watch-v1', 'eql-eye-of-zomm-ocr-areas-v1', 'eql-eye-of-zomm-contribution-filters-v1']);
 const MAX_VALUE_LENGTH = 5 * 1024 * 1024;
 // One UTF-16 code unit can take six bytes when escaped in the outer JSON.
 const MAX_FILE_BYTES = PREFERENCE_KEYS.length * MAX_VALUE_LENGTH * 6 + 4096;
