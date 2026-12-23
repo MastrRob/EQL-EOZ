@@ -4,7 +4,7 @@ export const FEATURE_CATALOG = Object.freeze([
     {id:'map',label:'Live Map',description:'3D maps, minimap, routes and map file reading.',views:['map'],panels:['map']},
     {id:'npcIntel',label:'NPC intelligence',description:'NPC browsing, live target intelligence and the Intel overlay.',views:['npcs'],panels:['intel']},
     {id:'items',label:'Item browser',description:'Browse and compare cached wiki items.',views:['items'],panels:[]},
-    {id:'drops',label:'Drop history',description:'Record and display this session’s personal loot history.',views:['drops'],panels:[]},
+    {id:'drops',label:'Drop history',description:'Record and display this session’s personal loot history.',views:['drops','journal'],panels:[]},
     {id:'combat',label:'Combat parsing',description:'Damage, healing, encounters and the Parse overlay.',views:['combat'],panels:['parse','target','crits']},
     {id:'triggers',label:'Triggers and timers',description:'Log triggers, countdowns, alerts and the Timers overlay.',views:['timers','spells'],panels:['timers']},
     {id:'contributions',label:'Wiki contributions',description:'Discoveries, contribution drafts and automatic or reviewed wiki publishing.',views:['contribute'],panels:[]},
