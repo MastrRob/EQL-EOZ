@@ -1,3 +1,4 @@
+import { floorGrid, followFloor, lightLine, lineOnFloor, onFloorAmount } from './map-floor.js';
 import { drawExits, edgeExits, exitBoxes, exitLeadsTo, exitName, mapExits, placeExits } from './map-exits.js';
 import { worldToClientMap, formatWorldLocationForPlayer } from './coordinate-system.js';
 import { mountMapOverlay3D } from './map-overlay-3d.js';
@@ -155,7 +156,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
 .native-map-slice{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:5px;min-width:0;max-height:0;visibility:hidden;opacity:0;overflow:hidden;pointer-events:none;font-size:calc(11px * var(--font-scale,1));-webkit-app-region:no-drag}
 .native-map-header:is(:hover,:focus-visible,.is-controls-open) .native-map-slice,.native-map-header:has(:focus-visible) .native-map-slice{max-height:max(34px,calc(28px * var(--font-scale)));visibility:visible;opacity:1;overflow:visible;pointer-events:auto;padding:0 0 5px}
 .native-map-slice input[type=range]{flex:1 1 0;min-width:12px;accent-color:#d8b75c}.native-map-slice output{flex:0 1 72px;font-size:calc(10px * var(--font-scale,1));min-width:0;overflow:hidden;text-overflow:ellipsis;color:#d8c895;white-space:nowrap}.native-map-slice label{display:flex;align-items:center;gap:3px;color:#9ba8b8}.native-map-slice input[type=number]{width:46px;padding:2px 3px;font-size:calc(10px * var(--font-scale,1))}
-.native-map-slice .native-map-crawl{flex:0 0 auto;margin-left:auto;white-space:nowrap}.native-map-crawl input{margin:0;accent-color:#d8b75c}
+.native-map-slice.is-floors :is(input[type=range],label:not(.native-map-crawl)){display:none}.native-map-slice .native-map-crawl{flex:0 0 auto;margin-left:auto;white-space:nowrap}.native-map-crawl input{margin:0;accent-color:#d8b75c}
 .native-map-slice button{flex:0 0 auto;font:inherit;padding:2px 4px;white-space:nowrap}.native-map-slice button[aria-pressed=true]{color:#f0d77f;border-color:#c9ae60;background:#4b421f}
 @media(max-width:360px){.native-map-tools{gap:2px}.native-map-tools button{font-size:calc(10px * var(--font-scale,1));padding:1px 2px}.native-map-tools>[data-map-action=mode]{max-width:48px}.native-map-header .native-map-title{font-size:calc(11px * var(--font-scale,1))}}
 @media(max-width:360px){.native-map-slice{gap:3px}.native-map-slice input[type=number]{width:32px}}
@@ -181,11 +182,13 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     header.append(slice);
     for(const button of tools.querySelectorAll('button'))if(!button.title)button.title=button.getAttribute('aria-label')||button.textContent;
     const actionStatus=document.createElement('div');actionStatus.className='native-map-action-status';actionStatus.setAttribute('role','status');$('.native-map').append(actionStatus);
-    const autoZButton=document.createElement('button');autoZButton.type='button';autoZButton.textContent='Auto Z';autoZButton.dataset.mapAutoZ='1';autoZButton.setAttribute('aria-label','Follow logged player elevation automatically');slice.insertBefore(autoZButton,slice.firstChild);
+    const autoZButton=document.createElement('button');autoZButton.type='button';autoZButton.textContent='My floor';autoZButton.dataset.mapAutoZ='1';autoZButton.setAttribute('aria-label','Follow logged player elevation automatically');slice.insertBefore(autoZButton,slice.firstChild);
+    // My floor follows the ground from your feet; All shows everything; By height is the old slider.
+    const allButton=document.createElement('button'),heightButton=document.createElement('button');allButton.type=heightButton.type='button';allButton.textContent='All';heightButton.textContent='By height';allButton.dataset.mapFloors='all';heightButton.dataset.mapFloors='height';allButton.title='Show every floor at full strength';heightButton.title='Pick a height yourself';autoZButton.after(allButton,heightButton);
     const crawlLabel=document.createElement('label');crawlLabel.className='native-map-crawl';crawlLabel.title='Mark defeated monsters during this crawl';
     const crawlInput=document.createElement('input');crawlInput.type='checkbox';crawlInput.dataset.mapCrawl='1';crawlInput.setAttribute('aria-label','Crawl mode');crawlLabel.append(crawlInput,document.createTextNode('Crawl'));slice.append(crawlLabel);
     let data=null,session={},zone='',dataVersion=null,generation=0,disposed=false,follow=true,autoZ=true,lastKnownPlayerZ=null,sliceCenter=null,sliceTolerance=25,zoom=1,center={x:0,y:0},baseScale=1,drag=null,targets=[],mode='map',three=null,threeMode=null,modeSerial=0,visible=true,lastFocus='',pendingFocus=null,playerHeading=null;
-    const headingTracker=createMapHeadingTracker();let zoomed=false,trail=[],query='',liveMarks=[],mouse=null;
+    const headingTracker=createMapHeadingTracker();let zoomed=false,allFloors=false,floor=null,floorLines=null,floorFor='',grid=null,gridOf=null,colors=null,trail=[],query='',liveMarks=[],mouse=null;
     const listeners=[],npcButtons=new Map();let headerCloseTimer=null;
     const listen=(node,event,callback,options)=>{node.addEventListener(event,callback,options);listeners.push(()=>node.removeEventListener(event,callback,options));};
     const headerKeyboardFocus=()=>header.matches(':focus-visible')||Boolean(header.querySelector(':focus-visible'));
@@ -193,6 +196,13 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
     const deferHeaderClose=()=>{clearTimeout(headerCloseTimer);headerCloseTimer=setTimeout(()=>{headerCloseTimer=null;if(!disposed&&!header.matches(':hover')&&!headerKeyboardFocus())header.classList.remove('is-controls-open');},180);};
     listen(header,'pointerenter',revealHeader);listen(header,'pointerleave',deferHeaderClose);listen(header,'focusin',()=>{if(headerKeyboardFocus())revealHeader();});listen(header,'focusout',event=>{if(!header.contains(event.relatedTarget))deferHeaderClose();});
     const modes={map:'Map',top:'Top 3D',first:'First Person'};
+    // The floor under you, worked out again when you have moved a few steps.
+    function updateFloor(player){
+        if(gridOf!==data?.lines){gridOf=data?.lines;grid=gridOf?.length?floorGrid(gridOf):null;colors=gridOf?gridOf.map(line=>`rgb(${lightLine(line[6],line[7],line[8]).join()})`):null;floor=floorLines=null;floorFor='';}
+        if(!autoZ||allFloors||!grid||!player||!knownMapZ(sliceCenter)){floor=floorLines=null;floorFor='';return;}
+        const key=[Math.round(player.x/grid.size),Math.round(player.y/grid.size),Math.round(sliceCenter/3)].join();if(key===floorFor)return;
+        floorFor=key;floor=followFloor(grid,{x:player.x,y:player.y,z:Number(sliceCenter)});floorLines=floor?Float32Array.from(gridOf,line=>lineOnFloor(floor,line)):null;
+    }
     const activeSlice=()=>{const elevations=mapElevationBounds(data?.lines,session.map?.npcs,session.map?.location);return sliceCenter??(elevations.min+elevations.max)/2;};
     const isVisible=()=>visible&&!document.hidden;
     // A focus request belongs to one camera action. Snapshots retain it for
@@ -240,7 +250,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         sliceCenter=loggedMapSliceCenter(autoZ,sliceCenter,{z:lastKnownPlayerZ});autoZButton.setAttribute('aria-pressed',String(autoZ));autoZButton.title=autoZ?'Follow the latest known logged player Z; unknown height keeps the current slice.':'Manual Z slice. Enable Auto Z to follow your latest known elevation.';
         if(sliceCenter===null&&(knownMapZ(map.location?.z)||data?.status==='ready'))sliceCenter=knownMapZ(map.location?.z)?Number(map.location.z):(elevations.min+elevations.max)/2;
         const activeZ=activeSlice(),zInput=$('[data-map-z]');zInput.min=String(Math.min(elevations.min,Math.floor(activeZ)));zInput.max=String(Math.max(elevations.max,Math.ceil(activeZ)));zInput.value=String(activeZ);
-        const sliceText=`Z ${Number(activeZ.toFixed(1))} ±${sliceTolerance}`;$('[data-map-slice-label]').textContent=sliceText;zInput.setAttribute('aria-valuetext',sliceText);zInput.title='Approximate floor slice; mobs without a known Z stay visible';
+        updateFloor(player);const sliceText=allFloors?'Every floor':floor?`Your floor, Z ${Math.round(activeZ)}`:`Z ${Number(activeZ.toFixed(1))} ±${sliceTolerance}`;slice.classList.toggle('is-floors',allFloors||Boolean(floor));autoZButton.setAttribute('aria-pressed',String(autoZ&&!allFloors));allButton.setAttribute('aria-pressed',String(allFloors));heightButton.setAttribute('aria-pressed',String(!autoZ&&!allFloors));$('[data-map-slice-label]').textContent=sliceText;zInput.setAttribute('aria-valuetext',sliceText);zInput.title='Approximate floor slice; mobs without a known Z stay visible';
         $('.native-map-route').textContent=map.route?.message||map.travel?.text||map.selectedNpcName||'';
         $('.native-map-note').textContent=[data?.sourceLabel,player?formatWorldLocationForPlayer(map.location,1):'',map.location?.at&&Date.now()-map.location.at>15000?'Last logged position':''].filter(Boolean).join(' · ');
         update3D();if(mode!=='map'||!context)return;
@@ -251,17 +261,24 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         context.setTransform(dpr,0,0,dpr,0,0);context.clearRect(0,0,width,height);
         // The first live position in a zone brings the view in close, unless you already zoomed.
         if(!zoomed&&data&&player&&closeZoom(rect)>1){zoomed=true;if(zoom===1)zoom=closeZoom(rect);}
-        if(follow&&player)center={x:player.x,y:player.y};const onFloor=z=>mapSliceContainsZ(z,activeZ,sliceTolerance);context.lineWidth=1;
-        // Live mobs can be on any floor, so sketch the other floors faintly behind this one.
-        if(Array.isArray(map.mobs)&&map.mobs.length){context.save();context.strokeStyle='#5c6b80';context.globalAlpha=.38;context.beginPath();for(const line of data?.lines||[]){if(onFloor(line[2])&&onFloor(line[5]))continue;const a=screen({x:line[0],y:line[1]},width,height),b=screen({x:line[3],y:line[4]},width,height);if((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height))continue;context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);}context.stroke();context.restore();}
-        for(const line of data?.lines||[]){const clipped=clipMapSegmentToSlice({x:line[0],y:line[1],z:line[2]},{x:line[3],y:line[4],z:line[5]},activeZ,sliceTolerance);if(!clipped)continue;const a=screen(clipped[0],width,height),b=screen(clipped[1],width,height);if((a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height))continue;context.strokeStyle=line[6]+line[7]+line[8]<90?'#8a98ac':`rgb(${line[6]},${line[7]},${line[8]})`;context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}
-        if(map.route?.points?.length>1){context.strokeStyle='#f0d77f';context.lineWidth=3;for(let index=1;index<map.route.points.length;index++){const clipped=clipMapSegmentToSlice(map.route.points[index-1],map.route.points[index],activeZ,sliceTolerance);if(!clipped)continue;const a=screen(worldToClientMap(clipped[0]),width,height),b=screen(worldToClientMap(clipped[1]),width,height);context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}}
+        if(follow&&player)center={x:player.x,y:player.y};const onFloor=(z,x,y)=>allFloors||(floor&&knownMapZ(z)&&Number.isFinite(x)?onFloorAmount(floor,x,y,Number(z))>0:mapSliceContainsZ(z,activeZ,sliceTolerance));context.lineWidth=1;
+        // Other floors stay as a faint sketch, since live mobs can be on any of them.
+        const lines=data?.lines||[],away=(a,b)=>(a.x<0&&b.x<0)||(a.x>width&&b.x>width)||(a.y<0&&b.y<0)||(a.y>height&&b.y>height);
+        const stroke=(from,to)=>{const a=screen(from,width,height),b=screen(to,width,height);if(away(a,b))return;context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);};
+        if(!allFloors&&(floorLines||Array.isArray(map.mobs)&&map.mobs.length)){context.save();context.strokeStyle='#5c6b80';context.globalAlpha=floorLines?.24:.38;context.beginPath();lines.forEach((line,index)=>{if(floorLines?floorLines[index]===0:!(onFloor(line[2])&&onFloor(line[5])))stroke({x:line[0],y:line[1]},{x:line[3],y:line[4]});});context.stroke();context.restore();}
+        // One stroke per color and strength: a big map has a few thousand lines.
+        const strokes=new Map(),strength=index=>floorLines?Math.ceil(floorLines[index]*4):4;
+        lines.forEach((line,index)=>{const level=allFloors?4:strength(index);if(!level)return;const key=`${level}${colors?.[index]||'#9cb2d2'}`;let list=strokes.get(key);if(!list)strokes.set(key,list=[]);list.push(line);});
+        for(const [key,list] of strokes){context.globalAlpha=[0,.34,.52,.76,1][Number(key[0])];context.strokeStyle=key.slice(1);context.beginPath();
+            for(const line of list){const from={x:line[0],y:line[1],z:line[2]},to={x:line[3],y:line[4],z:line[5]},clipped=allFloors||floorLines?[from,to]:clipMapSegmentToSlice(from,to,activeZ,sliceTolerance);if(clipped)stroke(clipped[0],clipped[1]);}context.stroke();}
+        context.globalAlpha=1;
+        if(map.route?.points?.length>1){context.strokeStyle='#f0d77f';context.lineWidth=3;for(let index=1;index<map.route.points.length;index++){const clipped=allFloors||floor?[map.route.points[index-1],map.route.points[index]]:clipMapSegmentToSlice(map.route.points[index-1],map.route.points[index],activeZ,sliceTolerance);if(!clipped)continue;const a=screen(worldToClientMap(clipped[0]),width,height),b=screen(worldToClientMap(clipped[1]),width,height);context.beginPath();context.moveTo(a.x,a.y);context.lineTo(b.x,b.y);context.stroke();}}
         const computed=document.defaultView.getComputedStyle(canvas),fontScale=Number.parseFloat(document.defaultView.getComputedStyle(document.documentElement).getPropertyValue('--font-scale'))||1;
         const npcFont=`${11*fontScale}px ${computed.fontFamily}`,labelFont=`${10*fontScale}px ${computed.fontFamily}`;
         const matches=name=>!query||normalizedLabel(name).includes(query);
-        if(trail.length>1){context.save();context.strokeStyle='#77d8f1';context.globalAlpha=.35;context.lineWidth=2;context.beginPath();let open=false;for(const point of trail){if(!onFloor(point.z)){open=false;continue;}const at=screen(worldToClientMap(point),width,height);if(open&&!point.start)context.lineTo(at.x,at.y);else context.moveTo(at.x,at.y);open=true;}context.stroke();context.restore();}
+        if(trail.length>1){context.save();context.strokeStyle='#77d8f1';context.globalAlpha=.35;context.lineWidth=2;context.beginPath();let open=false;for(const point of trail){const flat=worldToClientMap(point);if(!onFloor(point.z,flat.x,flat.y)){open=false;continue;}const at=screen(worldToClientMap(point),width,height);if(open&&!point.start)context.lineTo(at.x,at.y);else context.moveTo(at.x,at.y);open=true;}context.stroke();context.restore();}
         const markers=[],live=Array.isArray(map.mobs)?map.mobs:null,liveNames=new Set((live||[]).filter(mob=>mob.named).map(mob=>normalizedLabel(mob.name)));context.font=npcFont;
-        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2||!onFloor(npc.loc[2]))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=npc.track==='up'?'':npc.due||killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true,hollow:Boolean(live)};
+        for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2)continue;const spot=worldToClientMap({x:npc.loc[0],y:npc.loc[1]});if(!onFloor(npc.loc[2],spot.x,spot.y))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=npc.track==='up'?'':npc.due||killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true,hollow:Boolean(live)};
             // Its live dot carries the name instead.
             if(live&&!marker.selected&&liveNames.has(normalizedLabel(npc.name)))continue;
             if(npc.track==='away'&&!ago)marker.name=`${npc.name} · not up`;drawMapNpcMarker(context,marker);markers.push(marker);}
@@ -276,10 +293,10 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
             .map(exit=>({...exit,next:Boolean(map.travel?.names?.length)&&exitLeadsTo(exit.name,map.travel.names),screen:screen(exit,width,height)})).sort((a,b)=>Number(b.next)-Number(a.next));
         const measureExit=text=>context.measureText(text).width,inView=placeExits(allExits,{width,height,measure:measureExit,line:11*fontScale,floor:activeZ,tolerance:sliceTolerance,blocked:playerBox});
         const exits=[...inView,...edgeExits(allExits,{width,height,measure:measureExit,line:11*fontScale,player:playerScreen,scale:baseScale*zoom,boxes:[...playerBox,...exitBoxes(inView)]})];
-        const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.raw))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.raw)))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>!exitName(label.label)&&onFloor(label.z)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:[...exitBoxes(exits),...playerBox],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
+        const placed=layoutMapLabels({npcs:[...liveLabels.filter(mark=>mark.selected||liveNames.has(normalizedLabel(mark.raw))),...markers,...liveLabels.filter(mark=>!mark.selected&&!liveNames.has(normalizedLabel(mark.raw)))],npcNames:(map.npcs||[]).map(npc=>npc.name),labels:(data?.labels||[]).filter(label=>!exitName(label.label)&&onFloor(label.z,label.x,label.y)&&matches(label.label)).map(label=>({...label,screen:screen(label,width,height)})),width,height,fontScale,blocked:[...exitBoxes(exits),...playerBox],measureText:(text,kind)=>{context.font=kind==='npcs'?npcFont:labelFont;return context.measureText(text).width;}});
         context.textBaseline='top';for(const label of placed.labels){context.font=labelFont;context.fillStyle='#8595aa';context.fillText(label.text,label.x,label.y);}for(const label of placed.npcs){context.font=npcFont;drawMapNpcLabel(context,label,fontScale);}context.textBaseline='alphabetic';drawExits(context,exits,exitFont);
         targets=mapNpcHitTargets(markers,placed.npcs.filter(label=>!label.live));renderNpcButtons();
-        if(map.corpse&&onFloor(map.corpse.z)){const at=screen(worldToClientMap(map.corpse),width,height);context.save();context.strokeStyle='#f0938c';context.fillStyle='#f0938c';context.lineWidth=2.5;context.beginPath();context.moveTo(at.x,at.y-8);context.lineTo(at.x,at.y+7);context.moveTo(at.x-5,at.y-3);context.lineTo(at.x+5,at.y-3);context.stroke();context.font=labelFont;context.fillText('Your corpse',at.x+9,at.y+4);context.restore();}
+        if(map.corpse&&onFloor(map.corpse.z,worldToClientMap(map.corpse).x,worldToClientMap(map.corpse).y)){const at=screen(worldToClientMap(map.corpse),width,height);context.save();context.strokeStyle='#f0938c';context.fillStyle='#f0938c';context.lineWidth=2.5;context.beginPath();context.moveTo(at.x,at.y-8);context.lineTo(at.x,at.y+7);context.moveTo(at.x-5,at.y-3);context.lineTo(at.x+5,at.y-3);context.stroke();context.font=labelFont;context.fillText('Your corpse',at.x+9,at.y+4);context.restore();}
         if(player)drawMapPlayerMarker(context,screen(player,width,height),playerHeading);
         $('.native-map-message').textContent=!zone?'Waiting for a logged zone.':!data?'Loading local map…':data.status!=='ready'?data.message||'No map line data.':!player?map.live?'Looking for your position. Keep the compass showing (Alt+D).':'Type /loc in game, or turn on Live position in Settings, to show where you are.':'';
     }
@@ -300,7 +317,7 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         }
         draw();
     }
-    function reset(){pendingFocus=null;follow=true;autoZ=true;sliceCenter=defaultMapSliceCenter(zone,session.map?.viewerZone);sliceTolerance=25;$('[data-map-tolerance]').value='25';fit();setMode('map');}
+    function reset(){pendingFocus=null;follow=true;autoZ=true;allFloors=false;sliceCenter=defaultMapSliceCenter(zone,session.map?.viewerZone);sliceTolerance=25;$('[data-map-tolerance]').value='25';fit();setMode('map');}
     listen(tools,'click',event=>{const action=event.target.closest?.('[data-map-action]')?.dataset.mapAction;if(!action)return;event.stopPropagation();
         if(action==='reset')reset();if(action==='follow'){follow=!follow;three?.setFollow?.(follow);}if(action==='zoom-in'||action==='zoom-out'){const factor=action==='zoom-in'?1.4:1/1.4;if(mode==='map')zoom=Math.max(.25,Math.min(40,zoom*factor));else three?.zoomBy?.(factor);}if(action==='mode'){pendingFocus=null;setMode(nextNativeMapMode(mode));}draw();});
     listen(tools,'focusin',event=>{
@@ -317,13 +334,14 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         if(event.key!=='Enter'||!query)return;
         const npc=(session.map?.npcs||[]).find(entry=>Array.isArray(entry.loc)&&normalizedLabel(entry.name).includes(query)),label=npc?null:(data?.labels||[]).find(entry=>normalizedLabel(entry.label).includes(query));
         if(!npc&&!label){actionStatus.textContent='Nothing on this map has that name.';return;}
-        follow=false;autoZ=false;center=npc?worldToClientMap({x:npc.loc[0],y:npc.loc[1]}):{x:label.x,y:label.y};const z=npc?npc.loc[2]:label.z;if(knownMapZ(z))sliceCenter=Number(z);
+        follow=false;autoZ=false;allFloors=false;center=npc?worldToClientMap({x:npc.loc[0],y:npc.loc[1]}):{x:label.x,y:label.y};const z=npc?npc.loc[2]:label.z;if(knownMapZ(z))sliceCenter=Number(z);
         actionStatus.textContent='';if(npc)selectNpc(npc);draw();
     });
-    listen(autoZButton,'click',()=>{autoZ=!autoZ;draw();});
+    listen(autoZButton,'click',()=>{autoZ=allFloors||!autoZ;allFloors=false;draw();});
     listen(crawlInput,'change',async event=>{const enabled=event.target.checked;syncCrawlControl();actionStatus.textContent='';try{await bridge.action('session:crawl-mode',{enabled});}catch(error){if(!disposed)actionStatus.textContent=error?.message||'Crawl mode could not be changed.';}finally{if(!disposed)syncCrawlControl();}});
     function syncCrawlControl(){crawlInput.checked=session.crawl?.enabled===true;}
-    listen($('[data-map-z]'),'input',event=>{autoZ=false;sliceCenter=Number(event.target.value);draw();});listen($('[data-map-tolerance]'),'change',event=>{sliceTolerance=Math.max(1,Math.min(250,Number(event.target.value)||25));event.target.value=String(sliceTolerance);draw();});
+    listen(allButton,'click',()=>{allFloors=!allFloors;draw();});listen(heightButton,'click',()=>{allFloors=false;autoZ=false;draw();});
+    listen($('[data-map-z]'),'input',event=>{autoZ=false;allFloors=false;sliceCenter=Number(event.target.value);draw();});listen($('[data-map-tolerance]'),'change',event=>{sliceTolerance=Math.max(1,Math.min(250,Number(event.target.value)||25));event.target.value=String(sliceTolerance);draw();});
     listen(canvas,'wheel',event=>{event.preventDefault();zoom=Math.max(.25,Math.min(40,zoom*(event.deltaY<0?1.2:1/1.2)));draw();},{passive:false});
     const pointerPoint=event=>{const rect=canvas.getBoundingClientRect();return{x:event.clientX-rect.left,y:event.clientY-rect.top};};
     listen(canvas,'pointerdown',event=>{drag={x:event.clientX,y:event.clientY,center:{...center},moved:false,target:hitMapNpc(pointerPoint(event),targets)};canvas.setPointerCapture?.(event.pointerId);});

@@ -144,6 +144,8 @@
   ["tests/crits.mjs"],
   ["--check","app/map-exits.js"],
   ["tests/map-exits.mjs"],
+  ["--check","app/map-floor.js"],
+  ["tests/map-floor.mjs"],
   ["--check","app/travel-routes.js"],
   ["--check","app/travel-view.js"],
   ["--check","desktop/travel-log.cjs"],
