@@ -205,3 +205,15 @@ the new upstream release and rebuild to keep the features.
 - The overlay map says the next step and rings the exit to take in gold.
 - `CLOSED` in `travel-routes.js` lists Velious. Empty it when Velious opens, and give the zones a place in `PLACES`.
 - Undo: branch `backup-pre-travel`.
+
+## Edge arrows, trigger packs, exaltations
+
+- **Edge arrows** (`edgeExits` in `app/map-exits.js`): an exit out of view gets an arrow, its name and the distance at the
+  map's edge. The exit to take on a trip comes first, in gold.
+- **Trigger packs** (`app/trigger-pack.js`): Import on the Triggers screen reads GINA (`.gtp`, `.xml`) and EQLogParser
+  (`.tgf`, `.tgf.gz`) packs. Groups are picked before anything is added; triggers you already have by name stay as they
+  are. A line that ends a timer early becomes a second, silent trigger. The saved trigger limit is 600 (was 256).
+- **Exaltation planner** (Gear screen, `app/exalt-planner.js`, `desktop/exalt-data.cjs`, `/api/exaltations`): reads the
+  inventory export, takes every item effect's own limits from `spells_us.txt`, and finds the best focus set for the
+  spells you cast. Procs are listed by damage, since proc rates are not in the files. It never changes the game.
+- Undo: branch `backup-pre-imports`.

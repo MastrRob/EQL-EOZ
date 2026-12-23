@@ -3,7 +3,7 @@
 import { TriggerMatcher } from './trigger-matcher.js';
 import { fillTriggerTemplate, matchTrigger, MAX_TRIGGER_PATTERN } from './trigger-match-core.js';
 const MAX_DURATION_SECONDS = 7 * 24 * 60 * 60;
-const MAX_DEFINITIONS = 256;
+export const MAX_DEFINITIONS = 600;
 const MAX_ALERTS = 8;
 const MAX_RECENT = 20;
 const MAX_ALERT_SECONDS = 120;
@@ -65,7 +65,9 @@ function definition(input, id) {
         alertSeconds:Math.max(3, Math.min(MAX_ALERT_SECONDS, Math.round(Number(input.alertSeconds) || 8))),
         repeatSeconds:Number(input.repeatSeconds) > 0 ? Math.max(3, Math.min(60, Math.round(Number(input.repeatSeconds)))) : 0,
         collapseSeconds:Math.max(0, Math.min(60, input.collapseSeconds === undefined ? 0 : Number(input.collapseSeconds) || 0)),
-        stops:normalize(input.stops).slice(0, 80), countUp:Boolean(input.countUp)
+        stops:normalize(input.stops).slice(0, 80), countUp:Boolean(input.countUp),
+        // Imported helpers (a line that ends a timer, a spoken-only alert) put nothing on screen.
+        ...(input.silent === true ? { silent:true } : {})
     };
 }
 
@@ -222,12 +224,12 @@ export class TimerEngine {
         } else {
             const expiresAt = at + item.notificationSeconds * 1000;
             if (expiresAt <= this.now()) return false;
-            this.notifications.push({ id:this.id('notification'), definitionId:item.id, label, createdAt:at, expiresAt });
+            if (item.silent !== true) this.notifications.push({ id:this.id('notification'), definitionId:item.id, label, createdAt:at, expiresAt });
             this.notifications = this.notifications.slice(-4);
         }
         this.lastFired.set(item.id, at);
         if (item.stops) this.stopTimers(item.stops, item.id);
-        this.remember(item, label, at);
+        if (!(item.silent === true && item.action === 'none')) this.remember(item, label, at);
         if (item.collapseSeconds > 0) this.bursts.set(item.id, { at, labels:new Map([[label, { count:1, notificationId:item.timerEnabled === false ? this.notifications.at(-1)?.id : '', recentId:this.recent.at(-1)?.id }]]) });
         if (this.bursts.size > 128) this.bursts.delete(this.bursts.keys().next().value);
         this.cue({ ...item, label }, 'trigger', at, values);
@@ -497,7 +499,7 @@ export class TimerEngine {
         if (action === 'save-definition') {
             const input = args.definition || args;
             const index = this.definitions.findIndex(item => item.id === input.id);
-            if (index === -1 && this.definitions.length >= MAX_DEFINITIONS) throw new Error('There are 256 saved triggers. Remove one before adding another.');
+            if (index === -1 && this.definitions.length >= MAX_DEFINITIONS) throw new Error(`There are ${MAX_DEFINITIONS} saved triggers. Remove one before adding another.`);
             const saved = definition(input, index === -1 ? this.id('definition') : input.id);
             saved.error = '';
             if (index === -1) this.definitions.push(saved); else this.definitions[index] = saved;
