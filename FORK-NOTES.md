@@ -224,6 +224,7 @@ the new upstream release and rebuild to keep the features.
   slopes you can walk to stay bright however far they climb; stacked floors are a faint sketch. It works from the map's own
   lines, so every zone has it. Dark map lines get a light version of their color.
 - Controls: **My floor** (the default), **All**, and **By height**, which brings back the slider and the ± box.
+- **Clear trail** erases the line of where you have walked. Changing zones also starts a new one.
 - Undo: branch `backup-pre-floors`.
 - The UI pack's installer writes the same light colors into `maps\Zomm light` for the game's own map (`lightLine` in
   `app/map-floor.js` and `light` in the pack's installer must stay the same). Zomm itself keeps reading the originals.
