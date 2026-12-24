@@ -8,6 +8,10 @@ const STEP_FLAT = 7, STEP_SLOPE = .75;
 const EMPTY = 4, ACROSS = 9;
 const SAME = 9, GONE = 20;   // full strength up to SAME units off the ground, another floor from GONE on
 
+// Dungeons and cities are small maps with levels; there, a part you can walk to but that lies higher or lower
+// is darker too. Outdoor maps are bigger, and their hills stay bright.
+const INDOOR = 3750, LEVEL = 12, OTHER_LEVEL = 36, OTHER_LEVEL_AMOUNT = .2;
+
 // The map in squares, each with the heights its lines pass through.
 export function floorGrid(lines, { most = 260 } = {}) {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -22,7 +26,7 @@ export function floorGrid(lines, { most = 260 } = {}) {
             if (cell.length < 24 && !cell.some(value => Math.abs(value - z) < 2)) cell.push(z);
         }
     }
-    return { size, width, height, x0, y0, cells };
+    return { size, width, height, x0, y0, cells, indoor:Math.max(maxX - minX, maxY - minY) < INDOOR };
 }
 const cellAt = (grid, x, y) => { const cx = Math.floor((x - grid.x0) / grid.size), cy = Math.floor((y - grid.y0) / grid.size); return cx < 0 || cy < 0 || cx >= grid.width || cy >= grid.height ? -1 : cy * grid.width + cx; };
 const NEXT = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.42], [1, -1, 1.42], [-1, 1, 1.42], [-1, -1, 1.42]];
@@ -55,6 +59,17 @@ export function onFloorAmount(floor, x, y, z) {
     const off = Math.abs(z - ground); return off <= SAME ? 1 : off >= GONE ? 0 : 1 - (off - SAME) / (GONE - SAME);
 }
 export const lineOnFloor = (floor, line) => Math.max(onFloorAmount(floor, line[0], line[1], line[2]), onFloorAmount(floor, line[3], line[4], line[5]));
+// 1 at your own height, less for the levels above and below.
+export function levelAmount(floor, z) {
+    if (!floor?.grid.indoor || !Number.isFinite(z)) return 1;
+    return 1 - (1 - OTHER_LEVEL_AMOUNT) * Math.min(1, Math.max(0, Math.abs(z - floor.feet) - LEVEL) / (OTHER_LEVEL - LEVEL));
+}
+// The height a spot is reached at, for names whose own height is not known.
+export const groundAt = (floor, x, y) => { const at = floor ? cellAt(floor.grid, x, y) : -1; return at < 0 ? NaN : floor.ground[at]; };
+export const lineStrength = (floor, line) => lineOnFloor(floor, line) * Math.max(levelAmount(floor, line[2]), levelAmount(floor, line[5]));
+// How much of a line's color is left at each strength, from another floor (nearly black) to yours.
+export const FLOOR_SHADES = [.12, .22, .38, .64, 1];
+export const shadeLine = (color, strength) => color.map(value => Math.round(value * FLOOR_SHADES[strength]));
 
 // Map files are drawn for a light background: most lines are black. The same hues, light enough for a
 // dark one. One color channel always ends up in between, so no line can pass for a mob's dot (see live-mobs.js).

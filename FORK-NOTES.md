@@ -220,9 +220,10 @@ the new upstream release and rebuild to keep the features.
 
 ## Map floors
 
-- `app/map-floor.js`: the overlay map follows the ground from your feet instead of cutting a flat slice of ±25. Rooms and
-  slopes you can walk to stay bright however far they climb; stacked floors are a faint sketch. It works from the map's own
-  lines, so every zone has it. Dark map lines get a light version of their color.
+- `app/map-floor.js`: the overlay map follows the ground from your feet instead of cutting a flat slice of ±25. It works from
+  the map's own lines, so every zone has it. Dark map lines get a light version of their color.
+- Stacked floors are nearly black (`FLOOR_SHADES`). In dungeons and cities (maps under 3,750 units) a part you can walk to
+  but that lies 12 to 36 units higher or lower gets darker too, and so do its names. Hills in outdoor zones stay bright.
 - Controls: **My floor** (the default), **All**, and **By height**, which brings back the slider and the ± box.
 - **Clear trail** erases the line of where you have walked. Changing zones also starts a new one.
 - Undo: branch `backup-pre-floors`.
