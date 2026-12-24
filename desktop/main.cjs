@@ -1146,6 +1146,9 @@ async function requestHandler(req, res) {
                 const file = path.join(root, `${match[1]}_${match[2]}-${kind}.txt`), stat = await fsp.stat(file).catch(() => null);
                 out[kind.toLowerCase()] = stat?.isFile() && stat.size < 4 * 1024 * 1024 ? { at:stat.mtimeMs, text:await fsp.readFile(file, 'latin1') } : null;
             }
+            // The game's own list of collection books, pages and pieces.
+            const lists = await Promise.all(['Chapters', 'Pages', 'ItemPages', 'Items'].map(async kind => { const file = path.join(root, 'Resources', `Collection${kind}.txt`), stat = await fsp.stat(file).catch(() => null); return stat?.isFile() && stat.size < 1024 * 1024 ? fsp.readFile(file, 'latin1') : ''; }));
+            out.collections = lists.every(Boolean) ? { chapters:lists[0], pages:lists[1], places:lists[2], items:lists[3] } : null;
             return sendJson(res, 200, out);
         }
         // Loot, kills and faction points counted from your log (the Journal screen).

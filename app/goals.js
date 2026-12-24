@@ -3,18 +3,22 @@
 // your log; anything can also be ticked by hand. Nothing here changes the game.
 import { parseAchievementExport } from './achievement-export.js';
 import { EPICS, KEYS } from './epic-steps.js';
-import { watchKey, baseZone } from './mob-watch.js';
+import { baseZone } from './mob-watch.js';
+import { goalKey } from './goal-key.js';
+import { CLASS_QUESTS, questsFor } from './class-quests.js';
+import { className, inventoryPlaces, pageClasses, pagesDone, parseCollections, pieceDrops, pieceState, pieceTargets } from './collections.js';
+import { skyTest } from './sky-tests.js';
+export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
-// "The ghoul arch magus", "a singed scroll" and "Singed Scroll" are matched without the article.
-export const goalKey = name => watchKey(name).replace(/^(?:an?|the) /, '').replace(/\s\+\d{1,2}$/, '').replace(/\*$/, '');
 export const QUESTS = [...EPICS, ...KEYS];
+const ALL_QUESTS = [...QUESTS, ...CLASS_QUESTS];
 
 // "Location<TAB>Name<TAB>ID<TAB>Count<TAB>Slots" rows of the inventory export.
 export function inventoryNames(text) { return new Set(String(text || '').split(/\r?\n/).slice(1).map(line => line.split('\t')[1]).filter(name => name && name !== 'Empty').map(goalKey)); }
 export function readExports(raw) {
     let achievements = null, error = ''; try { if (raw?.achievements?.text) achievements = parseAchievementExport(raw.achievements.text); } catch (problem) { error = problem.message; }
     const list = (achievements?.categories || []).flatMap(category => category.achievements.map(entry => ({ ...entry, category:category.name })));
-    return { list, error, achievementsAt:raw?.achievements?.at || 0, inventoryAt:raw?.inventory?.at || 0, owned:raw?.inventory?.text ? inventoryNames(raw.inventory.text) : new Set() };
+    return { list, error, achievementsAt:raw?.achievements?.at || 0, inventoryAt:raw?.inventory?.at || 0, owned:raw?.inventory?.text ? inventoryNames(raw.inventory.text) : new Set(), places:inventoryPlaces(raw?.inventory?.text), chapters:parseCollections(raw?.collections) };
 }
 export function questDone(quest, exports) {
     if (quest.reward.some(name => exports.owned.has(goalKey(name)))) return true;
@@ -22,8 +26,9 @@ export function questDone(quest, exports) {
     return found?.completed === true;
 }
 // Which steps are done: ticked by hand, in your bags, looted, or needed for a later step that is done.
-export function questProgress(quest, { exports, looted = new Set(), manual = {} }) {
-    const all = questDone(quest, exports), done = quest.steps.map((step, index) => { const mark = manual[`${quest.id}|${index}`]; if (mark === true || mark === false) return mark; return all || Boolean(step.gives) && (exports.owned.has(goalKey(step.gives)) || looted.has(goalKey(step.gives))); });
+export function questProgress(quest, { exports, looted = new Set(), offered = new Set(), manual = {} }) {
+    const handedIn = step => step.act === 'give' && step.uses.length > 0 && step.who && step.uses.every(used => offered.has(`${goalKey(used)}|${goalKey(step.who)}`));
+    const all = questDone(quest, exports), done = quest.steps.map((step, index) => { const mark = manual[`${quest.id}|${index}`]; if (mark === true || mark === false) return mark; return all || handedIn(step) || Boolean(step.gives) && (exports.owned.has(goalKey(step.gives)) || looted.has(goalKey(step.gives))); });
     for (let round = 0; round < quest.steps.length; round++) { let changed = false; quest.steps.forEach((step, index) => { if (!done[index]) return; for (const used of step.uses) quest.steps.forEach((earlier, at) => { if (at !== index && !done[at] && manual[`${quest.id}|${at}`] !== false && goalKey(earlier.gives) === goalKey(used)) { done[at] = true; changed = true; } }); }); if (!changed) break; }
     // Steps that give nothing (show something to someone) follow the step after them.
     quest.steps.forEach((step, index) => { if (!step.gives && !done[index] && manual[`${quest.id}|${index}`] !== false && done[index + 1]) done[index] = true; });
@@ -57,15 +62,30 @@ export function lockoutFor(boss, zone, lockouts = [], now = Date.now()) {
 }
 export const span = ms => { const minutes = Math.max(0, Math.ceil(ms / 60000)), days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60); return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`; };
 
-const KEY = 'eye-of-zomm-goals-v1', TABS = [['epics', 'Epics'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids']];
-export function mountGoals({ root, storage = null, loadExports, loadJournal, getClasses = () => [], getZone = () => '', getCharacter = () => '', sameZone = (a, b) => goalKey(baseZone(a)) === goalKey(baseZone(b)), watch, openNpc = () => {}, itemAttrs = (name, extra) => `class="${extra}"`, onChange = () => {}, now = Date.now, setInterval:every = setInterval, clearInterval:stopEvery = clearInterval } = {}) {
+const CLASS_LIST = EPICS.map(quest => quest.id).sort();
+const KEY = 'eye-of-zomm-goals-v1', TABS = [['epics', 'Epics'], ['collections', 'Collections'], ['quests', 'Class quests'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids']];
+export function mountGoals({ root, storage = null, loadExports, loadJournal, getClasses:readClasses = () => [], getZone = () => '', getCharacter = () => '', sameZone = (a, b) => goalKey(baseZone(a)) === goalKey(baseZone(b)), watch, openNpc = () => {}, lookup = () => null, itemAttrs = (name, extra) => `class="${extra}"`, onChange = () => {}, now = Date.now, setInterval:every = setInterval, clearInterval:stopEvery = clearInterval } = {}) {
+    const getClasses = () => readClasses().map(className);
     let saved = {}; try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
-    let tab = 'epics', openClass = '', exports = readExports(null), journal = null, looted = new Set(), loaded = false, error = '', visible = false, clockId = null, loading = false, targets = [], openZones = new Set();
-    const mine = () => { const id = getCharacter() || 'default', row = saved[id] ||= {}; row.manual ||= {}; row.off ||= []; row.on ||= []; return row; };
+    let tab = 'epics', openClass = '', questClass = '', exports = readExports(null), journal = null, looted = new Set(), loaded = false, error = '', visible = false, clockId = null, loading = false, targets = [], openZones = new Set(), offered = new Set(), stored = new Set(), wantedPieces = new Map();
+    const mine = () => { const id = getCharacter() || 'default', row = saved[id] ||= {}; row.manual ||= {}; row.pieces ||= {}; row.pages ||= []; row.off ||= []; row.on ||= []; return row; };
     const save = () => { try { storage?.setItem(KEY, JSON.stringify(saved)); } catch { /* full storage never stops the screen */ } };
-    const progressOf = quest => questProgress(quest, { exports, looted, manual:mine().manual });
+    const progressOf = quest => questProgress(quest, { exports, looted, offered, manual:mine().manual });
+    // ---- collections
+    const pieceFacts = () => ({ done:pagesDone(exports), stored, places:exports.places, looted, manual:mine().pieces });
+    const allPages = () => exports.chapters.flatMap(chapter => chapter.pages.map(page => ({ chapter, page })));
+    const forMe = page => pageClasses(page, lookup).some(name => getClasses().includes(name));
+    const haveNow = () => new Set([...exports.owned, ...looted]);
     const followed = quest => { const row = mine(); return row.on.includes(quest.id) || (getClasses().includes(quest.id) && !row.off.includes(quest.id)); };
-    function retarget() { targets = loaded ? questTargets(QUESTS.filter(followed), progressOf) : []; }
+    function retarget() {
+        targets = loaded ? questTargets(ALL_QUESTS.filter(followed), progressOf) : []; wantedPieces = new Map(); if (!loaded) return;
+        const facts = pieceFacts(), owned = haveNow(), follow = new Set(mine().pages);
+        for (const { chapter, page } of allPages()) for (const item of page.items) {
+            if (pieceState(item, page, facts, chapter) !== 'missing') continue;
+            wantedPieces.set(goalKey(item.name), { name:item.name, page:page.title, chapter:chapter.title, mine:forMe(page) });
+            if (follow.has(page.id)) for (const drop of pieceTargets(item, page, lookup, owned)) targets.push({ key:goalKey(drop.name), name:drop.name, zone:drop.zone, gives:drop.gives, quest:page.title });
+        }
+    }
     const mob = name => `<button type="button" data-goal-npc="${esc(name)}">${esc(name)}</button>`, list = rows => `<ul class="gear-list">${rows.join('')}</ul>`;
     const bar = (count, total) => `<span class="goal-bar" role="img" aria-label="${count} of ${total}"><i style="width:${total ? (count / total * 100).toFixed(0) : 0}%"></i></span> ${count}/${total}`;
     function questHtml(quest) {
@@ -74,11 +94,47 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
             return `<li class="goal-step${progress.done[index] ? ' is-done' : here ? ' is-here' : ''}"><label class="goal-check"><input type="checkbox" data-goal-step="${esc(quest.id)}|${index}"${progress.done[index] ? ' checked' : ''} aria-label="Step ${index + 1} done"></label><span>${step.uses.length && !/^combine|quill/.test(step.act) ? `${esc(step.act[0].toUpperCase() + step.act.slice(1))} ${who}: ${esc(step.uses.join(', '))}` : `${esc(step.act[0].toUpperCase() + step.act.slice(1))} ${who}${/^combine/.test(step.act) && step.uses.length ? ` (${esc(step.uses.join(', '))})` : ''}`}${step.gives ? ` → <span ${itemAttrs(step.gives, 'gear-name')}>${esc(step.gives)}</span>` : ''}</span><span class="gear-place">${[esc(step.zone), here && !progress.done[index] && 'you are here', !progress.done[index] && !ready && 'needs earlier steps'].filter(Boolean).join(' · ')}</span></li>`; });
         return `<section class="gear-block"><div class="gear-head"><h2>${esc(quest.title)}</h2><span>${progress.complete ? 'Done' : bar(progress.count, progress.total)}</span></div>
             <p class="gear-note"><label class="check-control"><input type="checkbox" data-goal-follow="${esc(quest.id)}"${followed(quest) ? ' checked' : ''}> Ring and announce its mobs when they are up</label> <a href="${esc(quest.page)}" target="_blank" rel="noreferrer">Full walkthrough on the wiki</a></p>
-            <p class="gear-note">${quest.ordered ? 'Steps run in order.' : 'What has to be collected, not every conversation; the wiki has the full order.'}${quest.notes ? ` ${esc(quest.notes)}` : ''}</p>${list(rows)}</section>`;
+            <p class="gear-note">${quest.linkOnly ? 'Zomm does not have the steps for this one; they are on the wiki.' : quest.ordered ? 'Steps run in order.' : 'What has to be collected, not every conversation; the wiki has the full order.'}${quest.notes ? ` ${esc(quest.notes)}` : ''}</p>${list(rows)}</section>`;
     }
     const needExport = what => `<p class="gear-note">${esc(error) || `Type /outputfile achievements in game, then come back. Zomm reads ${what} from that file.`}</p>`;
     const zoneList = (rows, extra = () => '') => { const zone = getZone(); return [...rows].sort((a, b) => Number(sameZone(b.zone, zone)) - Number(sameZone(a.zone, zone)) || Number(a.left === 0) - Number(b.left === 0) || Number(b.left < b.mobs.length) - Number(a.left < a.mobs.length) || a.left - b.left || a.zone.localeCompare(b.zone)).map(row => `<details data-goal-zone="${esc(row.zone)}"${openZones.has(row.zone) || (sameZone(row.zone, zone) && !openZones.has(`-${row.zone}`)) ? ' open' : ''}><summary>${esc(row.zone)} ${bar(row.mobs.length - row.left, row.mobs.length)}${row.left ? '' : ' · done'}</summary>${list(row.mobs.sort((a, b) => Number(a.done) - Number(b.done)).map(entry => `<li class="${entry.done ? 'is-done' : ''}"><span>${entry.done ? '✓ ' : ''}${mob(entry.name)}</span><span class="gear-change">${extra(entry, row) || (entry.fromLog ? 'killed since that export' : '')}</span><span class="gear-place">${entry.done ? '' : `<button type="button" data-goal-watch="${esc(entry.name)}">Watch</button>`}</span></li>`))}</details>`).join(''); };
+    const itemName = name => `<span ${itemAttrs(name, 'gear-name')}>${esc(name)}</span>`;
+    const dropList = (drops, limit = 3) => { const zones = new Map(); for (const drop of drops) zones.set(drop.zone, [...(zones.get(drop.zone) || []), drop.name]); return [...zones].map(([zone, names]) => `${names.slice(0, limit).map(mob).join(', ')}${names.length > limit ? ` and ${names.length - limit} more` : ''} <span class="gear-place">${esc(zone)}</span>`).join(' · '); };
+    const spot = { worn:'you are wearing it', bags:'in your bags', bank:'in your bank', 'shared bank':'in the shared bank' };
+    function pieceHtml(item, page, state, owned) {
+        const test = skyTest(item.name), drops = pieceDrops(item, lookup), key = goalKey(item.name);
+        const how = state === 'in' ? '' : state === 'have' ? `You have it: ${spot[exports.places.get(key)] || 'looted since your last export'}` : drops.length ? dropList(drops)
+            : test ? `${mob(test.giver)} wants ${test.hand.map(name => `${owned.has(goalKey(name)) ? '✓ ' : ''}${itemName(name)}`).join(' + ')} + ${test.rune ? `${owned.has(goalKey(`Wind Rune ${test.rune}`)) ? '✓ ' : ''}Wind Rune ${esc(test.rune)}` : 'a Wind Rune'}${test.hand.some(name => !owned.has(goalKey(name))) ? `<br>${test.hand.filter(name => !owned.has(goalKey(name))).map(name => `${esc(name)}: ${dropList(pieceDrops({ name }, lookup), 4) || 'drop not recorded'}`).join('<br>')}` : ''}`
+            : EPICS.some(quest => quest.reward.some(name => goalKey(name) === key)) ? 'Epic quest: see the Epics tab' : 'Drop not recorded on the wiki';
+        return `<li class="goal-piece${state === 'in' ? ' is-done' : state === 'have' ? ' is-here' : ''}"><label class="goal-check"><input type="checkbox" data-goal-piece="${esc(item.slot)}"${state === 'in' ? ' checked' : ''} aria-label="${esc(item.name)} is in my collections"></label><span>${itemName(item.name)}</span><span class="goal-how">${how}</span></li>`;
+    }
+    function collectionsHtml() {
+        if (!exports.chapters.length) return '<p class="gear-note">Zomm could not find the game’s collection list. Check the EverQuest Legends folder in Settings.</p>';
+        const facts = pieceFacts(), owned = haveNow(), zone = getZone(), row = mine(), pages = allPages().map(({ chapter, page }) => { const states = page.items.map(item => pieceState(item, page, facts, chapter)); return { chapter, page, states, count:states.filter(state => state === 'in').length, mine:forMe(page) }; });
+        const all = pages.reduce((sum, entry) => sum + entry.count, 0), total = pages.reduce((sum, entry) => sum + entry.states.length, 0);
+        const ready = pages.flatMap(entry => entry.page.items.filter((item, index) => entry.states[index] === 'have').map(item => ({ item, page:entry.page })));
+        // What this zone still has for you, by mob.
+        const mobsHere = wanted => { const here = new Map(); if (zone) for (const entry of pages.filter(wanted)) entry.page.items.forEach((item, index) => { if (entry.states[index] !== 'missing' ) return; for (const drop of pieceTargets(item, entry.page, lookup, owned)) if (sameZone(drop.zone, zone)) { const mobs = here.get(goalKey(drop.name)) || { name:drop.name, gives:new Set() }; mobs.gives.add(drop.gives); here.set(goalKey(drop.name), mobs); } }); return [...here.values()].sort((a, b) => b.gives.size - a.gives.size || a.name.localeCompare(b.name)).slice(0, 40); };
+        const mobRows = mobs => list(mobs.map(entry => `<li class="goal-mob"><span>${mob(entry.name)}</span><span>${[...entry.gives].slice(0, 8).map(itemName).join(', ')}${entry.gives.size > 8 ? ` and ${entry.gives.size - 8} more` : ''}</span></li>`)), here = mobsHere(entry => entry.mine), others = mobsHere(entry => !entry.mine);
+        // Sky tests you hold every item for, apart from the rune when it is not known.
+        const handIn = pages.flatMap(entry => entry.page.items.filter((item, index) => entry.states[index] === 'missing' && skyTest(item.name)?.hand.every(name => owned.has(goalKey(name)))).map(item => ({ item, page:entry.page })));
+        const pageHtml = entry => { const id = `page-${entry.page.id}`; return `<details data-goal-zone="${id}"${openZones.has(id) ? ' open' : ''}><summary>${esc(entry.page.title)} ${bar(entry.count, entry.states.length)}${entry.count === entry.states.length ? ' · done' : ''}</summary><p class="gear-note"><label class="check-control"><input type="checkbox" data-goal-page="${esc(entry.page.id)}"${row.pages.includes(entry.page.id) ? ' checked' : ''}> Ring and announce the mobs for this page when they are up</label></p>${list(entry.page.items.map((item, index) => pieceHtml(item, entry.page, entry.states[index], owned)))}</details>`; };
+        const group = (title, rows) => rows.length ? `<section class="gear-block"><div class="gear-head"><h2>${esc(title)}</h2><span>${bar(rows.reduce((sum, entry) => sum + entry.count, 0), rows.reduce((sum, entry) => sum + entry.states.length, 0))}</span></div>${rows.map(pageHtml).join('')}</section>` : '';
+        const mineRows = pages.filter(entry => entry.mine);
+        return `<p class="gear-note">${bar(all, total)} pieces. Zomm counts what your log shows going into your collections and pages your achievements export marks done. It cannot see pieces you put in by hand, so tick those once.</p>
+            <p class="gear-note"><label class="check-control"><input type="checkbox" data-goal-only-mine${row.onlyMine ? ' checked' : ''}> Only alert for pages of my current classes</label></p>
+            ${ready.length ? `<section class="gear-block"><div class="gear-head"><h2>You already own these</h2><span>${ready.length}</span></div><p class="gear-note">Not in your collections as far as Zomm knows. Tick them if they are.</p>${list(ready.map(({ item, page }) => pieceHtml(item, page, 'have', owned)))}</section>` : ''}
+            ${handIn.length ? `<section class="gear-block"><div class="gear-head"><h2>Ready for a Sky test</h2><span>${handIn.length}</span></div><p class="gear-note">You hold the items for these. Each test also takes its Wind Rune, which drops in the Plane of Sky; a ✓ means you have it.</p>${list(handIn.map(({ item, page }) => pieceHtml(item, page, 'missing', owned)))}</section>` : ''}
+            ${here.length || others.length ? `<section class="gear-block"><div class="gear-head"><h2>In this zone</h2><span>${here.length ? `${here.length} mobs for your classes` : ''}</span></div>${here.length ? mobRows(here) : ''}${others.length ? `<details data-goal-zone="zone-others"${openZones.has('zone-others') ? ' open' : ''}><summary>Other classes: ${others.length} mobs</summary>${mobRows(others)}</details>` : ''}</section>` : ''}
+            ${group('Your classes', mineRows)}${exports.chapters.map(chapter => group(chapter.title, pages.filter(entry => entry.chapter === chapter && !entry.mine))).join('')}`;
+    }
+    function classQuestsHtml() {
+        const classes = getClasses(), pick = CLASS_LIST.includes(questClass) ? questClass : '', shown = pick === '' ? questsFor(classes) : questsFor([pick], { shared:false });
+        const block = quest => { const progress = progressOf(quest), id = quest.id; return `<details class="goal-quest" data-goal-zone="${esc(id)}"${openZones.has(id) ? ' open' : ''}><summary>${esc(quest.title)}${quest.level ? ` <span class="gear-place">level ${quest.level}+</span>` : ''} ${progress.complete ? '✓ done' : quest.linkOnly ? '' : bar(progress.count, progress.total)}</summary>${questHtml(quest)}</details>`; };
+        return `<div class="goal-classes"><button type="button" data-goal-quest-class="" aria-pressed="${!pick}">Your classes</button>${CLASS_LIST.map(name => `<button type="button" data-goal-quest-class="${esc(name)}" aria-pressed="${name === pick}">${esc(name)}</button>`).join('')}</div><p class="gear-note">Quests your collections do not cover. Plane of Sky tests are on the Collections tab.</p>${shown.map(block).join('') || '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`;
+    }
     const panes = {
+        collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
         keys: () => KEYS.map(questHtml).join(''),
         races() { const rows = raceRows(exports, journal?.factions); return rows.length ? `<p class="gear-note">${rows.filter(row => row.completed).length} of ${rows.length} unlocked as of your ${esc(new Date(exports.achievementsAt).toLocaleDateString())} export. Each faction has to reach its maximum. Points are what your log shows you earned.</p>${list(rows.sort((a, b) => Number(a.completed) - Number(b.completed)).map(row => `<li class="goal-race${row.completed ? ' is-done' : ''}"><b>${row.completed ? '✓ ' : ''}${esc(row.name)}</b><span>${row.needs.map(need => `${need.done ? '✓ ' : ''}${esc(need.text)}${need.points !== null && !need.done ? ` <b class="${need.points < 0 ? 'is-loss' : 'is-gain'}">${need.points > 0 ? '+' : ''}${need.points}</b>${need.helps.length ? ` (${need.helps.map(entry => `${esc(entry.name)} +${entry.points}`).join(', ')})` : ''}` : ''}`).join('<br>')}</span></li>`))}` : needExport('race unlocks'); },
@@ -94,14 +150,19 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     async function refresh() {
         if (loading) return; loading = true;
         try { const [raw, log] = await Promise.all([loadExports(), loadJournal().catch(() => null)]); exports = readExports(raw); error = exports.error; journal = log; // The export says what you have; the log only adds what you kept since then.
+            offered = new Set((log?.offers || []).map(row => `${goalKey(row.item)}|${goalKey(row.to)}`)); stored = new Set((log?.stored || []).map(goalKey));
             looted = new Set((log?.loot || []).filter(row => row.keptAt > exports.inventoryAt).map(row => goalKey(row.item))); loaded = true; }
         catch (problem) { error = problem?.message || 'Your exports could not be read.'; }
-        finally { loading = false; retarget(); const next = JSON.stringify([error, exports.achievementsAt, exports.inventoryAt, looted.size, journal?.kills?.reduce((sum, row) => sum + row.count, 0), journal?.lockouts?.length, getZone(), getClasses(), mine(), tab, tab === 'raids' ? Math.floor(now() / 60000) : 0]); if (next !== shape) { shape = next; render(); } onChange(); }
+        finally { loading = false; retarget(); const next = JSON.stringify([error, exports.achievementsAt, exports.inventoryAt, looted.size, offered.size, stored.size, journal?.kills?.reduce((sum, row) => sum + row.count, 0), journal?.lockouts?.length, getZone(), getClasses(), mine(), tab, tab === 'raids' ? Math.floor(now() / 60000) : 0]); if (next !== shape) { shape = next; render(); } onChange(); }
     }
-    root?.addEventListener('change', event => { const { goalStep, goalFollow } = event.target.dataset, row = mine(); if (goalStep) { row.manual[goalStep] = event.target.checked; } else if (goalFollow) { row.on = row.on.filter(id => id !== goalFollow); row.off = row.off.filter(id => id !== goalFollow); (event.target.checked ? row.on : row.off).push(goalFollow); } else return; save(); retarget(); render(); onChange(); });
+    root?.addEventListener('change', event => { const { goalStep, goalFollow, goalPiece, goalPage, goalOnlyMine } = event.target.dataset, row = mine(); if (goalPiece) row.pieces[goalPiece] = event.target.checked; else if (goalPage) { row.pages = row.pages.filter(id => id !== goalPage); if (event.target.checked) row.pages.push(goalPage); } else if (goalOnlyMine !== undefined) row.onlyMine = event.target.checked; else if (goalStep) { row.manual[goalStep] = event.target.checked; } else if (goalFollow) { row.on = row.on.filter(id => id !== goalFollow); row.off = row.off.filter(id => id !== goalFollow); (event.target.checked ? row.on : row.off).push(goalFollow); } else return; save(); retarget(); render(); onChange(); });
     root?.addEventListener('toggle', event => { const zone = event.target.dataset?.goalZone; if (!zone) return; openZones.delete(event.target.open ? `-${zone}` : zone); openZones.add(event.target.open ? zone : `-${zone}`); }, true);
-    root?.addEventListener('click', event => { const at = event.target.closest?.('button')?.dataset; if (!at) return; if (at.goalTab) { tab = at.goalTab; render(); } else if (at.goalClass !== undefined) { openClass = at.goalClass; render(); } else if (at.goalNpc) openNpc(at.goalNpc); else if (at.goalWatch) { watch?.add(at.goalWatch); event.target.textContent = 'Watching'; onChange(); } });
+    root?.addEventListener('click', event => { const at = event.target.closest?.('button')?.dataset; if (!at) return; if (at.goalTab) { tab = at.goalTab; render(); } else if (at.goalClass !== undefined) { openClass = at.goalClass; render(); } else if (at.goalQuestClass !== undefined) { questClass = at.goalQuestClass; render(); } else if (at.goalNpc) openNpc(at.goalNpc); else if (at.goalWatch) { watch?.add(at.goalWatch); event.target.textContent = 'Watching'; onChange(); } });
     return { show() { visible = true; shape = ''; render(); void refresh(); clockId ||= every(() => void refresh(), 15000); }, hide() { visible = false; stopEvery(clockId); clockId = null; }, refresh, render,
         // The quest a mob is needed for right now, or null.
-        target(name, zone) { const key = goalKey(name); return key ? targets.find(entry => entry.key === key && sameZone(entry.zone, zone)) || null : null; }, retarget };
+        target(name, zone) { const key = goalKey(name); return key ? targets.find(entry => entry.key === key && sameZone(entry.zone, zone)) || null : null; }, retarget,
+        // The collection page this item is still missing from, or null.
+        piece(name) { return wantedPieces.get(goalKey(name)) || null; },
+        // A piece just looted. Says what to announce, once, and stops asking for it.
+        lootedPiece(name, line = '') { const piece = wantedPieces.get(goalKey(name)); if (!piece) return null; wantedPieces.delete(goalKey(name)); const inside = /in your collections/.test(line); (inside ? stored : looted).add(goalKey(name)); return mine().onlyMine && !piece.mine ? null : { ...piece, stored:inside }; } };
 }

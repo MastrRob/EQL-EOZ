@@ -246,3 +246,15 @@ the new upstream release and rebuild to keep the features.
 - **Shorter list:** drop sources are hidden while signed-in drop reports are on. A full entry keeps one note per mob and
   zone, and no longer holds up the others.
 - Undo: branch `backup-pre-contribute`.
+
+## Collections and class quests (Goals)
+
+- `app/collections.js` reads the game's own list (`Resources\Collection*.txt`, sent by `/api/goal-exports`). A piece counts as
+  in when the log says "stored it in your collections", the achievements export marks its page done, or you tick it. The
+  inventory export has no collection slots, so pieces found there are listed under "You already own these".
+- `app/sky-tests.js`: giver and hand-ins for all 96 Plane of Sky rewards, from the wiki. Drops come from the catalog.
+- `app/class-quests.js`: quests collections do not cover. `linkOnly` ones have no steps here, only the wiki link.
+- Looting a missing piece announces it (Timers overlay and alert board); missing pieces say "Collection" in the NPC loot list. A page's
+  mobs are only ringed and announced when you follow that page.
+- "You offered 1 X to Y" lines tick hand-in steps. `className` turns WAR into Warrior; before, Goals never knew your classes.
+- Undo: branch `backup-pre-collections`.

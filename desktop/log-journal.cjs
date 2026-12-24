@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const readline = require('node:readline');
 
 const MAX_RECENT = 4000, MAX_ROWS = 20000;
-const LOOT = /^(?:--)?You (?:have )?looted (?:(an?|the|\d+) )?(.+?) from (.+?)(?: and sold it for (.+?)| to create an? (.+?))?\.?(?:--)?$/;
+const LOOT = /^(?:--)?You (?:have )?looted (?:(an?|the|\d+) )?(.+?) from (.+?)(?: and sold it for (.+?)| and (stored) it in your collections| and merged it in (your collections) to create an? (.+?)| to create an? (.+?))?\.?(?:--)?$/;
+const OFFER = /^You offered \d+ (.+?)(?: \+\d{1,2})? to (.+?)\.$/;
 const FACTION = /^Your faction standing with (.+) (?:has been adjusted by (-?\d+)|could not possibly get any (better|worse))\.$/;
 // The game's own lockout message, and the lines /dzListTimers prints.
 const LOCKOUT = /^(?:You have received a replay timer for '(.+?)':|'(.+?)' replay timer:)\s*(\d+)d:\s*(\d+)h:\s*(\d+)m:\s*(\d+)s remaining\.$/;
@@ -19,12 +20,12 @@ function readLoot(text) {
     const match = LOOT.exec(text); if (!match) return null;
     const source = match[3].replace(/'s corpse$/, ''), tier = /\s\+(\d{1,2})$/.exec(match[2]);
     if (!source || match[2].length > 120 || source.length > 120) return null;
-    return { item:match[2].replace(/\s\+\d{1,2}$/, '').replace(/\*$/, ''), tier:tier ? Number(tier[1]) : 0, mob:source, count:/^\d+$/.test(match[1] || '') ? Number(match[1]) : 1, sold:match[4] || '', made:match[5] || '' };
+    return { item:match[2].replace(/\s\+\d{1,2}$/, '').replace(/\*$/, ''), tier:tier ? Number(tier[1]) : 0, mob:source, count:/^\d+$/.test(match[1] || '') ? Number(match[1]) : 1, sold:match[4] || '', made:match[7] || match[8] || '', ...(match[5] || match[6] ? { stored:true } : {}) };
 }
 
 class LogJournal {
     constructor() { this.reading = null; this.reset(''); }
-    reset(file) { Object.assign(this, { file, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
+    reset(file) { Object.assign(this, { file, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
     line(line) {
         if (line.length < 30 || line.length > 400 || line[0] !== '[') return;
         const end = line.indexOf('] '); if (end < 20) return;
@@ -33,6 +34,8 @@ class LogJournal {
         if (text.includes('replay timer') && (text.startsWith('You have received a replay timer') || first === "'")) { const match = LOCKOUT.exec(text), at = match && Date.parse(line.slice(1, end)); if (at && this.lockouts.size < 500) this.lockouts.set(match[1] || match[2], { name:match[1] || match[2], until:at + (((+match[3] * 24 + +match[4]) * 60 + +match[5]) * 60 + +match[6]) * 1000, at }); return; }
         // "A kobold scowls at you, ready to attack -- looks kind of risky. (Lvl: 12)"
         if (text.endsWith(')') && !text.includes(", '")) { const level = /^(.{2,160}) \(Lvl: ?(\d{1,3})\)$/.exec(text); if (level) { this.con(level[1], Number(level[2])); return; } }
+        // What you handed to someone, for the quest steps on the Goals screen.
+        if (first === 'Y' && text.startsWith('You offered ')) { const offer = OFFER.exec(text); if (offer && this.offers.size < MAX_ROWS) this.offers.set(`${offer[1]}|${offer[2]}`, { item:offer[1], to:offer[2] }); return; }
         const kind = first === 'Y' || first === '-' ? text.startsWith('You have slain ') ? 'kill' : text.startsWith('Your faction standing') ? 'faction' : text.startsWith('You gain ') && text.includes('experience') ? 'exp' : text.startsWith('You have entered ') ? 'zone' : text.startsWith('You looted ') || text.startsWith('You have looted ') || text.startsWith('--You have looted ') ? 'loot' : '' : '';
         const other = !kind && text.endsWith('!') && text.includes(' has been slain by ');
         if (!kind && !other) return;
@@ -75,6 +78,7 @@ class LogJournal {
     }
     take(entry, at) {
         if (!entry) return;
+        if (entry.stored && this.stored.size < MAX_ROWS) this.stored.add(entry.item);
         const key = `${this.zone}|${entry.mob.toLowerCase()}|${entry.item.toLowerCase()}`; let row = this.loot.get(key);
         if (!row) { if (this.loot.size >= MAX_ROWS) return; row = { item:entry.item, mob:entry.mob, zone:this.zone, count:0, last:0 }; this.loot.set(key, row); }
         row.count += entry.count; row.last = at; if (!entry.sold) row.keptAt = at;
@@ -97,7 +101,7 @@ class LogJournal {
         return this.reading;
     }
     result() {
-        return { bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
+        return { bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
             factions:[...this.factions.values()].map(row => ({ ...row, by:[...row.by.values()].filter(mob => mob.points).sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.kills - a.kills).slice(0, 12) })) };
     }
 }

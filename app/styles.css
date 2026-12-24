@@ -234,3 +234,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,[t
 
 .pack-import{margin:10px 0;padding:12px 14px;border:1px solid #d8b75c66;border-radius:8px}.pack-import h3{margin:0 0 4px}.pack-groups{display:grid;gap:3px;max-height:320px;overflow:auto;margin:8px 0}.pack-group{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pack-group small{display:inline!important;color:#9ba8b8}
 #exalt-planner{margin-top:16px}#exalt-planner h2{margin-top:0}#exalt-planner h3{font-size:1.02em;margin:16px 0 4px}#exalt-planner small{color:#9ba8b8}.exalt-list{margin:4px 0;padding-left:22px;line-height:1.55}.exalt-list li{margin:3px 0}.exalt-item{color:#e7d59a;border-bottom:1px dotted #d8b75c80;cursor:help}#exalt-planner b{color:#c3b8ff;font-weight:600}#exalt-planner .gear-note b{color:#e8edf4}
+
+#goals .gear-list li.goal-piece{display:grid;grid-template-columns:24px minmax(160px,240px) minmax(0,1fr);gap:10px;align-items:start}#goals details .gear-list li.goal-piece{grid-template-columns:24px minmax(160px,240px) minmax(0,1fr)}#goals .gear-list li.goal-mob,#goals details .gear-list li.goal-mob{display:grid;grid-template-columns:200px minmax(0,1fr);gap:10px}#goals .goal-how{color:#b9c4d2}
+#goals details.goal-quest .gear-head{display:none}#goals details.goal-quest .gear-list li.goal-step{grid-template-columns:24px minmax(0,1fr) 230px}

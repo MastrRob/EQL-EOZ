@@ -858,6 +858,11 @@ function consumeText(text, allowTransientUi = true) {
         else if (featureEnabled('npcIntel')&&allowTransientUi && freshTimerEvent && ['consider','kill'].includes(event?.type)) listedTarget = focusIntelForConsider(event.type === 'consider' ? event.target : {name:event.victim});
         if(['profile','zone'].includes(event?.type))cancelDiscoveryChecks();
         if (featureEnabled('contributions')&&!listedTarget && event?.type!=='kill') wikiDiscovery.consume(event,{live:allowTransientUi && freshTimerEvent,logId:bridgeInfo?.logPath || 'current-log',zone:parser.zone,at:parser.currentLineAt,playerNames:[parser.character,...(parser.knownPlayerNames||[])].filter(Boolean).slice(0,200)});
+        if (event?.type === 'loot' && typeof goals !== 'undefined' && featureEnabled('character') && allowTransientUi && freshTimerEvent && /^(?:\[[^\]]*\] )?(?:--)?You (?:have )?looted /.test(line)) {
+            // Never lets a problem here hold up the readers after it.
+            try { const piece = goals?.lootedPiece(event.baseItem || event.item, line);
+            if (piece) overlaySession.engine.announce({ id:'zomm-collection', label:piece.stored ? `Collected: ${piece.name} (${piece.page})` : `Collection piece: ${piece.name} (${piece.page})`, speech:piece.stored ? `Collected ${piece.name}` : `Collection piece, ${piece.name}` }); } catch { /* The Goals screen still shows it. */ }
+        }
         overlaySession.consume(event, { zone:parser.zone, character:parser.character, live:allowTransientUi && freshTimerEvent,
             text:line, at:parser.currentLineAt, logId:bridgeInfo?.logPath || 'current-log' });
         if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
@@ -976,7 +981,8 @@ function overlayItemSummary(item, budget,advice) {
         .filter(([,value]) => value === null || typeof value === 'number' && Number.isFinite(value) || typeof value === 'string')
         .sort(([a],[b])=>Number(weaponKeys.includes(b))-Number(weaponKeys.includes(a))).slice(0,24)
         .map(([key,value]) => [key.slice(0,40), typeof value === 'string' ? value.slice(0,80) : value]));
-    return { name:String(item.name || '').slice(0,240), icon,
+    const piece = typeof goals === 'undefined' ? null : goals?.piece(item.name);
+    return { name:String(item.name || '').slice(0,240), icon, ...(piece ? { collection:piece.page.slice(0,60) } : {}),
         ...(advice?{advice}:{}),
         slots:(item.slots || []).slice(0,8).map(slot => String(slot).slice(0,60)),
         classes:(Array.isArray(item.classes) ? item.classes : []).slice(0,20).map(value => String(value).slice(0,40)),
@@ -3408,7 +3414,7 @@ $('#open-travel').addEventListener('click', () => setView('travel'));
 if ($('.nav-button.is-active')?.dataset.view === 'travel') travelView.show(); else if (featureEnabled('map')) setTimeout(() => void travelView.refresh(), 8000);
 let travelSeen = ''; setInterval(() => { const s = state(), now = [s.zone, s.character, s.level, s.classes].join('|'); if (now !== travelSeen) { travelSeen = now; if (travelView.target()) void travelView.refresh(); else travelView.update(); } }, 1000);
 goals = mountGoals({ root:$('#goals'), storage:preferences.storage, loadExports:() => api('/api/goal-exports'), loadJournal:() => api('/api/journal'), getClasses:() => effectiveProfile(state()).classes, getZone:() => state().zone || '', getCharacter:() => state().character || '',
-    sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => overlaySession.requestPublish() });
+    sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, lookup:name => itemRecord(name) || itemRecord(String(name).replace(/'/g, '`')) || itemRecord(String(name).replace(/`/g, "'")), itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => overlaySession.requestPublish() });
 if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if (featureEnabled('character')) setTimeout(() => void goals.refresh(), 5000);
 // Loot and kills change what is still needed, even with the Goals screen closed.
 setInterval(() => { if (featureEnabled('character') && liveMobs.reading()) void goals.refresh(); }, 60000);
