@@ -157,3 +157,6 @@
 .contribution-scope-review{cursor:pointer}
 .contribution-scope-review .contribution-row-select{padding-top:42px}
 .contribution-scope-review .capture-actions{margin:0;padding:0 10px 10px}
+
+.contribution-check-all{margin:10px 0}.contribution-check-all label{display:flex;align-items:center;gap:6px;color:var(--muted,#a6afbf)}.contribution-check-all .settings-helper{margin:6px 0 0}
+.contribution-row-select .contribution-check-note{color:var(--gold2,#dec67a);white-space:normal}

@@ -9,7 +9,7 @@ const {WikiDevice}=require('./wiki-device.cjs');
 const CHANNEL='eye-of-zomm:wiki';
 
 class WikiHost {
-    constructor({electron,origin,getMainWindow,stateDir,version,devWikiOrigin=null,allowLoopbackDevelopment=false,client=null,onStatus=null,onAttachmentPrepared=null,onIconRequest=null,onCaptureEvidence=null,onItemCatalog=null,isContributionIgnored=null,discoveryVerifier=null,liveCache=null,featureLease=()=>()=>true,isFeatureEnabled=()=>true}) {
+    constructor({electron,origin,getMainWindow,stateDir,version,devWikiOrigin=null,allowLoopbackDevelopment=false,client=null,onStatus=null,onAttachmentPrepared=null,onIconRequest=null,onCaptureEvidence=null,onItemCatalog=null,isContributionIgnored=null,discoveryVerifier=null,liveCache=null,onDiagnostic=null,featureLease=()=>()=>true,isFeatureEnabled=()=>true}) {
         this.electron=electron;this.origin=origin;this.getMainWindow=getMainWindow;this.disposed=false;this.loginWindow=null;this.onStatus=onStatus;
         this.onAttachmentPrepared=onAttachmentPrepared;this.onIconRequest=onIconRequest;
         this.onCaptureEvidence=onCaptureEvidence;this.featureLease=featureLease;this.isFeatureEnabled=isFeatureEnabled;
@@ -24,8 +24,8 @@ class WikiHost {
         // persistent cookie jar. Public requests also omit all credentials.
         const publicSession=!client&&!devWikiOrigin?electron.session.fromPartition('eye-of-zomm-wiki-public'):null;
         const publicFetch=publicSession?publicSession.fetch.bind(publicSession):globalThis.fetch;
-        this.client=client||new WikiClient({session:this.session,device:this.device,publicFetch,version,stateDir,origin:devWikiOrigin||PRODUCTION_ORIGIN,allowLoopbackDevelopment,featureLease,getItemCatalog:this.onItemCatalog,isContributionIgnored,onWikiPageChanged:async title=>{this.discoveryVerifier.clear();this.onPageChanged?.(title);await this.liveCache.invalidate(title);}});
-        this.discoveryVerifier=discoveryVerifier||new ContributionGapVerifier({getPack:this.onBaseCatalog,liveCache:this.liveCache,fetchImpl:client?globalThis.fetch:this.client.publicFetch});
+        this.client=client||new WikiClient({session:this.session,device:this.device,publicFetch,version,stateDir,origin:devWikiOrigin||PRODUCTION_ORIGIN,allowLoopbackDevelopment,featureLease,addOnly:true,getItemCatalog:this.onItemCatalog,isContributionIgnored,onWikiPageChanged:async title=>{this.discoveryVerifier.clear();this.onPageChanged?.(title);await this.liveCache.invalidate(title);}});
+        this.discoveryVerifier=discoveryVerifier||new ContributionGapVerifier({onTrouble:code=>onDiagnostic?.('contribution.check',{stage:'contribution-check',reason:code}),getPack:this.onBaseCatalog,liveCache:this.liveCache,signedInFetch:client?null:this.client.fetch,fetchImpl:client?globalThis.fetch:this.client.publicFetch});
         this.session.setPermissionRequestHandler?.((_contents,_permission,callback)=>callback(false));
         this.session.setPermissionCheckHandler?.(()=>false);
         this.session.setDevicePermissionHandler?.(()=>false);

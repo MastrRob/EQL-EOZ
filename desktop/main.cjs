@@ -1156,6 +1156,17 @@ async function requestHandler(req, res) {
             try { return sendJson(res, 200, await logJournal.read(logPath)); }
             catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
         }
+        // What this PC already knows about a scroll or a mob, to fill blanks on a Contribute draft.
+        if (pathname === '/api/contribution-facts') {
+            if (!featureEnabled('contributions')) return sendJson(res, 403, { code:'feature-disabled', error:'Contribute is disabled in Settings.' });
+            const name = String(url.searchParams.get('name') || '').slice(0, 240), kind = url.searchParams.get('kind'), { scrollFacts, mobLevel } = await import('../app/contribution-autofill.js');
+            try {
+                if (kind === 'item') return sendJson(res, 200, { scroll:gameSpells ? scrollFacts(name, (await gameSpells.get()).spells) : null });
+                if (kind !== 'npc') return sendJson(res, 400, { error:'Unknown kind.' });
+                const logPath = await resolveLogPath().catch(() => ''); if (!logPath) return sendJson(res, 200, { level:null });
+                await logJournal.read(logPath); return sendJson(res, 200, { level:mobLevel(name, logJournal.levels(), String(url.searchParams.get('zone') || '').slice(0, 240)) });
+            } catch (error) { return sendJson(res, 500, { error:String(error?.message || error).slice(0, 200) }); }
+        }
         // Your inventory export, the effects items carry and the spells you cast (the exaltation planner).
         if (pathname === '/api/exaltations') {
             if (!featureEnabled('character')) return sendJson(res, 403, { code:'feature-disabled', error:'Character is disabled in Settings.' });
@@ -1514,6 +1525,7 @@ async function bootstrap() {
         onAttachmentPrepared:({png})=>featureEnabled('screenReading')&&featureEnabled('contributions')&&captureHost.readingEnabled?captureHost.importPng(png,{mode:'contribution'}):{records:[],cancelled:true},
         onCaptureEvidence:proof=>captureHost.getItemEvidence(proof),
         onItemCatalog:automaticWikiCatalog,
+        onDiagnostic:(event,details)=>appLog.record(event,details),
         isContributionIgnored:(target,catalog)=>getContributionIgnores().isIgnored(target,catalog),
         onIconRequest:(action,value)=>iconFinderHost.handle(action,value)});
     const {ItemCheck}=require('./item-check.cjs');
@@ -1542,7 +1554,8 @@ async function bootstrap() {
             return Boolean(user&&visitId&&await observationHost.storage.visitDecision(visitId,user)==='normal');
         }});
     automaticLogReader=new AutomaticLogReader({getPack:automaticWikiCatalog,onReset:()=>automaticLootSources.cancel(),
-        onObservation:record=>automaticLootSources.observe(record)});
+        // This fork never edits the wiki on its own: every page waits for a click on Publish. Drop reports are separate.
+        onObservation:()=>{}});
     iconFinderHost = new IconFinderHost({session:wikiHost.session,stateDir:path.join(userDataDir(),'wiki-icons'),nativeImage:electron.nativeImage});
     const observationStartup=createObservationStartup();
     recordStartupStage('observations');

@@ -151,7 +151,7 @@ class WikiDevice {
                 else if(status==='accepted'&&this.#status!=='Session only')this.#status='Verified';
                 if(method==='GET'&&response.ok&&status!=='accepted'){
                     await response.body?.cancel().catch(()=>{});
-                    throw new WikiError('wiki-sync','The wiki could not confirm this lookup. Refresh your wiki login and check the system clock.');
+                    throw Object.assign(new WikiError('wiki-sync','The wiki could not confirm this lookup. Refresh your wiki login and check the system clock.'),{proof:status||'none'});
                 }
                 return response;
             }

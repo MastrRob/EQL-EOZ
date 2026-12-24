@@ -148,6 +148,8 @@ let journal = null;
 let goals = null;
 let travelView = null, travelLeg = null;
 let livePosition = null;
+// Drop reports are on and signed in, so Contribute need not ask for the same drops again.
+let dropReportsOn = false;
 let intelFocusSequence = 0;
 let overlayMapFocus = null;
 let overlayMapFocusSequence = 0;
@@ -3366,6 +3368,8 @@ discoveryContributionFlow=createDiscoveryContributionFlow({
 });
 const characterStorage=await createCharacterStorage({onWarning:message=>showNotice(message,{tone:'warning'})});
 captureWorkspace = mountCaptureWorkspace({features,preferenceStorage:preferences.storage,characterStorage,contributionStorage:characterStorage,getPack:()=>pack,getBasePack:()=>basePack,getCatalogLoad:()=>packLoadPromise,getProfile:()=>({...effectiveProfile(state()),character:state().character}),
+    getFacts:({kind,name,zone})=>api('/api/contribution-facts?'+new URLSearchParams({kind,name,zone:zone||''})),getReports:()=>dropReportsOn,
+    getPosition:()=>parser.location?.live===true&&Date.now()-parser.location.at<20000&&parser.zone?{x:parser.location.x,y:parser.location.y,z:parser.location.z,zone:parser.zone}:null,
     onReplay:(event,details,error)=>recordAppLog(`contribution.replay-${event}`,error,{stage:'contribution-replay',...details}),
     getAppearance:()=>settings.appearance,notify:showNotice,navigate:view=>setView(view),openWikiPage:title=>openExternal(wikiUrl(title)),
     onDiscoveryItem:(observation,match)=>discoveryContributionFlow.recordItem(observation,match),
@@ -3423,7 +3427,7 @@ function startCatalog(){
 const observationSettings=document.createElement('section');observationSettings.className='observation-settings';document.getElementById('observation-settings').append(observationSettings);
 observationSettingsUi=mountDropObservationSettings({root:observationSettings,api:window.eyeOfZommObservations,login:()=>window.eyeOfZommWiki?.login(),isFeatureEnabled:()=>featureEnabled('dropObservations'),getConfiguredCharacter:()=>captureWorkspace.dropObservationIdentity?.(),getDetectedCharacter:()=>parser.character,notify:showNotice,
     onDecision:answer=>captureWorkspace.classifyVisit?.(answer),
-    onStatus:status=>{observationPreference=status.enabled;observationIncludeCharacterName=status.includeCharacterName===true;observationCharacterNameSupported=status.characterNameSupported===true;}});
+    onStatus:status=>{const on=status.enabled===true&&status.authenticated===true;if(on!==dropReportsOn){dropReportsOn=on;captureWorkspace.reportsChanged?.();}observationPreference=status.enabled;observationIncludeCharacterName=status.includeCharacterName===true;observationCharacterNameSupported=status.characterNameSupported===true;}});
 const renderObservationStatus=()=>observationSettingsUi.refresh();
 const settingsNavigation=mountSettingsNavigation();
 const featureSettings=mountFeatureControls({root:$('#feature-settings'),api:featureApi,initial:featureState,beforeChange:patch=>captureWorkspace.prepareFeatureChange?.(patch),onChange:applyFeatureAvailability});

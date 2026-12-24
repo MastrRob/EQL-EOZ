@@ -229,3 +229,20 @@ the new upstream release and rebuild to keep the features.
 - Undo: branch `backup-pre-floors`.
 - The UI pack's installer writes the same light colors into `maps\Zomm light` for the game's own map (`lightLine` in
   `app/map-floor.js` and `light` in the pack's installer must stay the same). Zomm itself keeps reading the originals.
+
+## Contribute to Wiki
+
+- **Only adds.** `app/add-only.js` compares the page before and after. `WikiClient` with `addOnly:true` (set in
+  `desktop/wiki-host.cjs`) refuses any contribution edit that drops or changes existing text, in Preview and again right
+  before sending. Filling in a `?` is allowed. Sharing your own character sheet still refreshes your own user page.
+- **Nothing publishes itself.** The automatic drop source edits (`main.cjs`) and new-item pages (`preload.cjs`, no
+  `submitCapturedItem`) are off. Drop reports are separate and still sent.
+- **Reasons.** A failed live check says why (`trouble` in `contribution-gap-verifier.cjs`, wording in
+  `app/contribution-check-all.js`), and the code goes to `logs/eye-of-zomm.log` as `contribution.check`. When the wiki turns
+  down the anonymous connection's signature, the page is read once more over the signed-in connection.
+- **Check all** (`app/contribution-check-all.js`): checks every entry shown, waits when 20 pages a minute are used up.
+- **Auto-fill** (`app/contribution-autofill.js`, `/api/contribution-facts`): scrolls from `spells_us.txt`, mob levels from the
+  consider lines in your log, and "Use where I am standing" for a spawn point. Never replaces a value.
+- **Shorter list:** drop sources are hidden while signed-in drop reports are on. A full entry keeps one note per mob and
+  zone, and no longer holds up the others.
+- Undo: branch `backup-pre-contribute`.

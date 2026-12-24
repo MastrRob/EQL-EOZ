@@ -11,18 +11,20 @@ const APP_LOG_EVENTS=Object.freeze([
     'log.choose','log.choose-failed','log.info-failed','log.read-failed','log.lookup-slow','log.line-too-long','log.missing','log.ready',
     'dataset.refresh-failed','dataset.refresh-start','dataset.refresh-stage','dataset.refresh-finished',
     'app-update.start','app-update.stage','app-update.finished',
-    'contribution.replay-start','contribution.replay-finished','contribution.replay-failed',
+    'contribution.replay-start','contribution.replay-finished','contribution.replay-failed','contribution.check',
     'map.zone-load-start','map.zone-load-finished','map.viewer-failed','storage.warning'
 ]);
 const APP_LOG_STAGES=Object.freeze([
     'profile','loopback','game-folder','pack-refresh','overlay','frontend-cache','contribution-storage','character-storage',
     'observations','create-window','renderer','game-log','log-picker','log-discovery','log-read','map-viewer','main-process','shutdown',
-    'contribution-replay','update-initialize','update-check','update-metadata','update-download','update-verify','update-stage','update-install','update-handoff',
+    'contribution-replay','contribution-check','update-initialize','update-check','update-metadata','update-download','update-verify','update-stage','update-install','update-handoff',
     'pack-prepare','pack-manifest','pack-cache','pack-download','pack-checksum','pack-decompress','pack-parse','pack-write'
 ]);
 const EVENTS=new Set(APP_LOG_EVENTS),STAGES=new Set(APP_LOG_STAGES);
 const REASONS=new Set(['clean-exit','abnormal-exit','killed','crashed','oom','launch-failed','integrity-failure','memory-eviction',
-    'selected','cancelled','automatic','manual','missing','unreadable','timed-out','recovered']);
+    'selected','cancelled','automatic','manual','missing','unreadable','timed-out','recovered',
+    // Why a live wiki check could not answer (contribution-gap-verifier.cjs).
+    'login','sync','address','unsigned','account','clock','refused','rate-limit','too-many','timeout','network','wiki-error','warnings','bad-answer','too-large','catalog','layout','instance']);
 const PROCESS_TYPES=new Set(['GPU','Utility','Tab','Zygote','Sandbox helper','Unknown']);
 const STATUSES=new Set(['started','complete','failed','cancelled','deferred','partial','timed-out','current','bundled-current','updated','unavailable','available','ready','opened','launched']);
 const ERROR_NAMES=new Set(['Error','TypeError','RangeError','SyntaxError','ReferenceError','URIError','EvalError','AggregateError','DOMException']);

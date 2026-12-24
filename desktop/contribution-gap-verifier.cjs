@@ -11,7 +11,10 @@ const modules=Promise.all([import('../app/wiki-identity.js'),import('../app/cont
 const active=text=>String(text||'').replace(/<!--[\s\S]*?(?:-->|$)|<(nowiki|pre|source|syntaxhighlight|ref|code)\b[^>]*\/>|<(nowiki|pre|source|syntaxhighlight|ref|code)\b[^>]*>[\s\S]*?(?:<\/\2\s*>|$)/gi,' ');
 const protectedMarkup=text=>/<\/?(?:nowiki|pre|source|syntaxhighlight|ref|code)\b/i.test(String(text||''));
 const ALLOWED_REASONS=new Set(['missing-page','catalog-unknown','missing-population','missing-source','tier0-verification']);
-const unknown=(now=Date.now())=>({state:'unknown',reasons:[],confirmedRelations:[],unknownReasons:[],canonicalTitle:null,checkedAt:new Date(now).toISOString()});
+const unknown=(now=Date.now(),trouble=null)=>({state:'unknown',reasons:[],confirmedRelations:[],unknownReasons:[],canonicalTitle:null,checkedAt:new Date(now).toISOString(),...(trouble?{trouble}:{})});
+// Errors the signed wiki connection throws, in the words the Contribute screen explains.
+const PROOF={invalid:'clock','ip-changed':'address','stale-link':'sync',none:'unsigned'};
+const TROUBLE={login:'login','wiki-sync':'sync','account-changed':'account','eql-key-required':'refused','feature-disabled':'network'};
 const clone=value=>JSON.parse(JSON.stringify(value));
 
 function projection(input,model,identity){
@@ -33,19 +36,26 @@ function projection(input,model,identity){
 }
 
 class ContributionGapVerifier{
-    constructor({getPack=async()=>({}),liveCache=null,fetchImpl=globalThis.fetch,now=Date.now,timeoutMs=8000,jobTimeoutMs=15000}={}){
-        this.getPack=getPack;this.liveCache=liveCache;this.fetch=fetchImpl;this.now=now;
+    constructor({getPack=async()=>({}),liveCache=null,onTrouble=null,signedInFetch=null,fetchImpl=globalThis.fetch,now=Date.now,timeoutMs=8000,jobTimeoutMs=15000}={}){
+        this.getPack=getPack;this.liveCache=liveCache;this.onTrouble=onTrouble;this.signedInFetch=signedInFetch;this.troubles=new Map();this.fetch=fetchImpl;this.now=now;
         this.timeoutMs=Math.max(1,Math.min(8000,Number(timeoutMs)||8000));this.jobTimeoutMs=Math.max(1,Math.min(15000,Number(jobTimeoutMs)||15000));
         this.cache=new Map();this.pending=new Map();this.queue=[];this.controllers=new Set();this.active=0;this.generation=0;this.disposed=false;this.packSignature=null;this.resolver=null;
         this.recentPages=new Map();this.pendingPages=new Map();
         this.requestTimes=[];this.nextRequestAt=0;this.backoffUntil=0;
+    }
+    // Why the last read of a page failed. The page itself stays unproven.
+    note(title,code,retryAt=0){
+        this.troubles.delete(title);this.troubles.set(title,{code,title,...(retryAt?{retryAfterMs:Math.max(1000,Math.round(retryAt-this.now()))}:{})});
+        while(this.troubles.size>60)this.troubles.delete(this.troubles.keys().next().value);
+        try{this.onTrouble?.(code);}catch{/* Diagnostics never affect a check. */}
+        return null;
     }
     async check(input,{allowNetwork=false}={}){
         let generation=this.generation;
         if(this.disposed)return unknown(this.now());
         const [identity,model]=await modules,p=projection(input,model,identity);
         if(!p||generation!==this.generation||this.disposed)return unknown(this.now());
-        let pack;try{pack=await this.getPack();}catch{return unknown(this.now());}
+        let pack;try{pack=await this.getPack();}catch{this.note('','catalog');return unknown(this.now(),{code:'catalog'});}
         if(generation!==this.generation||this.disposed)return unknown(this.now());
         pack=pack&&typeof pack==='object'?pack:{};
         const signature=[pack.items,pack.npcs,pack.zones,pack.wikiEntities,pack.wikiRelationshipCoverage,pack.lootSets,pack.lootSourceCounts,pack.meta?.version,pack.meta?.manifestVersion,pack.meta?.generatedAt,pack.meta?.wikiRelationshipCoverageVersion,pack.meta?.lootSourceCountsVersion,pack.meta?.wikiEntitiesComplete,pack.meta?.sample];
@@ -59,7 +69,7 @@ class ContributionGapVerifier{
             if(cached.value.state!=='unknown'||!review||cached.review)return clone(cached.value);
         }
         if(this.pending.has(key))return this.pending.get(key).promise;
-        if(this.pending.size>=20)return unknown(this.now());
+        if(this.pending.size>=20)return unknown(this.now(),{code:'too-many',retryAfterMs:15000});
         let resolve;const promise=new Promise(done=>{resolve=done;});
         const task={p,pack,key,verdictKey,generation,promise,resolve,review};this.pending.set(key,task);this.queue.push(task);this.drain();return promise;
     }
@@ -82,7 +92,7 @@ class ContributionGapVerifier{
         }
     }
     async verify(task,fresh=false){
-        const [identity,model,coverage,reasonsModule]=await modules,{p,pack,generation}=task;
+        const [identity,model,coverage,reasonsModule]=await modules,{p,pack,generation,review}=task;let trouble=null;
         if(this.disposed||generation!==this.generation)return unknown(this.now());
         // Build the installed title indexes once per dataset, including when
         // dozens of independent local observations arrive together.
@@ -94,10 +104,13 @@ class ContributionGapVerifier{
         const same=(a,b)=>identity.wikiPageTitleKey(a)===identity.wikiPageTitleKey(b);
         const read=async name=>{
             let title;try{title=model.contributionTitle(name);}catch{return null;}
-            if(this.disposed||generation!==this.generation||this.now()>=deadline)return null;
+            if(this.disposed||generation!==this.generation)return null;
+            if(this.now()>=deadline){trouble??={code:'timeout',title};return null;}
             if(pages.has(title))return pages.get(title);
-            if(pages.size>=MAX_PAGES)return null;
+            if(pages.size>=MAX_PAGES){trouble??={code:'too-many',title};return null;}
+            this.troubles.delete(title);
             const promise=this.page(title,identity,task,Math.min(deadline,this.now()+this.timeoutMs),fresh,onlyPresence).then(page=>{
+                if(!page&&review){trouble??=this.troubles.get(title)||{code:'timeout',title};}
                 if(page?.fetchedAt)fetchedTimes.push(Date.parse(page.fetchedAt));
                 if(page&&!page.missing&&Number.isSafeInteger(page.revision)&&page.fetchedAt)result.proofs.push({title:page.title,revision:page.revision,source:page.source,fetchedAt:page.fetchedAt});return page;
             });pages.set(title,promise);return promise;
@@ -115,7 +128,7 @@ class ContributionGapVerifier{
         if(p.reasons.every(r=>r==='missing-source')&&allSourcesCovered)return {...result,state:'covered',canonicalTitle:local.canonicalTitle||p.name};
         if(p.reasons.every(r=>r==='missing-population')&&allPopulationCovered)return {...result,state:'covered',canonicalTitle:local.canonicalTitle||p.name};
         const primary=await read(local.canonicalTitle||p.name);
-        if(!primary)return {...result,unknownReasons:[...p.reasons]};
+        if(!primary)return {...result,unknownReasons:[...p.reasons],...(trouble?{trouble}:{})};
         result.canonicalTitle=primary.title;
         for(const reason of p.reasons.filter(r=>['missing-page','catalog-unknown'].includes(r)))if(primary.missing)missing.add('missing-page');
         // If the primary article is absent, an independently observed NPC/zone
@@ -180,6 +193,12 @@ class ContributionGapVerifier{
         if(this.disposed||generation!==this.generation)return unknown(this.now());
         result.state=missing.size?'missing':uncertain.size?'unknown':'covered';result.reasons=[...missing];result.unknownReasons=[...uncertain];
         if(result.state!=='unknown')delete result.sourceReview;
+        else if(review){
+            // Nothing failed to load: the log does not say which zone copy it was, or the page is laid out in a way this cannot read.
+            const open=facts.some(r=>['drop-source','mob-zone','zone-population'].includes(r.type)&&!['normal','raid'].includes(r.instance))&&!facts.some(r=>sourceFact(r)||populationFact(r));
+            result.trouble=trouble||{code:open?'instance':'layout',title:result.sourceReview?.npcTitle||result.canonicalTitle};
+            if(!trouble)try{this.onTrouble?.(result.trouble.code);}catch{/* Diagnostics never affect a check. */}
+        }
         result.confirmedRelations=[...new Map(confirmed.map(r=>[JSON.stringify(r),r])).values()].slice(0,MAX_FACTS);
         if(missing.size){
             // Retained source can prove a positive fact, but yesterday's empty
@@ -268,7 +287,8 @@ class ContributionGapVerifier{
     }
     async fetchPage(title,identity,generation,deadline,presenceOnly){
         const timeoutMs=deadline-this.now();
-        if(timeoutMs<=0||this.now()<this.backoffUntil)return null;
+        if(timeoutMs<=0)return this.note(title,'timeout');
+        if(this.now()<this.backoffUntil)return this.note(title,'rate-limit',this.backoffUntil);
         const controller=new AbortController();this.controllers.add(controller);let timer;
         const request=(async()=>{
             const [,model]=await modules;
@@ -276,33 +296,40 @@ class ContributionGapVerifier{
             // cannot release two overdue timers into simultaneous HTTP starts.
             while(this.nextRequestAt>performance.now()){
                 const wait=Math.ceil(this.nextRequestAt-performance.now());
-                if(wait>=deadline-this.now())return null;
+                if(wait>=deadline-this.now())return this.note(title,'timeout');
                 await delay(wait,null,{signal:controller.signal});
             }
             const now=this.now();
             if(this.disposed||generation!==this.generation||controller.signal.aborted||now>=deadline||now<this.backoffUntil)return null;
             this.requestTimes=this.requestTimes.filter(time=>time>now-MINUTE);
-            if(this.requestTimes.length>=MAX_PAGES)return null;
+            if(this.requestTimes.length>=MAX_PAGES)return this.note(title,'too-many',this.requestTimes[0]+MINUTE+500);
             this.requestTimes.push(now);
             this.nextRequestAt=performance.now()+REQUEST_SPACING_MS;
             const props=presenceOnly?{prop:'info'}:{prop:'revisions|categories',rvprop:'ids|content',rvslots:'main',cllimit:'500'};
             const url=new URL(API);for(const[k,v]of Object.entries({action:'query',...props,titles:title,redirects:'1',converttitles:'1',maxlag:'5',format:'json',formatversion:'2'}))url.searchParams.set(k,v);
-            const response=await this.fetch(url.href,{method:'GET',credentials:'omit',useSessionCookies:false,redirect:'error',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json','User-Agent':REVIEW_AGENT}});
+            const options={method:'GET',credentials:'omit',useSessionCookies:false,redirect:'error',cache:'no-store',signal:controller.signal,headers:{Accept:'application/json','User-Agent':REVIEW_AGENT}};
+            // The anonymous connection can leave from another address than the login did, and the wiki
+            // then turns the signature down. The same public page is read over the login's connection instead.
+            const response=await this.fetch(url.href,options).catch(error=>{
+                if(error?.code!=='wiki-sync'||!error.proof||typeof this.signedInFetch!=='function'||controller.signal.aborted)throw error;
+                try{this.onTrouble?.(PROOF[error.proof]||'sync');}catch{/* Diagnostics never affect a check. */}
+                const {useSessionCookies,...signedIn}=options;return this.signedInFetch(url.href,{...signedIn,credentials:'include'});
+            });
             if(controller.signal.aborted||generation!==this.generation)return null;
-            if(response?.status===429||response?.status===503){this.backOff(response);controller.abort();return null;}
-            if(!response?.ok||Number(response.headers?.get?.('content-length'))>MAX_BODY){controller.abort();return null;}
+            if(response?.status===429||response?.status===503){this.backOff(response);this.note(title,'rate-limit',this.backoffUntil);controller.abort();return null;}
+            if(!response?.ok||Number(response.headers?.get?.('content-length'))>MAX_BODY){this.note(title,response?.ok?'too-large':[401,403].includes(response?.status)?'refused':'wiki-error');controller.abort();return null;}
             let text;
             if(response.body?.getReader){const reader=response.body.getReader(),chunks=[];let size=0;for(;;){const chunk=await reader.read();if(chunk.done)break;size+=chunk.value.byteLength;if(size>MAX_BODY){controller.abort();void reader.cancel().catch(()=>{});return null;}chunks.push(Buffer.from(chunk.value));}text=Buffer.concat(chunks).toString('utf8');}
             else{text=await response.text();if(typeof text!=='string'||Buffer.byteLength(text)>MAX_BODY)return null;}
             const data=JSON.parse(text),pages=data?.query?.pages;
-            if(['maxlag','ratelimited'].includes(data?.error?.code)){if(!controller.signal.aborted&&generation===this.generation)this.backOff(response);return null;}
-            if(data.error||data.warnings||data.continue||!Array.isArray(pages)||pages.length!==1)return null;
+            if(['maxlag','ratelimited'].includes(data?.error?.code)){if(!controller.signal.aborted&&generation===this.generation){this.backOff(response);this.note(title,'rate-limit',this.backoffUntil);}return null;}
+            if(data.error||data.warnings||data.continue||!Array.isArray(pages)||pages.length!==1)return this.note(title,data.error?'wiki-error':data.warnings?'warnings':'bad-answer');
             let expected=identity.wikiPageTitleKey(title),redirected=false;const aliases=[];
             for(const field of ['normalized','converted','redirects']){
                 const mappings=data.query[field]||[];if(!Array.isArray(mappings)||mappings.length>16)return null;
                 for(const mapping of mappings){if(!mapping||typeof mapping.from!=='string'||typeof mapping.to!=='string'||mapping.from.length>230||mapping.to.length>230||identity.wikiPageTitleKey(mapping.from)!==expected)return null;try{model.contributionTitle(mapping.from);model.contributionTitle(mapping.to);}catch{return null;}aliases.push(mapping.from);expected=identity.wikiPageTitleKey(mapping.to);if(field==='redirects')redirected=true;}
             }
-            const page=pages[0];if(!page||page.invalid||page.ns!==0||typeof page.title!=='string'||identity.wikiPageTitleKey(page.title)!==expected)return null;
+            const page=pages[0];if(!page||page.invalid||page.ns!==0||typeof page.title!=='string'||identity.wikiPageTitleKey(page.title)!==expected)return this.note(title,'bad-answer');
             try{model.contributionTitle(page.title);}catch{return null;}
             if(page.missing===true&&!page.pageid)return {title:page.title,missing:!redirected,redirected,revision:null,content:null,categories:[],fetchedAt:new Date(this.now()).toISOString()};
             if(!Number.isSafeInteger(page.pageid)||page.pageid<1||page.missing===true)return null;
@@ -316,8 +343,8 @@ class ContributionGapVerifier{
             return {...value,source:'live-wiki'};
         })();
         const aborted=new Promise(resolve=>controller.signal.addEventListener('abort',()=>resolve(null),{once:true}));
-        timer=setTimeout(()=>controller.abort(),timeoutMs);
-        try{return await Promise.race([request,aborted]);}catch{return null;}finally{clearTimeout(timer);this.controllers.delete(controller);}
+        timer=setTimeout(()=>{this.note(title,'timeout');controller.abort();},timeoutMs);
+        try{return await Promise.race([request,aborted]);}catch(error){return controller.signal.aborted?null:this.note(title,PROOF[error?.proof]||TROUBLE[error?.code]||'network');}finally{clearTimeout(timer);this.controllers.delete(controller);}
     }
     clear(){this.generation++;this.resolver=null;this.cache.clear();this.recentPages.clear();this.pendingPages.clear();for(const task of this.pending.values())task.resolve(unknown(this.now()));this.pending.clear();this.queue=[];for(const c of this.controllers)c.abort();}
     dispose(){this.disposed=true;this.clear();}

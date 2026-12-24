@@ -21,6 +21,7 @@ function normalizeWikiSubmissionText(text) {
     return text.replace(/\0/g,'').replace(/[ \t\n\r\v]+$/,'').replace(/\r\n?/g,'\n');
 }
 const models = () => import('../app/contribution-model.js');
+const addOnlyRule = () => import('../app/add-only.js');
 const characterSheets = () => import('../app/character-wiki-sheet.js');
 const pageCategories = () => import('../app/eoz-page-category.js');
 const copy = value => JSON.parse(JSON.stringify(value));
@@ -49,7 +50,7 @@ function validatePNG(input) {
 }
 
 class WikiClient {
-    constructor({ session, version='development', stateDir=null, origin=PRODUCTION_ORIGIN, allowLoopbackDevelopment=false, fetchImpl, publicFetch, device=null, now=Date.now, id=crypto.randomUUID, getItemCatalog=null, isContributionIgnored=null, onWikiPageChanged=null, featureLease=()=>()=>true } = {}) {
+    constructor({ session, version='development', stateDir=null, origin=PRODUCTION_ORIGIN, allowLoopbackDevelopment=false, fetchImpl, publicFetch, device=null, now=Date.now, id=crypto.randomUUID, getItemCatalog=null, isContributionIgnored=null, onWikiPageChanged=null, addOnly=false, featureLease=()=>()=>true } = {}) {
         this.origin=wikiOrigin(origin,allowLoopbackDevelopment); this.api=`${this.origin}/api.php`;
         this.sessionFetch=fetchImpl || (session && session.fetch.bind(session));
         if(typeof this.sessionFetch!=='function') throw new WikiError('transport','The dedicated wiki session is unavailable.');
@@ -63,7 +64,7 @@ class WikiClient {
         },()=>this.status()):transport;
         this.fetch=wrap(this.sessionFetch);
         this.publicFetch=wrap(publicFetch||fetchImpl||globalThis.fetch);
-        this.session=session;this.version=version;this.stateDir=stateDir;this.now=now;this.id=id;this.getItemCatalog=getItemCatalog;this.isContributionIgnored=isContributionIgnored;this.onWikiPageChanged=onWikiPageChanged;
+        this.addOnly=addOnly===true;this.session=session;this.version=version;this.stateDir=stateDir;this.now=now;this.id=id;this.getItemCatalog=getItemCatalog;this.isContributionIgnored=isContributionIgnored;this.onWikiPageChanged=onWikiPageChanged;
         this.plans=new Map();this.uploads=new Map();this.sheets=new Map();this.screenshotReviews=new Map();this.blueprintCache=null;this.busy=false;
         this.loaded=false;this.persistChain=Promise.resolve();
         this.attachments=new WikiAttachments({stateDir,validate:validatePNG,now,id});
@@ -656,6 +657,7 @@ class WikiClient {
                 }
             }catch(error){plan.blockers.push(page.title+': '+safeMessage(error.message));}
         }
+        if(this.addOnly){const {lostByEdit,addOnlyMessage}=await addOnlyRule();for(const page of plan.pages)if(page.operation!=='create'&&lostByEdit(page.beforeText,page.afterText))plan.blockers.push(addOnlyMessage(page.title));}
         plan.lootClassifications=lootClassifications;
         for(const proof of Object.values(lootClassifications))plan.warnings.push(proof.itemTitle+': '+(proof.kind?(proof.kind==='common'?'Common Loot':'Unique Loot')+' · '+(proof.complete?'':'at least ')+proof.count+' distinct monsters across the whole wiki.':proof.reason));
         plan.reviewDigest=this.digest(plan);this.plans.set(plan.id,plan);if(this.plans.size>30)this.plans.delete(this.plans.keys().next().value);await this.persist();return safePlan(plan);
@@ -804,11 +806,18 @@ class WikiClient {
         }
         return states;
     }
+    // Zomm only adds to the wiki. Any contribution that would drop or change what a page says is refused.
+    async assertOnlyAdds(title,before,after,operation){
+        if(!this.addOnly||operation==='create')return;
+        const {lostByEdit,addOnlyMessage}=await addOnlyRule();
+        if(typeof before!=='string'||lostByEdit(before,after))throw new WikiError('add-only',addOnlyMessage(title));
+    }
     async submitPlan({ planId, reviewDigest }={}, {beforeWrite=null,automaticPolicyPages=[]}={}) {
         await this.load();if(this.busy)throw new WikiError('busy','A wiki submission is already in progress.');
         const plan=this.plans.get(planId);if(!plan||reviewDigest!==plan.reviewDigest||reviewDigest!==this.digest(plan))throw new WikiError('review','This contribution changed. Prepare and review it again.');
         if(plan.blockers.length)throw new WikiError('review',plan.blockers.join(' '));
         const {hasEoZPageCategory}=await pageCategories();
+        for(const page of plan.pages)if(page.status!=='applied')await this.assertOnlyAdds(page.title,page.beforeText,page.afterText,page.operation);
         this.busy=true;
         try{
             if(plan.automaticSource||plan.automaticItem)await this.expectedUser(plan.expectedUser);
@@ -835,6 +844,8 @@ class WikiClient {
                 const afterText=normalizeWikiSubmissionText(page.afterText);
                 if(hash(state.content)===hash(afterText)&&!state.missing){page.status='applied';page.result={revision:state.revision,reconciled:true};await this.persist();continue;}
                 if(state.missing!==(page.operation==='create')||state.revision!==page.baseRevision||hash(state.content)!==page.beforeHash){page.status='failed';page.result={code:'editconflict',message:'The page changed after review. Prepare a new review for the unfinished work.'};await this.persist();break;}
+                // Checked again against the page as it is right now, whichever path wrote the plan.
+                await this.assertOnlyAdds(page.title,state.content,afterText,page.operation);
                 const token=await this.csrf(plan.expectedUser);
                 page.status='unknown';page.result={code:'pending-write',message:'Waiting for the wiki to confirm this page.'};await this.persist();
                 try{

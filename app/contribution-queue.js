@@ -34,10 +34,24 @@ export function createContributionQueue({storage=globalThis.localStorage,getPack
         const reason=backendPause||automaticPause?.reason||null;
         return {bytes,limitBytes:CONTRIBUTION_QUEUE_BYTES,automaticLimitBytes:CONTRIBUTION_AUTOMATIC_QUEUE_BYTES,active:candidates.length,automaticDraftLimit:CONTRIBUTION_AUTOMATIC_DRAFTS,paused:Boolean(reason),reason,evictedDiscoveries,completedHistory:archive.filter(candidate=>candidate.status==='submitted').length,saving:backend?.pending===true,unsaved:unsavedChanges||readBlocked||backend?.failed===true||backend?.blocked===true};
     }
+    // Every visit whose zone copy is unknown leaves its own note. When the list is full, one per mob and zone is enough.
+    function compactVisits(list,key){
+        const seen=new Set(),kept=[];
+        for(let index=list.length-1;index>=0;index--){
+            const value=list[index],id=key(value);
+            if(value.confirmed!==true&&value.edited!==true&&seen.has(id))continue;
+            seen.add(id);kept.unshift(value);
+        }
+        return kept;
+    }
+    const fullEntries=new Set();
+    function entryFull(candidate){
+        if(!fullEntries.has(candidate.id)){fullEntries.add(candidate.id);onWarning(`Zomm already has 100 drop notes for ${candidate.name} in Contribute, so it is not adding more to that entry. Nothing else is affected.`);}
+    }
     function pauseAutomatic(reason){
         const status=storageStatus();
         if(automaticPause?.reason!==reason){
-            const message=reason==='sources'?'This item already has 100 drop source suggestions. To add another source, open the item in Contribute and choose Add source.':'Eye of Zomm is holding new discoveries because saved drafts are taking up the available space. Open Contribute and choose Process queue. If you still need room, clear completed local copies or dismiss a draft you do not need.';
+            const message='Eye of Zomm is holding new discoveries because saved drafts are taking up the available space. Open Contribute and choose Process queue. If you still need room, clear completed local copies or dismiss a draft you do not need.';
             onWarning(message);
         }
         automaticPause={reason,bytes:status.bytes,active:candidates.length,revision:workRevision};return null;
@@ -287,7 +301,7 @@ export function createContributionQueue({storage=globalThis.localStorage,getPack
         const key=JSON.stringify([normalized.type,contributionNameKey(name),contributionNameKey(zone),instance,evidence,item,location,visitId]);
         candidate.relations??=[];let existing=candidate.relations.find(value=>JSON.stringify([value.type,contributionNameKey(value.name),contributionNameKey(value.zone),value.instance||'unknown',value.evidence,value.item||'',value.location,value.visitId])===key);
         const id=clean(relation.eventId||observation?.id),at=clean(relation.at||observation?.capturedAt,50);
-        if(!existing){if(candidate.relations.length>=100){const index=candidate.relations.findIndex(value=>value.confirmed!==true&&value.edited!==true);if(index<0)return;candidate.relations.splice(index,1);}existing={...normalized,firstAt:at,lastAt:at,evidenceIds:[]};candidate.relations.push(existing);}
+        if(!existing){if(candidate.relations.length>=100)candidate.relations=compactVisits(candidate.relations,value=>JSON.stringify([value.type,contributionNameKey(value.name),contributionNameKey(value.zone),value.instance||'unknown',value.evidence,value.item||'',value.location]));if(candidate.relations.length>=100){const index=candidate.relations.findIndex(value=>value.confirmed!==true&&value.edited!==true);if(index<0)return;candidate.relations.splice(index,1);}existing={...normalized,firstAt:at,lastAt:at,evidenceIds:[]};candidate.relations.push(existing);}
         if(at){if(!existing.firstAt||at<existing.firstAt)existing.firstAt=at;if(!existing.lastAt||at>existing.lastAt)existing.lastAt=at;}
         existing.evidenceIds=Array.isArray(existing.evidenceIds)?existing.evidenceIds:[];
         if(id&&!existing.evidenceIds.includes(id))existing.evidenceIds=[...existing.evidenceIds,id].slice(-8);
@@ -327,7 +341,12 @@ export function createContributionQueue({storage=globalThis.localStorage,getPack
         if(evidence&&!candidate.evidence.some(e=>e.id===evidence.id)){const text=evidence.evidence?.text||(evidence.kind==='game-log'?`Observed ${clean(evidence.subject?.kind)}: ${clean(evidence.subject?.name)}${(Array.isArray(evidence.relations)?evidence.relations:[]).filter(relation=>relation.type==='drop-source').map(relation=>`\nReported source: ${clean(relation.name)} in ${clean(relation.zone)} (${clean(relation.evidence)})`).join('')}`:'');candidate.evidence.push({id:clean(evidence.id),at:clean(evidence.capturedAt),kind:clean(evidence.kind),text:clean(text,6000),...(evidence.kind==='game-log'?{event:clean(evidence.input?.event,40),logLine:contributionLogLine(evidence.evidence?.logLine),...(evidence.input?.itemLinkFormat==='plain-tiered-chat'?{itemLinkFormat:'plain-tiered-chat'}:{})}:{}),confidence:Math.min(100,Number(evidence.confidence??evidence.fields?.[0]?.confidence)||0)});const logProof=candidate.evidence.findLast(entry=>entry.kind==='game-log');candidate.evidence=candidate.evidence.slice(-6);if(logProof&&!candidate.evidence.some(entry=>entry.kind==='game-log'))candidate.evidence=[logProof,...candidate.evidence.slice(-5)];}
         const visitId=instance==='unknown'?evidence?.input?.visitId:undefined;
         for(const relation of (Array.isArray(relations)?relations:[]).filter(r=>r?.type==='drop-source'))if(!candidate.sources.some(s=>contributionNameKey(s.npc)===contributionNameKey(relation.name)&&contributionNameKey(s.zone)===contributionNameKey(relation.zone)&&s.sourceEvidence===relation.evidence&&(s.instance||'unknown')===(relation.instance||'unknown')&&s.visitId===visitId)){
-            if(automatic&&candidate.sources.length>=100)return pauseAutomatic('sources');
+            if(automatic&&candidate.sources.length>=100){
+                const short=source=>JSON.stringify([contributionNameKey(source.npc),contributionNameKey(source.zone),source.sourceEvidence]);
+                candidate.sources=compactVisits(candidate.sources,source=>short(source)+(source.instance||'unknown'));
+                if(candidate.sources.some(source=>short(source)===JSON.stringify([contributionNameKey(relation.name),contributionNameKey(relation.zone),clean(relation.evidence)])))continue;
+                if(candidate.sources.length>=100){entryFull(candidate);return null;}
+            }
             candidate.sources.push({npc:clean(relation.name),zone:clean(relation.zone),instance:relation.instance||'unknown',confirmed:false,sourceEvidence:clean(relation.evidence),...(visitId?{visitId}:{})});
         }
         for(const relation of (Array.isArray(relations)?relations:[]).slice(0,100))rememberRelation(candidate,relation,evidence);

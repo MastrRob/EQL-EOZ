@@ -126,7 +126,7 @@ contextBridge.exposeInMainWorld('eyeOfZommWiki', {
     reviewCharacterScreenshot:value=>ipcRenderer.invoke('eye-of-zomm:wiki','review-character-screenshot',value),
     prepareAttachment:value=>ipcRenderer.invoke('eye-of-zomm:wiki','prepare-attachment',value),
     prepareCapturedItem:value=>ipcRenderer.invoke('eye-of-zomm:wiki','prepare-captured-item',value),
-    submitCapturedItem:value=>ipcRenderer.invoke('eye-of-zomm:wiki','submit-captured-item',value),
+    // submit-captured-item is left out on purpose: without it the screen reader fills a draft and waits for you to publish it.
     cancelCapturedItem:value=>ipcRenderer.invoke('eye-of-zomm:wiki','cancel-captured-item',value),
     discardAttachment:value=>ipcRenderer.invoke('eye-of-zomm:wiki','discard-attachment',value),
     iconCatalog:value=>ipcRenderer.invoke('eye-of-zomm:wiki','icon-catalog',value),

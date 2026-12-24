@@ -36,6 +36,8 @@ import { contributionUpdateSummary, contributionSourceIncluded } from './contrib
 import { mountWikiIconFinder } from './icon-finder.js';
 import { contributionReaderMatches, contributionReaderTarget } from './contribution-reader.js';
 import { mountItemCheck } from './item-check-view.js';
+import { autofillFields, scrollSpell } from './contribution-autofill.js';
+import { checkAllSummary, checkNote, coveredByReports, createCheckAll, troubleText } from './contribution-check-all.js';
 import { createAutomaticItemContribution } from './automatic-item-contribution.js';
 import { automaticSourceReceiptKey,automaticSourceDraftKeys,automaticSourceDraftComplete,automaticUnclassifiedReviewKey,automaticUnclassifiedReviewMatches } from './automatic-source-results.js';
 import { mountContributionHistory } from './contribution-history.js';
@@ -96,7 +98,7 @@ export function parseEditedStats(text){
 export function mountCaptureWorkspace({document=globalThis.document,storage=globalThis.localStorage,preferenceStorage=storage,characterStorage=storage,
     characterRepository=globalThis.eyeOfZommCharacterRepository,openWikiPage=null,
     capture=globalThis.eyeOfZommCapture,wiki=globalThis.eyeOfZommWiki,share=globalThis.eyeOfZommShare,inventory=globalThis.eyeOfZommInventory,achievements=globalThis.eyeOfZommAchievements,navigate=()=>{},contributionStorage=storage,
-    features={},getPack=()=>({}),getBasePack=getPack,getCatalogLoad=()=>null,getProfile=()=>({}),getAppearance=()=>({}),notify=()=>{},onDiscoveryItem=()=>false,onDiscoveryLocation=()=>false,onDiscoveryCapture=()=>{},onReplay=()=>{}}={}){
+    features={},getPack=()=>({}),getBasePack=getPack,getCatalogLoad=()=>null,getProfile=()=>({}),getAppearance=()=>({}),notify=()=>{},onDiscoveryItem=()=>false,onDiscoveryLocation=()=>false,onDiscoveryCapture=()=>{},onReplay=()=>{},getFacts=null,getReports=()=>false,getPosition=()=>null}={}){
     const root=document.getElementById('contribution-workspace'),characterRoot=document.getElementById('character-workspace'),settingsRoot=document.getElementById('capture-settings');
     if(!root||!characterRoot||!settingsRoot)return{consumeLog(){},refresh(){},dispose(){},beginDiscoveryContribution:async()=>({ok:false,error:'Contribute is unavailable.'}),cancelDiscoveryContribution:async()=>({ok:true})};
     root.dataset.featureUi='contributions';characterRoot.dataset.featureUi='character';settingsRoot.dataset.featureUi='screenReading';
@@ -130,6 +132,11 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
     const filterKey='eql-eye-of-zomm-contribution-filters-v1';
     let enabledGaps=CONTRIBUTION_FILTERS.map(value=>value.key);
     try{const saved=JSON.parse(preferenceStorage?.getItem(filterKey)||'null');if(Array.isArray(saved))enabledGaps=saved.filter(key=>CONTRIBUTION_FILTERS.some(filter=>filter.key===key));}catch{/* Optional browsing preferences never block drafts. */}
+    // Check all, notes from live checks, and drops that the drop reports already send.
+    const contributeKey='eye-of-zomm-contribute-v1',checkNotes=new Map(),factsAsked=new Set();
+    let contributeView={showReported:false,unknownAs:'skip'},reportedHidden=0;
+    try{const saved=JSON.parse(preferenceStorage?.getItem(contributeKey)||'null');if(saved&&typeof saved==='object')contributeView={showReported:saved.showReported===true,unknownAs:['normal','raid'].includes(saved.unknownAs)?saved.unknownAs:'skip'};}catch{/* Optional view choices never block drafts. */}
+    const saveContributeView=()=>{try{preferenceStorage?.setItem(contributeKey,JSON.stringify(contributeView));}catch{/* The view still works without a saved choice. */}};
     let discoveryUiReady=false,hiddenDraftsChanged=false,spawnPromptEpoch=0,masterEpoch=0,masterPending=null,reviewLease=null,reviewWasStale=false,observationReviewEpoch=0;
     const queuePresentations=new Map(),queueRowViews=new Map();let presentationEpoch=0;
     const discoveryListActive=()=>Boolean(root.closest('.view.is-active')&&root.querySelector('#contribution-discoveries-panel')?.hidden!==true);
@@ -155,7 +162,10 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
     }
     const visibleQueueCandidates=(drafts=queue.snapshot())=>{
         if(!discoveryListActive())queuePresentations.clear();
-        const candidates=drafts.filter(candidate=>candidate.status!=='submitted'&&!entityIgnored({kind:candidate.kind,name:candidate.title||candidate.name})),decisions=queue.sourceDecisionKeys(),resolver=contributionResolver();
+        const waiting=drafts.filter(candidate=>candidate.status!=='submitted'&&!entityIgnored({kind:candidate.kind,name:candidate.title||candidate.name}));
+        const reported=getReports()===true?new Set(waiting.filter(candidate=>coveredByReports(candidate)&&!manuallyEditedContributions.has(candidate.id)).map(candidate=>candidate.id)):new Set();
+        reportedHidden=reported.size;
+        const candidates=contributeView.showReported?waiting:waiting.filter(candidate=>!reported.has(candidate.id)),decisions=queue.sourceDecisionKeys(),resolver=contributionResolver();
         const eligible=candidates.filter(candidate=>!decisions.length||manuallyEditedContributions.has(candidate.id)||!automaticSourceDraftComplete(candidate,decisions,{pack:getPack(),resolver})),ids=new Set(eligible.map(candidate=>candidate.id));
         for(const id of queuePresentations.keys())if(!ids.has(id))queuePresentations.delete(id);
         return eligible.map(candidate=>{
@@ -402,7 +412,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
             const keys=pageFilterKeys(button.dataset.pages);
             button.setAttribute('aria-pressed',String(keys.length===enabledGaps.length&&keys.every(key=>enabledGaps.includes(key))));
         }
-        renderContributionStorage();
+        renderContributionStorage();renderCheckAll();
         if(unclassified){
             const draft=unclassifiedReviewDraft(attention.dataset.automaticReviewKey,drafts,attention.dataset.reviewDraftId);
             if(draft)attention.dataset.reviewDraftId=draft.id;
@@ -419,7 +429,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         let previous=null;
         for(const c of candidates){
             const info=contributionQueueInfo(c),markup=c.provisional
-                ? contributionQueueControls(c,{canIgnore:typeof wiki?.ignoreContributionEntity==='function',disabled:publishing})+contributionReviewControls(c)
+                ? contributionQueueControls(c,{canIgnore:typeof wiki?.ignoreContributionEntity==='function',disabled:publishing})+contributionReviewControls(c,{note:checkNotes.get(c.id)})
                 : `${contributionQueueControls(c,{canIgnore:typeof wiki?.ignoreContributionEntity==='function',disabled:publishing})}<button type="button" class="contribution-row-select" data-candidate-id="${escape(c.id)}"><strong>${escape(c.name)}</strong><small class="contribution-queue-type">${escape(info.kind)} <span aria-hidden="true">›</span> ${info.pageType}</small>${info.labels.length?`<span class="contribution-gap-tags">${info.labels.map(label=>`<span>${escape(label)}</span>`).join('')}</span>`:''}${['submitted','partial','needs-attention'].includes(c.status)?`<small>${escape(c.status==='submitted'?'Submitted':c.status==='partial'?'Partly submitted':'Needs attention')}</small>`:''}</button>${contributionDestinationHintsMarkup(c,{compact:true,pack:getPack()})}`;
             let view=queueRowViews.get(c.id);
             if(!view){const node=document.createElement('article');node.className='contribution-row';node.dataset.contributionRowId=c.id;node.innerHTML=markup;view={node,markup};queueRowViews.set(c.id,view);}
@@ -431,6 +441,56 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         if(restoreFocus&&document.activeElement!==focused){const target=focused.isConnected?focused:queueRowViews.get(selectedId)?.node.querySelector('.contribution-row-select');target?.focus({preventScroll:true});}
         for(const {node,top,left} of scrolls){if(node.scrollTop!==top)node.scrollTop=top;if(node.scrollLeft!==left)node.scrollLeft=left;}
         updateQueueNavigation(candidates);
+    }
+    const checkAll=createCheckAll({
+        async check(id){
+            const candidate=queue.snapshot().find(value=>value.id===id);
+            if(!candidate||disposed||!enabled('contributions'))return null;
+            return await discoveryGate.check(candidate,{interactive:true});
+        },
+        onNote(id,result){checkNotes.set(id,checkNote(result));},
+        onProgress(tally){if(disposed)return;checkAllState=tally;if(tally.running)renderCheckAll();else{renderQueue();renderCandidate({onlyChanged:true});}}
+    });
+    let checkAllState=null;
+    // Whether this entry's facts still need to know which copy of the zone you were in.
+    const needsZoneChoice=candidate=>contributionReviewControls(candidate).includes('data-review-instance')&&!['normal','raid'].includes(candidate.instance);
+    async function runCheckAll(){
+        if(checkAll.running){checkAll.stop();return;}
+        if(publishing||busy)return;
+        saveCandidate();
+        const raw=new Map(queue.snapshot().map(candidate=>[candidate.id,candidate])),entries=[];
+        for(const row of queueRows()){
+            let candidate=raw.get(row.id);if(!candidate||!hasDiscoveryGap(candidate)||manuallyEditedContributions.has(row.id))continue;
+            if(needsZoneChoice(candidate)&&contributeView.unknownAs!=='skip')candidate=queue.update(row.id,{instance:contributeView.unknownAs,planId:null,matchesReviewed:false})||candidate;
+            entries.push({id:row.id,needsChoice:needsZoneChoice(candidate)});
+        }
+        if(!entries.length){notify('There is nothing in the list to check.');return;}
+        await checkAll.start(entries);
+    }
+    function renderCheckAll(){
+        const host=$('[data-check-all-tools]');if(!host)return;
+        const button=host.querySelector('[data-check-all]'),label=checkAll.running?'Stop':'Check all',status=host.querySelector('[data-check-all-status]'),text=checkAllSummary(checkAllState),reported=host.querySelector('[data-reported]'),toggle=host.querySelector('[data-show-reported]');
+        if(button.textContent!==label)button.textContent=label;button.disabled=publishing;
+        if(status.textContent!==text)status.textContent=text;status.hidden=!text;
+        const choice=host.querySelector('[data-unknown-as]');if(choice.value!==contributeView.unknownAs)choice.value=contributeView.unknownAs;choice.disabled=checkAll.running;
+        reported.hidden=!reportedHidden;const hidden=contributeView.showReported?`${reportedHidden} drop sources your drop reports send for you. `:`${reportedHidden} drop sources hidden: your drop reports send those for you. `;
+        if(reported.firstChild.nodeValue!==hidden)reported.firstChild.nodeValue=hidden;toggle.textContent=contributeView.showReported?'Hide them':'Show them';
+    }
+    // Fills blanks from the spell file or your log, once per draft. You still review everything.
+    async function fillFromThisPc(id){
+        if(typeof getFacts!=='function'||factsAsked.has(id)||publishing)return;
+        const candidate=queue.snapshot().find(value=>value.id===id);
+        if(!candidate||manuallyEditedContributions.has(id)||!(candidate.kind==='npc'||candidate.kind==='item'&&scrollSpell(candidate.name)))return;
+        factsAsked.add(id);
+        const facts=await Promise.resolve(getFacts({kind:candidate.kind,name:candidate.name,zone:candidate.zone})).catch(()=>null),latest=queue.snapshot().find(value=>value.id===id);
+        if(disposed||publishing||!latest||manuallyEditedContributions.has(id))return;
+        const patch=autofillFields(latest,facts);if(!patch)return;
+        queue.update(id,{fields:{...latest.fields,...patch}});
+        if(selectedId===id&&!document.activeElement?.closest?.('[data-candidate-form]')){
+            // An open form without a fresh check is normally left alone; nothing was typed yet, so show the new values.
+            const form=$('[data-candidate-form]');if(form)delete form.dataset.reviewCandidateId;
+            invalidatePlan();renderQueue();renderCandidate();
+        }
     }
     function updateQueueNavigation(ordered=queueRows()){
         const label=$('[data-queue-position]');if(!label)return;
@@ -488,6 +548,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
     function editorSignature(candidate){const tierReviewState=candidate?.kind==='item'?queue.tierZeroReview?.(candidate.id):null;return JSON.stringify([candidate&&{...candidate,evidence:undefined,tierZeroEvidence:undefined,matches:undefined},plan?.id,publishing,contributionIconCrop,tierReviewState?.ok,tierReviewState?.reason]);}
     function renderCandidate({onlyChanged=false}={}){
         renderDiscoveryCapture();if(reviewLease&&reviewLease.id!==selectedId)reviewLease=null;
+        if(selectedId&&discoveryListActive())void fillFromThisPc(selectedId).catch(()=>{});
         const liveCandidate=selected(),raw=queue.snapshot().find(value=>value.id===selectedId),retained=raw&&queuedPresentation(raw);
         if(!liveCandidate&&retained&&!leasedReviewCandidate())reviewLease={id:raw.id,identity:presentationIdentity(raw),candidate:retained};
         const candidate=liveCandidate||leasedReviewCandidate(),host=$('[data-contribution-editor]');
@@ -495,7 +556,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         // the open form, icon finder, focus, expanded sections or scroll state.
         // Provisional observations have navigation and a live check, but no editor.
         const local=!candidate&&raw&&queueRows().find(row=>row.id===raw.id&&row.provisional);
-        const details=local&&(contributionReviewControls(local,{details:true,checking:discoveryGate.state(raw)==='checking'})||contributionReviewControls(local));
+        const details=local&&(contributionReviewControls(local,{details:true,checking:discoveryGate.state(raw)==='checking',note:checkNotes.get(raw.id)})||contributionReviewControls(local,{note:checkNotes.get(raw.id)}));
         const signature=candidate?editorSignature(candidate):details||'observation:'+selectedId;
         if(!liveCandidate&&candidate&&host.querySelector('[data-candidate-form]')?.dataset.reviewCandidateId===candidate.id){renderReviewState();return;}
         if(onlyChanged&&signature===renderedCandidateSignature){renderReviewState();return;}
@@ -539,6 +600,12 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         }});
         const tierReview=queue.tierZeroReview?.(candidate.id);if(tierReview?.evidence){const button=document.createElement('button');button.type='button';button.className='secondary-button';button.textContent='Confirm this unmodified tier 0 reading';button.disabled=!tierReview.ok;button.title=tierReview.reason;button.onclick=()=>{saveCandidate();const result=queue.confirmTierZero(candidate.id,{evidenceId:queue.tierZeroReview(candidate.id)?.evidence?.id,modifiersExcluded:true,reviewed:true});if(result?.ok===false)return warning(result.error);invalidatePlan();renderCandidate();};$('[data-item-base-review]')?.prepend(button);}
         updateQueueNavigation();
+        const spot=candidate.kind==='npc'&&$('[data-record-spawn]')?getPosition():null;
+        if(spot&&normalizeWikiIdentity(spot.zone)===normalizeWikiIdentity(candidate.zone)){
+            const here=document.createElement('button');here.type='button';here.className='secondary-button';here.textContent='Use where I am standing';here.title='Stand at the spawn point first. Fills in your position from the compass.';
+            here.onclick=()=>{const now=getPosition();if(!now)return warning('Your position is not known right now. Keep the compass showing, or use /loc.');saveCandidate();const current=queue.snapshot().find(value=>value.id===candidate.id);if(!current)return;queue.update(candidate.id,{fields:{...current.fields,location:{value:[now.y,now.x,now.z].map(value=>Math.round(value*100)/100).join(', '),confirmed:false,edited:true}},planId:null});markContributionEdited();invalidatePlan();renderCandidate();};
+            $('[data-record-spawn]').after(here);
+        }
         $('[data-record-spawn]')?.addEventListener('click',()=>{saveCandidate();const result=queue.armSpawnLocation(candidate.id);if(!result.ok)return warning(result.error);renderCandidate();notify('Stand at '+candidate.name+'’s spawn and type /loc.',{duration:15000});});
         async function attach(source){const current=saveCandidate(),epoch=reviewEpoch;if(!wiki?.prepareAttachment)throw Error('Screenshot attachments require the updated desktop app.');const result=await wiki.prepareAttachment({candidateId:current.id,kind:current.kind,source});if(disposed||selectedId!==current.id||result.cancelled)return;const latest=selected();queue.update(current.id,{attachment:{...result,caption:latest?.attachment?.caption||'',license:'own-screenshot'},planId:null});invalidatePlan();renderCandidate();}
         $('[data-contribution-file]')?.addEventListener('click',()=>void act(()=>attach('file')));$('[data-contribution-paste]')?.addEventListener('click',()=>void act(()=>attach('clipboard')));
@@ -1315,6 +1382,14 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
     const fieldset=$('[data-contribution-filters]').closest('fieldset');
     const advanced=document.createElement('details');advanced.innerHTML='<summary>More filters</summary>';
     fieldset.before(search,shortcuts,advanced);advanced.append(fieldset);
+    const checkTools=document.createElement('div');checkTools.className='contribution-check-all';checkTools.dataset.checkAllTools='';
+    checkTools.innerHTML='<div class="capture-actions"><button type="button" class="primary-button" data-check-all title="Ask the live wiki about every entry shown. Entries it already has are removed. Nothing is published.">Check all</button><label>If the log does not say <select data-unknown-as aria-label="Zone type when the log does not say"><option value="skip">skip it</option><option value="normal">Normal zone</option><option value="raid">Raid instance</option></select></label></div><p class="settings-helper" data-check-all-status role="status" hidden></p><p class="settings-helper" data-reported hidden> <button type="button" class="text-button" data-show-reported>Show them</button></p>';
+    advanced.after(checkTools);
+    listen(checkTools,'click',event=>{
+        if(event.target.closest('[data-check-all]'))void runCheckAll().catch(error=>warning(error.message));
+        else if(event.target.closest('[data-show-reported]')){contributeView.showReported=!contributeView.showReported;saveContributeView();renderQueue();}
+    });
+    listen(checkTools,'change',event=>{if(event.target.matches('[data-unknown-as]')){contributeView.unknownAs=event.target.value;saveContributeView();}});
     listen(search,'input',()=>{queueSearch=search.value;renderQueue();});
     listen(search,'keydown',event=>{
         if(event.key!=='Enter'||event.isComposing)return;
@@ -1605,6 +1680,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         const latest=queue.snapshot().find(value=>value.id===id);
         if(disposed||publishing||request!==observationReviewEpoch||!enabled('contributions')||!discoveryListActive()||signature!==discoveryGate.signature(latest||candidate))return;
         // A covered verdict may already have retired the selected row.
+        if(response)checkNotes.set(id,checkNote(response));
         if(response?.state==='covered'&&(latest||queue.wasCovered(id))){notify('The wiki already covers this observation.');return;}
         if(!latest||selectedId!==id)return;
         if(discoveryGate.project(latest,{request:false})){
@@ -1617,7 +1693,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
             notify(`${explanation} Your draft is saved. Check the loot listed for ${npcTitle}.`,{
                 feature:'contributions',duration:15000,actionLabel:'View monster',onAction:openWikiPage?()=>openWikiPage(npcTitle):null
             });
-        }else notify('EoZ could not verify this observation. Your draft is saved. Try the live check again later.');
+        }else{notify(`${troubleText(response)} Your draft is saved.`,{duration:12000});renderQueue();renderCandidate({onlyChanged:true});}
     }
     function openContribution(id){
         const show=()=>{if(selectContribution(id)){navigate('contribute');loadWiki();return true;}return false;};
@@ -1659,7 +1735,7 @@ export function mountCaptureWorkspace({document=globalThis.document,storage=glob
         if(result.locationCaptured){let handled=false;try{handled=onDiscoveryLocation(result.locationCaptured,{...context,at:event.at||context?.at})===true;}catch(error){warning(error.message||'The discovery location could not be updated.');}if(!handled)void globalThis.eyeOfZommDiscovery?.action('dismiss',{id:'spawn-'+result.locationCaptured.candidateId}).catch(()=>{});spawnArmedId='';if(selectedId===result.locationCaptured.candidateId)renderCandidate();void notifySavedLocation(result.locationCaptured).catch(()=>{});}
         if(capture&&['loot','kill','zone','profile'].includes(event.type))void capture.observeLog({event,context}).catch(()=>{});
         return result;
-    },classifyVisit(answer){
+    },reportsChanged(){if(disposed||!enabled('contributions'))return;if(discoveryListActive()){renderQueue();renderCandidate({onlyChanged:true});}else hiddenDraftsChanged=true;},classifyVisit(answer){
         if(disposed||!enabled('contributions')||!queue.classifyVisit(answer))return;
         resetDiscoveryChecks();
         if(discoveryListActive()){renderQueue();renderCandidate({onlyChanged:true});}else hiddenDraftsChanged=true;
