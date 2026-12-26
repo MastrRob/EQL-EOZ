@@ -5,6 +5,7 @@ const {prepareCaptureImage}=require('./capture-image.cjs');
 const parser=import(pathToFileURL(path.join(__dirname,'..','app','screen-read-parser.js')).href);
 const modernWidgets=['acMitigation','acMitigationSoftcap','acEvasion','attackOffense','attackAccuracy'].map(key=>'modern-'+key);
 const resourceColumns=['modern-resource-current','modern-resource-maximum'],nativeModernContext='default-modern-resource-context-v1';
+const zommColumns=['zomm-attributes','zomm-resists','zomm-strip','zomm-bars'];
 function componentThreshold(pixels){
     const histogram=new Uint32Array(256);let sum=0,count=0;
     for(let index=0;index<pixels.length;index+=4){const value=Math.max(pixels[index],pixels[index+1],pixels[index+2]);histogram[value]++;sum+=value;count++;}
@@ -52,7 +53,7 @@ async function recognizeCaptureImage({ocr,image,region=null,referenceSize=null,i
                 sourceGuard={x:Math.max(selected.x,gx),y:Math.max(selected.y,gy),width:Math.min(selected.x+selected.width,gr)-Math.max(selected.x,gx),height:Math.min(selected.y+selected.height,gb)-Math.max(selected.y,gy),clipped:gx<selected.x||gy<selected.y||gr>selected.x+selected.width||gb>selected.y+selected.height,minimumGap:guard.minimumGap/input.scale,neighbor:{x0:Math.floor(selected.x+guard.neighbor.x0/input.scale),y0:Math.floor(selected.y+guard.neighbor.y0/input.scale),x1:Math.ceil(selected.x+guard.neighbor.x1/input.scale),y1:Math.ceil(selected.y+guard.neighbor.y1/input.scale)}};
             }
             const sourceRows=resourceColumns.includes(tile.column)?(tile.sourceRows||[]).slice(0,3).map(row=>({key:row.key,x:Math.floor(selected.x+row.x/input.scale),y:Math.floor(selected.y+row.y/input.scale),width:Math.ceil(selected.x+(row.x+row.width)/input.scale)-Math.floor(selected.x+row.x/input.scale),height:Math.ceil(selected.y+(row.y+row.height)/input.scale)-Math.floor(selected.y+row.y/input.scale)})):null;
-            return {x,y,width:right-x,height:bottom-y,...(['attackOffense','attackAccuracy','acEvasion'].includes(tile.component)?{component:tile.component}:{}),...(['modern-attributes','modern-resists',...modernWidgets,...resourceColumns].includes(tile.column)?{column:tile.column}:{}),...(tile.context===nativeModernContext?{context:nativeModernContext,scale:3}:{}),...(modernWidgets.includes(tile.column)?{scale:3}:{}),...(sourceGuard?{sourceGuard}:{}),...(sourceRows?{sourceRows}:{}),...(tile.sourceGuardUnproven?{sourceGuardUnproven:true}:{})};
+            return {x,y,width:right-x,height:bottom-y,...(['attackOffense','attackAccuracy','acEvasion'].includes(tile.component)?{component:tile.component}:{}),...(['modern-attributes','modern-resists',...modernWidgets,...resourceColumns,...zommColumns].includes(tile.column)?{column:tile.column}:{}),...(tile.channel==='green'?{channel:'green',scale:3}:{}),...(tile.context===nativeModernContext?{context:nativeModernContext,scale:3}:{}),...(modernWidgets.includes(tile.column)?{scale:3}:{}),...(sourceGuard?{sourceGuard}:{}),...(sourceRows?{sourceRows}:{}),...(tile.sourceGuardUnproven?{sourceGuardUnproven:true}:{})};
         }).filter(crop=>['x','y','width','height'].every(key=>Number.isFinite(crop[key]))&&crop.width>=4&&crop.height>=4&&crop.width*crop.height<=1024*1024);
         if(!crops.length)continue;
         const budget=(proposed.role==='item-name'?1:4)*1024*1024,gap=16;
@@ -66,7 +67,12 @@ async function recognizeCaptureImage({ocr,image,region=null,referenceSize=null,i
         const bitmap=Buffer.alloc(width*height*4,255),tiles=[];let top=0,greenPixels=0;
         for(const crop of crops){
             const tileScale=scaleFor(crop),tileWidth=crop.width*tileScale,tileHeight=crop.height*tileScale;let source=image.crop({x:crop.x,y:crop.y,width:crop.width,height:crop.height});
-            if(crop.component||crop.column){const sourcePixels=source.toBitmap({scaleFactor:1}),pixels=componentThreshold(adaptive?Buffer.from(sourcePixels):sourcePixels);
+            if(zommColumns.includes(crop.column)){
+                crop.preprocessing='antialias-inverted';
+                // Light numbers on red, blue and olive bars: only the green channel tells them apart.
+                if(crop.channel==='green'){const pixels=Buffer.from(source.toBitmap({scaleFactor:1}));for(let index=0;index<pixels.length;index+=4){const value=Math.max(0,Math.min(255,(pixels[index+1]-110)*3.2));pixels[index]=pixels[index+1]=pixels[index+2]=value;pixels[index+3]=255;}source=nativeImage.createFromBitmap(pixels,{width:crop.width,height:crop.height,scaleFactor:1});}
+            }
+            else if(crop.component||crop.column){const sourcePixels=source.toBitmap({scaleFactor:1}),pixels=componentThreshold(adaptive?Buffer.from(sourcePixels):sourcePixels);
                 if(modernWidgets.includes(crop.column)){
                     const ink=(x,y)=>pixels[(y*crop.width+x)*4]>0;
                     crop.edgeClipped=crop.sourceGuardUnproven===true||Array.from({length:crop.width},(_,x)=>ink(x,0)||ink(x,crop.height-1)).some(Boolean)||Array.from({length:crop.height},(_,y)=>ink(0,y)||ink(crop.width-1,y)).some(Boolean);

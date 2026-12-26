@@ -294,8 +294,11 @@
   ["--check","scripts/test-log-release.mjs"],
   ["tests/contribution-era.mjs"],
   ["--check","app/gear-path.js"],
+  ["--check","app/auto-import.js"],
+  ["--check","app/screen-read-zomm.js"],
   ["--check","app/zone-keys.js"],
   ["tests/gear-path.mjs"],
+  ["tests/auto-import.mjs"],
   ["tests/contribution-era-native.mjs"],
   ["--check","scripts/test-contribution-era-workspace.mjs"]
 ]

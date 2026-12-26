@@ -4,7 +4,7 @@ const {inventoryFileName}=require('./inventory-file-host.cjs');
 const {LIMITS,failure}=require('./character-repository-contract.cjs');
 async function directories(directory){for(let current=path.resolve(directory);;current=path.dirname(current)){const stat=await fsp.lstat(current);if(!stat.isDirectory()||stat.isSymbolicLink())throw failure('unsafe-file','Choose the original game export, outside linked folders.');if(path.dirname(current)===current)break;}}
 const same=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
-async function locate({electron,window,config,metadata,kind,choose=false,isCurrent}){
+async function locate({electron,window,config,metadata,kind,choose=false,automatic=false,isCurrent}){
     const inventoryName=inventoryFileName(metadata.name,metadata.server),expected=kind==='inventory'?inventoryName:inventoryName.replace(/-Inventory\.txt$/,'-Achievements.txt');
     let target=null;
     if(!choose&&typeof config?.eqRootPath==='string'&&path.isAbsolute(config.eqRootPath)){
@@ -18,6 +18,8 @@ async function locate({electron,window,config,metadata,kind,choose=false,isCurre
         }
     }
     if(!target){
+        // Loading by itself never puts a file window in front of the player.
+        if(automatic)throw failure('missing-file',`${expected} was not found in the game folder.`);
         if(!isCurrent())throw failure('cancelled','Import canceled.');
         const picked=await electron.dialog.showOpenDialog(window,{title:`Choose /outputfile ${kind} export`,properties:['openFile'],filters:[{name:'Game text export',extensions:['txt']}],...(typeof config?.eqRootPath==='string'&&path.isAbsolute(config.eqRootPath)?{defaultPath:path.join(config.eqRootPath,expected)}:{})});
         if(!isCurrent()||picked.canceled)throw failure('cancelled','Import canceled.');if(picked.filePaths?.length!==1||!path.isAbsolute(picked.filePaths[0]))throw failure('invalid-file','Choose one original game text export.');target=picked.filePaths[0];

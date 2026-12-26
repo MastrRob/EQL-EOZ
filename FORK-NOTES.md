@@ -288,3 +288,15 @@ the new upstream release and rebuild to keep the features.
 - **Meter:** `petOwnDps` is the pet's rate from its first hit, shown when it joined two seconds or more after you. Totals did not change.
 - **Crits:** every crit has a row, big ones brighter. The old view is Settings → "Show every crit" off.
 - Undo: branch `backup-pre-1.1.14`.
+
+## Newest exports by themselves, and stats from the Zomm skin (Character screen)
+
+- **Exports:** `app/auto-import.js` decides when; `autoImport` in `capture-workspace.js` checks `/api/export-dates` every 12 seconds
+  (dates only) and imports through the normal path. It waits while you type, pick, review or read stats, tries a bad pair three times,
+  and never opens a file window (`automatic` in `character-import-files.cjs`). It also sets the level from the log's last level-up.
+  The switch and "cleared by hand" times are in `eye-of-zomm-auto-import-v1`.
+- **Import files** stays visible during the walkthrough and loads in place once a character has been imported before.
+- **Stats:** `app/screen-read-zomm.js` reads our skin: Stats and Resists side by side, the bottom strip, and the three bars (green
+  channel only). Positions come from the labels in the picture. A line whose cap differs from the others counts as misread.
+  Default and Default Modern still use the author's reader.
+- Undo: branch `backup-pre-auto-import`.

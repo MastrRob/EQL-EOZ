@@ -1138,6 +1138,18 @@ async function requestHandler(req, res) {
                 } finally { await handle.close(); }
             } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
         }
+        // How new a character's two exports are, so the Character screen can load them by itself. Dates only.
+        if (pathname === '/api/export-dates') {
+            if (!featureEnabled('character')) return sendJson(res, 403, { code:'feature-disabled', error:'Character is disabled in Settings.' });
+            const { inventoryFileName } = require('./inventory-file-host.cjs'), name = String(url.searchParams.get('name') || ''), server = String(url.searchParams.get('server') || '');
+            let file; try { file = inventoryFileName(name, server); } catch { return sendJson(res, 400, { error:'Unknown character.' }); }
+            const logPath = await resolveLogPath().catch(() => ''), root = String((await readConfig()).eqRootPath || ''), out = { inventory:null, achievements:null, level:0 };
+            if (!path.isAbsolute(root)) return sendJson(res, 200, out);
+            for (const [kind, target] of [['inventory', file], ['achievements', file.replace(/-Inventory\.txt$/, '-Achievements.txt')]]) { const stat = await fsp.stat(path.join(root, target)).catch(() => fsp.stat(path.join(root, target.replace(`_${server}-`, `_${server.toLowerCase()}-`)))).catch(() => null); if (stat?.isFile() && stat.size) out[kind] = { at:stat.mtimeMs }; }
+            // The level the log last showed, only when the log is this character's. Asked for only when loading: it reads the whole log.
+            if (url.searchParams.get('level') === '1' && path.basename(logPath || '').toLowerCase() === `eqlog_${name}_${server}.txt`.toLowerCase()) out.level = (await travelLog.read(logPath).catch(() => ({}))).level || 0;
+            return sendJson(res, 200, out);
+        }
         // Your /outputfile achievements and inventory exports, straight from the game folder (the Goals screen).
         if (pathname === '/api/goal-exports') {
             if (!featureEnabled('character')) return sendJson(res, 403, { code:'feature-disabled', error:'Character is disabled in Settings.' });

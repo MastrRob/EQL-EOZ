@@ -79,7 +79,7 @@ class CharacterRepository{
             const config=await this.readConfig();if(!current())throw failure('cancelled','Import canceled.');const pack=await this.getPack?.();
             check(await this.request('beginImport',{jobId:job.id,profileId:job.profileId,expectedRevision:job.expectedRevision,pack}));
             const files={};for(const kind of ['inventory','achievements']){
-                const target=await locate({electron:this.electron,window:this.getMainWindow(),config,metadata:value.metadata,kind,choose:value[kind==='inventory'?'chooseInventory':'chooseAchievements']===true,isCurrent:current});
+                const target=await locate({electron:this.electron,window:this.getMainWindow(),config,metadata:value.metadata,kind,choose:value[kind==='inventory'?'chooseInventory':'chooseAchievements']===true,automatic:value.automatic===true,isCurrent:current});
                 files[kind]=await streamExport({target,backupDirectory:path.join(this.directory,'imports'),jobId:job.id,kind,isCurrent:current,onChunk:async text=>check(await this.request('appendImport',{jobId:job.id,kind,text})),onProgress:progress=>this.progress(job,progress)});
                 check(await this.request('finishImportFile',{jobId:job.id,kind,file:files[kind]}));
             }

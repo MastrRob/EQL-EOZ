@@ -218,9 +218,9 @@ export function createCharacterRepositoryClient({api,legacyStorage=globalThis.lo
         },
         async selectItem(itemId){await flush();const token=epoch,key=contextKey(),mutation=mutationEpoch,item=await readItem(itemId);if(token!==epoch||key!==contextKey()||mutation!==mutationEpoch||disposed)return false;
             selected=item;rebuild();acknowledged=state();return true;},
-        async importFiles({metadata,onProgress,chooseInventory=false,chooseAchievements=false}={}){
+        async importFiles({metadata,onProgress,chooseInventory=false,chooseAchievements=false,automatic=false}={}){
             await flush();if(importDone)throw Error('An inventory import is already running.');const token=epoch;loading=true;earlyProgress=[];cancelRequested=false;let finishImport;importDone=new Promise(resolve=>{finishImport=resolve;});changed();
-            try{const result=fail(await api.importFiles({profileId,expectedRevision:revision,metadata,chooseInventory,chooseAchievements}));
+            try{const result=fail(await api.importFiles({profileId,expectedRevision:revision,metadata,chooseInventory,chooseAchievements,...(automatic?{automatic:true}:{})}));
                 if(result.cancelled)return result;
                 let resolve,reject;const done=new Promise((yes,no)=>{resolve=yes;reject=no;});job={id:result.jobId,epoch:token,resolve,reject,onProgress,done};const buffered=earlyProgress;earlyProgress=[];for(const event of buffered)receiveProgress(event);if(cancelRequested&&job)fail(await api.cancelImport({jobId:job.id}));return await done;
             }finally{finishImport();importDone=null;if(token===epoch){loading=false;changed();}}

@@ -1,4 +1,5 @@
 // OCR proposals only: never scale an item, infer drop sources or publish a fact.
+import { zommStatRegions, zommStats } from './screen-read-zomm.js';
 export const SCREEN_READ_PARSER_VERSION = 11;
 const nativeModernContext='default-modern-resource-context-v1';
 const clean = value => String(value ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,' ').trim();
@@ -229,7 +230,7 @@ function itemName(lines) {
 export function screenReadRefinementRegions(input={}) {
     const words=Array.isArray(input.words)?input.words.slice(0,2000):[],panes=itemRegions(words),regions=[],tables=[];
     const characterOnly=input.characterOnly===true||input.owner==='character';
-    if(characterOnly){const character=characterRegion(words,panes);if(character?.nativeResources)return [nativeResourceRefinement(character)];const region=characterRefinement(words,panes,character);return region?[region,...(character?.modernCells?[modernComponentRefinement(character)]:[])]:[];}
+    if(characterOnly){const zomm=zommStatRegions(words);if(zomm.length)return zomm;const character=characterRegion(words,panes);if(character?.nativeResources)return [nativeResourceRefinement(character)];const region=characterRefinement(words,panes,character);return region?[region,...(character?.modernCells?[modernComponentRefinement(character)]:[])]:[];}
     for(const pane of panes){const rows=wordRows(wordsInPane(words,pane)),identity=paneName(words,pane),nameRow=rows.find(row=>nameWithoutChrome(row.words.map(word=>word.text).join(' '))===identity.name&&row.y>(pane.description?.bbox.y1??-Infinity));
         if(pane.hover&&pane.nameBand){regions.push({role:'item-name',...pane.nameBand,preprocessing:'color',layout:'line'});}
         else if(panes.length===1&&nameRow){const bounds=nameRow.words.map(word=>word.bbox),height=Math.max(...bounds.map(box=>box.y1))-Math.min(...bounds.map(box=>box.y0));
@@ -666,6 +667,11 @@ export function parseScreenRead(input = {}) {
     const provenance={...input.input};delete provenance.uiLayout;
     const metadata = { kind:input.kind === 'manual' ? 'manual':'ocr', owner:input.owner || 'contribution', sessionId:input.sessionId || '',
         capturedAt:input.capturedAt || new Date().toISOString(), input:provenance };
+    if(characterOnly){
+        const zomm=zommStats({words:baseWords,refinements:input.refinements});
+        if(zomm)return zomm.fields.length<3?[]:[{...metadata,input:{...metadata.input,uiLayout:'zomm'},parser:{name:'character-stats',version:SCREEN_READ_PARSER_VERSION},subject:{kind:'character',name:clean(input.character).slice(0,80)},
+            fields:zomm.fields.map(entry=>field(entry.key,entry.raw,entry.value,Math.min(100,entry.confidence))),evidence:{text:[...zomm.fields.map(entry=>entry.raw),zomm.text].join('\n').slice(0,16384),imageId:null}}];
+    }
     const panes=itemRegions(words),observations=[],initialPanes=itemRegions(baseWords);
     // Word geometry is always used when available, including an Inventory pane
     // to the right of any number of item panes. Sparse OCR text order is not row

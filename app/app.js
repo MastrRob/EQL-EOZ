@@ -1116,11 +1116,11 @@ function gearPathData() {
 // The Gear screen's data: what you own, and drops here and one zone away.
 function gearHelperData() {
     const plans = planning.plans, s = state(), profile = effectiveProfile(s), tier = Number(settings.itemTier) || 0;
-    if (!plans.matched || !plans.data.baseline.size) return { ready:false, signature:'none', message:'Import your gear first. In game, type /outputfile inventory and then /outputfile achievements. Then open Character and choose Import files. Gear uses that to compare what drops with what you wear.' };
+    if (!plans.matched || !plans.data.baseline.size) return { ready:false, signature:'none', message:'Import your gear first. In game, type /outputfile inventory and then /outputfile achievements. Zomm loads them by itself; Character → Import files does it right away. Gear uses that to compare what drops with what you wear.' };
     const at = plans.data.snapshot?.inventoryExport?.importedAt, days = at ? Math.floor((Date.now() - new Date(at)) / 86400000) : null;
     return { ready:true, owned:plans.data.owned, classes:plans.classes,
         signature:[plans.revision,plans.scopeRevision,zoneKey(s.zone),tier,settings.itemAmplified,settings.era,pack.meta?.manifestVersion || pack.meta?.version || ''],
-        note:`Compared as ${plans.classes.join(' / ')}${days === null ? '' : `, from the inventory you imported ${days < 1 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}`}. Export and import again (Character → Import files) after you change gear or classes.${plans.complete ? '' : ' Still reading your bags and bank.'}`,
+        note:`Compared as ${plans.classes.join(' / ')}${days === null ? '' : `, from the inventory you imported ${days < 1 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}`}. Run /outputfile inventory again after you change gear or classes and Zomm loads it by itself.${plans.complete ? '' : ' Still reading your bags and bank.'}`,
         build() {
             const here = zoneKey(s.zone), zones = new Map(here ? [[here,s.zone]] : []);
             for (const [from,to,,oneWay] of zoneLinks) { if (zoneKey(from) === here) zones.set(zoneKey(to),to); else if (!oneWay && zoneKey(to) === here) zones.set(zoneKey(from),from); }
@@ -3389,6 +3389,7 @@ discoveryContributionFlow=createDiscoveryContributionFlow({
 const characterStorage=await createCharacterStorage({onWarning:message=>showNotice(message,{tone:'warning'})});
 captureWorkspace = mountCaptureWorkspace({features,preferenceStorage:preferences.storage,characterStorage,contributionStorage:characterStorage,getPack:()=>pack,getBasePack:()=>basePack,getCatalogLoad:()=>packLoadPromise,getProfile:()=>({...effectiveProfile(state()),character:state().character}),
     getFacts:({kind,name,zone})=>api('/api/contribution-facts?'+new URLSearchParams({kind,name,zone:zone||''})),getReports:()=>dropReportsOn,
+    getExportDates:({name,server,level})=>api('/api/export-dates?'+new URLSearchParams({name,server,...(level?{level:'1'}:{})})),
     getPosition:()=>parser.location?.live===true&&Date.now()-parser.location.at<20000&&parser.zone?{x:parser.location.x,y:parser.location.y,z:parser.location.z,zone:parser.zone}:null,
     onReplay:(event,details,error)=>recordAppLog(`contribution.replay-${event}`,error,{stage:'contribution-replay',...details}),
     getAppearance:()=>settings.appearance,notify:showNotice,navigate:view=>setView(view),openWikiPage:title=>openExternal(wikiUrl(title)),
@@ -3434,6 +3435,7 @@ let travelSeen = ''; setInterval(() => { const s = state(), now = [s.zone, s.cha
 goals = mountGoals({ root:$('#goals'), storage:preferences.storage, loadExports:() => api('/api/goal-exports'), loadJournal:() => api('/api/journal'), getClasses:() => effectiveProfile(state()).classes, getZone:() => state().zone || '', getCharacter:() => state().character || '',
     sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, lookup:name => itemRecord(name) || itemRecord(String(name).replace(/'/g, '`')) || itemRecord(String(name).replace(/`/g, "'")), itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => overlaySession.requestPublish() });
 if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if (featureEnabled('character')) setTimeout(() => void goals.refresh(), 5000);
+setTimeout(() => void captureWorkspace.autoImport?.(), 6000); setInterval(() => void captureWorkspace.autoImport?.(), 12000);
 // Loot and kills change what is still needed, even with the Goals screen closed.
 setInterval(() => { if (featureEnabled('character') && liveMobs.reading()) void goals.refresh(); }, 60000);
 mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
