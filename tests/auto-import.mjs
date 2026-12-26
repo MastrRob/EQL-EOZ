@@ -38,5 +38,17 @@ const wrong = columns([185, 129, 147, 128, 137, 131, 130], 'zomm-attributes', 91
 const partial = values({ attributes:wrong }); assert.equal(partial.str, 185); for (const key of ['sta', 'int', 'wis']) assert.ok(!(key in partial), `${key} was misread and stays unknown`);
 assert.deepEqual(screenReadRefinementRegions({ owner:'character', words:[...scene(), ...scene(1200)] }), [], 'two games in one picture are never mixed');
 assert.deepEqual(screenReadRefinementRegions({ owner:'character', words:scene().filter(entry => !entry.text.startsWith('SV')) }), [], 'attributes alone are not this skin');
+// Your own class line was unreadable and a target with the same kind of bars stood beside: your bars are still the ones read.
+const placed = scene().filter(entry => !['55', 'WAR/DRU/ENC', '100', '100]'].includes(entry.text)), rival = [word('55', 903, 740), word('SHD', 923, 740), word('100', 1318, 785), word('100', 1318, 805)];
+const beside = read({ words:[...placed, ...rival] }); beside.refinements[1].words.push(word('99/99', 903, 762, { column:'zomm-bars' }));
+const own = Object.fromEntries(parseScreenRead(beside).flatMap(entry => entry.fields.map(field => [field.key, field.value]))); assert.equal(own.hpMaximum, 5319); assert.equal(own.manaMaximum, 4337);
 assert.match(characterStatPreparationMarkup('zomm'), /Equipment tab/);
+// Item pages with a colon in their name are ordinary pages; other namespaces and wikis are not.
+const { isMainNamespaceTitle } = await import('../app/character-item-card.js');
+for (const title of ['Petamorph Wand: Murderbee', 'Spell: Clarity', 'Cloth Cap']) assert.ok(isMainNamespaceTitle(title), title);
+for (const title of ['Template:Bad', 'user talk: Someone', 'User_talk:Someone', 'File : x.png', ':Cloth Cap', 'en:Cap', 'wikipedia:Cap', 'Cap:', '[[Cap]]', 'Cap#x', '']) assert.ok(!isMainNamespaceTitle(title), title);
+// An instance is the same zone, whatever the game adds to its name.
+const { resolveZoneRecord, loggedZoneName } = await import('../app/zone-identity.js'), zones = [{ name:"Nagafen's Lair (Sol B)", aliases:['soldungb'] }, { name:'Plane of Hate' }, { name:"Karnor's Castle" }, { name:'Old Sebilis' }, { name:'Chardok' }];
+for (const [text, name] of [["Nagafen's Lair - Solo 1 (Awakened)", "Nagafen's Lair (Sol B)"], ['The Plane of Hate - Solo', 'Plane of Hate'], ["Karnor's Castle +5", "Karnor's Castle"], ['Chardok - Group +3', 'Chardok'], ['The Ruins of Sebilis 4 (Refined)', 'Old Sebilis']]) assert.equal(resolveZoneRecord(zones, text)?.name, name, text);
+assert.equal(loggedZoneName(zones, "Nagafen's Lair - Solo 1 (Awakened)"), "Nagafen's Lair (Sol B)"); assert.equal(resolveZoneRecord(zones, 'Somewhere - Solo'), null);
 console.log('Automatic exports and Zomm skin stats passed.');

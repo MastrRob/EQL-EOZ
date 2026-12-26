@@ -4,6 +4,15 @@ export const CHARACTER_ITEM_DETAIL_LIMITS=Object.freeze({entries:32,label:60,val
 const LABELS=new Set(['Flags','Slot','Class','Race','Skill','Attack delay','Size','Weight','Charges','Required level','Recommended level','Effect','Combat effect','Proc effect','Click effect','Worn effect','Focus effect','Focus Exaltation','Proc Exaltation','Rune Exaltation','Notes','Details']);
 const clean=(value,max)=>String(value??'').replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/gu,' ').trim().slice(0,max);
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// "Petamorph Wand: Murderbee" is an ordinary article. A colon only leaves the
+// main namespace when the part before it is a namespace or another wiki.
+const NAMESPACES=new Set(['talk','user','project','eqlwiki','eql wiki','file','image','mediawiki','template','help','category','special','media','module','gadget','gadget definition','property','form','concept','widget','campaign','translations','wikipedia','wiktionary','wikimedia','commons','meta','wikidata','mw','http','https','mailto','javascript','data']);
+export function isMainNamespaceTitle(value){
+    const title=String(value??'').trim();if(!title||/[\[\]{}<>|#\r\n]/.test(title)||/^[.:]/.test(title))return false;
+    const at=title.indexOf(':');if(at<0)return true;
+    const prefix=title.slice(0,at).replace(/[_\s]+/g,' ').trim().toLowerCase();
+    return prefix.length>3&&title.slice(at+1).trim()!==''&&!NAMESPACES.has(prefix)&&!/(?:^| )talk$/.test(prefix);
+}
 export function safeCharacterDetailTitle(value){
     if(typeof value!=='string'||value.length>230||/[\u0000-\u001f\u007f]/.test(value))return '';
     const text=clean(value,230);return text&&!/[\[\]{}<>|#:\r\n]/.test(text)&&!text.startsWith('.')?text:'';

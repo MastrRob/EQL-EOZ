@@ -60,12 +60,17 @@ function bars(input, unit) {
     }
     return found.length === 1 ? found[0] : null;
 }
+/** Your bars sit in a fixed spot beside the Inventory. A moved window is found by its class line instead; a target's bars can look the same, so that is second choice. */
+function barPlaces(input, { left, top, unit:u }) {
+    const home = { right:left + 889 * u, y:top - 267 * u }, seen = bars(input, u);
+    return [home, ...(seen && (Math.abs(seen.right - home.right) > 20 * u || Math.abs(seen.y - home.y) > 12 * u) ? [seen] : [])].filter(place => place.y > 0 && place.right > 450 * u);
+}
 /** Close-up regions to read again, in at most two passes; empty when this is not the Zomm skin. */
 export function zommStatRegions(words) {
     const panel = zommStatPanel(words); if (!panel) return [];
-    const { left, top, unit:u } = panel, y = top - ROW * u * .55, numbers = strip(words), hud = bars(words, u), extra = [];
+    const { left, top, unit:u } = panel, y = top - ROW * u * .55, numbers = strip(words), extra = [];
     if (numbers) extra.push({ column:'zomm-strip', x:numbers.first - numbers.step * .45, y:numbers.y + 6 * u, width:numbers.step * 7.9, height:21 * u });
-    if (hud) extra.push({ column:'zomm-bars', channel:'green', scale:3, x:hud.right - 450 * u, y:hud.y + 11 * u, width:180 * u, height:62 * u });
+    for (const hud of barPlaces(words, panel)) extra.push({ column:'zomm-bars', channel:'green', scale:3, x:hud.right - 450 * u, y:hud.y + 11 * u, width:180 * u, height:62 * u });
     const pass = tiles => ({ role:'character-stats', layout:'sparse', preprocessing:'inverted', scale:4, tiles });
     return [pass([{ column:'zomm-attributes', x:left - 2 * u, y, width:131 * u, height:ROW * 7.1 * u }, { column:'zomm-resists', x:left + 169 * u, y, width:140 * u, height:ROW * 6.1 * u }]), ...(extra.length ? [pass(extra)] : [])];
 }
@@ -86,10 +91,9 @@ export function zommStats(input = {}) {
     }
     const numbers = strip(input.words);
     if (numbers) STRIP.forEach(([, key], at) => { const cell = column('zomm-strip').filter(word => Math.abs(center(word.bbox) - numbers.first - at * numbers.step) < numbers.step * .35); if (key && cell.length === 1 && sure(cell[0]) && /^\d[\d,]*$/.test(clean(cell[0].text))) add(key, number(cell[0].text), cell[0]); });
-    const hud = bars(input.words, panel.unit);
-    if (hud) [['hp', 22], ['mana', 45], ['endurance', 64]].forEach(([key, down]) => {
-        const line = column('zomm-bars').filter(word => Math.abs(mid(word.bbox) - hud.y - down * panel.unit) < 8 * panel.unit), match = line.length === 1 && sure(line[0]) && clean(line[0].text).match(PAIR);
-        if (match && number(match[1]) <= number(match[2])) { add(`${key}Current`, number(match[1]), line[0]); add(`${key}Maximum`, number(match[2]), line[0]); }
+    for (const hud of barPlaces(input.words, panel)) [['hp', 22], ['mana', 45], ['endurance', 64]].forEach(([key, down]) => {
+        const line = column('zomm-bars').filter(word => word.bbox.x0 >= hud.right - 455 * panel.unit && word.bbox.x1 <= hud.right - 260 * panel.unit && Math.abs(mid(word.bbox) - hud.y - down * panel.unit) < 8 * panel.unit), match = line.length === 1 && sure(line[0]) && clean(line[0].text).match(PAIR);
+        if (match && number(match[1]) <= number(match[2]) && !fields.some(field => field.key === `${key}Maximum`)) { add(`${key}Current`, number(match[1]), line[0]); add(`${key}Maximum`, number(match[2]), line[0]); }
     });
     for (const word of read) raw.push(clean(word.text));
     return { fields, text:raw.join(' ') };

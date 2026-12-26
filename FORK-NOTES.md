@@ -299,4 +299,14 @@ the new upstream release and rebuild to keep the features.
 - **Stats:** `app/screen-read-zomm.js` reads our skin: Stats and Resists side by side, the bottom strip, and the three bars (green
   channel only). Positions come from the labels in the picture. A line whose cap differs from the others counts as misread.
   Default and Default Modern still use the author's reader.
+- The skin's own bars sit in a fixed spot beside the Inventory; the class line is only used when a window was moved, because a
+  target's bars look the same.
+- **Save snapshot:** item pages with a colon ("Petamorph Wand: Murderbee") are allowed (`isMainNamespaceTitle`); namespaces and other
+  wikis are still refused, and the message names the item.
 - Undo: branch `backup-pre-auto-import`.
+
+## Map: starting inside a zone, and solo instances
+
+- The map window could ask for its map before the zone list was loaded, and kept "no matching map identity" until the next zone.
+  Loading the list now makes it ask again (`mapDataRevision` in `loadPack`).
+- `plainVisit` in `app/zone-identity.js`: " - Solo", " - Group" and " +5" are the same zone. An exact name still comes first.

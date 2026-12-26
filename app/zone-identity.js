@@ -57,6 +57,9 @@ export function viewerZoneName(value) {
     return gameZoneAliases.get(cleaned.toLowerCase()) || sebilisZone(cleaned)?.title || cleaned;
 }
 
+// "Nagafen's Lair - Solo 1 (Awakened)" and "Karnor's Castle +5" are visits to the same zone.
+const plainVisit=value=>cleanZoneName(cleanZoneName(value).replace(/\s+\+\d+$/,'').replace(/\s+-\s+(?:solo|group)$/i,'').replace(/\s+\+\d+$/,''));
+
 export function resolveZoneRecord(zones, value, {allowPartial=true}={}) {
     const original = cleanZoneName(value).toLowerCase();
     if (!original) return null;
@@ -66,6 +69,8 @@ export function resolveZoneRecord(zones, value, {allowPartial=true}={}) {
     // Pack-specific aliases take precedence over the compatibility table.
     const record = exact(original) || exact(canonical);
     if (record) return record;
+    const plain = plainVisit(value);
+    if (plain && plain !== cleanZoneName(value)) return resolveZoneRecord(zones, plain, {allowPartial});
     if(!allowPartial)return null;
     const partial = zones.filter(zone => {
         const name = cleanZoneName(zone.name).toLowerCase();

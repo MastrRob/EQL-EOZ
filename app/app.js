@@ -593,6 +593,8 @@ async function loadPackSnapshot() {
 
     rebuildPackIndexes();
     parser.zone = loggedZoneName(pack.zones,parser.zone,parser.zoneShortName);
+    // An overlay opened before the zone list was here was told its zone has no map. Have it ask again.
+    if (typeof mapDataRevision !== 'undefined') { mapDataRevision++; overlaySession.requestPublish(); }
     if (!settings.era) settings.era = defaultBrowseEra(pack.meta.currentEra);
     $('#pack-version').textContent = pack.meta.version || 'unknown';
     $('#pack-mode').textContent = pack.meta.sample ? 'Sample' : 'Production';
