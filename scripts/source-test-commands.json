@@ -293,6 +293,8 @@
   ["tests/wiki-pet-guards.mjs"],
   ["--check","scripts/test-log-release.mjs"],
   ["tests/contribution-era.mjs"],
+  ["--check","app/gear-path.js"],
+  ["tests/gear-path.mjs"],
   ["tests/contribution-era-native.mjs"],
   ["--check","scripts/test-contribution-era-workspace.mjs"]
 ]

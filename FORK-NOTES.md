@@ -258,3 +258,15 @@ the new upstream release and rebuild to keep the features.
   mobs are only ringed and announced when you follow that page.
 - "You offered 1 X to Y" lines tick hand-in steps. `className` turns WAR into Warrior; before, Goals never knew your classes.
 - Undo: branch `backup-pre-collections`.
+
+## Gear for every level (Gear screen)
+
+- `app/gear-path.js` picks the best piece per slot at every level for any class mix. Two ways to get gear: "before I reset"
+  (mobs up to your level now) or "on the way up" (mobs up to the level you are at). Saved in `eye-of-zomm-gear-path-v1`.
+- About a dozen of 7,000 pieces list a level limit on the wiki, so mob level is what separates the levels.
+- Points are rough (1 = 1 hit point) from the classic HP and mana formulas, so flat HP wins early and Stamina, Wisdom and
+  Intelligence win later. Only the best haste counts. A new piece must be clearly better (8%) to replace the last one.
+  Effects, focuses and procs are not scored.
+- Mobs listed far below the rest of their zone count as the low end of that zone (`mobLevels`).
+- Pieces with no mob and level on the wiki (quests, crafted, vendors) are left out and counted on the page.
+- Undo: branch `backup-pre-gear-path`.

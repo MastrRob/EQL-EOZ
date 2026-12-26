@@ -47,7 +47,8 @@ import { mountTimerSettings } from './timer-settings.js';
 import { mountAlertBoardSettings } from './alert-board-settings.js';
 import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
-import { mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
+import { describePlace, mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
+import { mobLevels, mountGearPath } from './gear-path.js';
 import { mountLivePosition } from './live-position.js';
 import { MobWatch, Respawns, watchKey, dueText } from './mob-watch.js';
 import { mountJournal } from './journal-view.js';
@@ -143,7 +144,7 @@ let viewerFolderStatus = 'idle';
 let viewerZoneState = { zone:'', status:'idle', message:'' };
 let focusedIntelTarget = null;
 let spellbookView = null;
-let gearHelper = null;
+let gearHelper = null, gearPathView = null;
 let journal = null;
 let goals = null;
 let travelView = null, travelLeg = null;
@@ -1098,6 +1099,17 @@ function trackState(source, place) {
     if (liveMobs.onTrack(source.name)) return 'up';
     const far = place && source.loc?.length >= 2 ? Math.hypot(source.loc[0] - place.x, source.loc[1] - place.y) : Infinity;
     return Date.now() - mobListSince > 5000 && far < liveMobs.reach * .85 && far < liveMobs.listedOut() * .85 ? 'away' : '';
+}
+// Gear for every level: the whole catalog, your classes, and what you own.
+let gearPathLevels = null, gearPathLevelsFor = null;
+function gearPathData() {
+    const plans = planning.plans, profile = effectiveProfile(state()), matched = plans.matched;
+    if (!pack.items?.length || !pack.npcs?.length) return { ready:false, message:'Waiting for the item list. It needs the wiki data, so check that Zomm has finished downloading it.' };
+    if (gearPathLevelsFor !== pack.npcs) { gearPathLevelsFor = pack.npcs; gearPathLevels = mobLevels(pack.npcs, { keyOf:npcNameKey, zoneOf:zoneKey, isRaid:raidVariant }); }
+    const classes = (profile.classes.length ? profile.classes : plans.classes).filter(Boolean).slice(0, 3);
+    return { ready:true, signature:[matched ? plans.scopeRevision : -1, matched ? plans.data.owned.size : 0, matched && plans.data.snapshot?.inventoryExport?.importedAt, classes.join('/'), profile.level, settings.era, pack.meta?.manifestVersion || pack.meta?.version || ''],
+        items:pack.items, classes, level:Number(profile.level) || 0, owned:matched ? plans.data.owned : new Map(), allowed:item => eraAllowed(item.era), scale:(item, tier) => scaledItemStats(item, tier), sourceLevel:gearPathLevels, isRaid:source => raidVariant(source) || gearPathLevels.raidOnly(source), zoneName:name => zoneRecord(name)?.name || name, stars:matched ? new Set(plans.get().stars) : null,
+        imported:matched && plans.data.snapshot?.inventoryExport?.importedAt ? `on ${new Date(plans.data.snapshot.inventoryExport.importedAt).toLocaleDateString()}` : 'earlier' };
 }
 // The Gear screen's data: what you own, and drops here and one zone away.
 function gearHelperData() {
@@ -2232,7 +2244,7 @@ function setView(view, options = {}) {
     $$('.nav-button').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
     $$('[data-view-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.viewPanel === view));
     if (view === 'spells') spellbookView?.show();
-    if (view === 'gear') gearHelper?.show(); else gearHelper?.hide?.();
+    if (view === 'gear') { gearHelper?.show(); gearPathView?.show(); } else { gearHelper?.hide?.(); gearPathView?.hide?.(); }
     if (view === 'journal') journal?.show(); else journal?.hide?.();
     if (view === 'goals') goals?.show(); else goals?.hide?.();
     if (view === 'travel') travelView?.show(); else travelView?.hide();
@@ -3392,7 +3404,7 @@ const planning = mountPlanningWorkspace({
     refresh:()=>{
         const s=state(),view=$('.nav-button.is-active')?.dataset.view;
         if(['items','map','npcs'].includes(view))renderViewPanel(view,s,effectiveProfile(s));
-        if(view==='gear')gearHelper?.render();
+        if(view==='gear'){gearHelper?.render();gearPathView?.render();}
         overlaySession.requestPublish();
     }
 });
@@ -3400,6 +3412,10 @@ gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, i
     onTier:tier => { settings.itemTier = tier; prefs.save(settings); renderAll(); },
     openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
     openItem:name => { $('#item-search').value = name; setView('items'); } });
+for (const jump of document.querySelectorAll('[data-gear-jump]')) jump.addEventListener('click', () => $(`#${jump.dataset.gearJump}`)?.scrollIntoView({ block:'start' }));
+gearPathView = mountGearPath({ root:$('#gear-path'), storage:preferences.storage, getData:gearPathData, place:describePlace, itemAttrs:itemHoverAttrs,
+    openItem:name => { $('#item-search').value = name; setView('items'); }, openNpc:name => { $('#npc-search').value = name; setView('npcs'); },
+    onStar:key => { planning.plans.edit(plan => { plan.stars = plan.stars.includes(key) ? plan.stars.filter(old => old !== key) : [...plan.stars, key]; }); } });
 mountExaltPlanner({ root:$('#exalt-planner'), load:() => api('/api/exaltations'), getMe:() => effectiveProfile(state()), getItems:() => pack.items || [], allowed:item => eraAllowed(item.era), itemAttrs:itemHoverAttrs });
 journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isNamed:isNamedSource, watch:mobWatch, respawns, itemAttrs:itemHoverAttrs, getZone:() => state().zone || '',
     zoneMobs:() => { const s = state(); return s.zone ? [...new Set(rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).map(source => source.name))].sort() : []; },
