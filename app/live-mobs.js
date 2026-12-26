@@ -110,6 +110,20 @@ export function findDots(image, arrow = null) {
     }
     return dots;
 }
+// The black line around the map window. The picture can reach a little past it, into the game view.
+export function mapFrame(image) {
+    const { width, height, cells } = image, reach = 28, dark = (x, y) => cells[y * width + x] === DARK;
+    const column = x => { let count = 0; for (let y = 0; y < height; y++) if (dark(x, y)) count++; return count > height * .8; }, row = y => { let count = 0; for (let x = 0; x < width; x++) if (dark(x, y)) count++; return count > width * .8; };
+    const last = (from, step, test) => { let found = -1; for (let i = 0; i < reach; i++) if (test(from + i * step)) found = from + i * step; return found; };
+    const right = last(width - 1, -1, column), bottom = last(height - 1, -1, row);
+    return { left:last(0, 1, column), top:last(0, 1, row), right:right < 0 ? width : right, bottom:bottom < 0 ? height : bottom };
+}
+// Big floating combat text beside the map can look like dots of the same color. Every mob you can track is
+// inside the range circle and inside the map's own frame, so anything else is not a mob.
+export function realDots(dots, image, ring = null) {
+    const frame = mapFrame(image);
+    return dots.filter(dot => dot.x > frame.left && dot.x < frame.right && dot.y > frame.top && dot.y < frame.bottom && (!ring || Math.hypot(dot.x - ring.x, dot.y - ring.y) <= ring.r + 6));
+}
 // How many zone units one dot of the picture covers, by laying the zone's own map lines
 // over the picture and taking the size where the walls line up. `lines` are map-file
 // coordinates; `me` is your place in the same coordinates.
@@ -298,7 +312,7 @@ export class LiveMobs {
             this.scale = units ? { units, view, sure:Boolean(fit), at } : null;
         }
         if (!this.scale) { this.status = 'no-scale'; this.expire(at); return this; }
-        const units = this.scale.units, dots = findDots(map, arrow);
+        const units = this.scale.units, dots = realDots(findDots(map, arrow), map, ring);
         const seen = dots.map(dot => ({ dot, color:dot.color, x:me.x + (dot.x - middle.x) * units, y:me.y + (dot.y - middle.y) * units, far:Math.hypot(dot.x - middle.x, dot.y - middle.y) * units })).sort((a, b) => a.far - b.far);
         this.follow(seen, at, units);
         const hover = readHover(map, dots, cursor, [...new Set([...this.list.map(row => row.name).filter(Boolean), ...names, ...names.filter(name => /^An? /.test(name)).map(name => name[0].toLowerCase() + name.slice(1))])]);

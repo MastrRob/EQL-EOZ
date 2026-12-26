@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { LiveMobs, colorClass, unpackRuns, findRing, findArrow, findDots, mapScale, readList, readHover, nearestName, pairByDistance } from '../app/live-mobs.js';
+import { LiveMobs, colorClass, unpackRuns, findRing, findArrow, findDots, mapScale, mapFrame, realDots, readList, readHover, nearestName, pairByDistance } from '../app/live-mobs.js';
 import { LIST, MAP } from '../app/live-mobs-letters.js';
 import { liveMobName, drawLiveMob } from '../app/map-overlay.js';
 import { mountLivePosition } from '../app/live-position.js';
@@ -44,6 +44,11 @@ const scale = mapScale(image, ring, me, walls); assert(Math.abs(scale.units - 3.
 assert.equal(mapScale(blank(440, 440), ring, me, walls), null, 'no walls, no guess');
 assert.equal(findRing(blank(300, 300)), null); assert.equal(findArrow(blank(300, 300)), null);
 { const near = blank(60, 60); diamond(near, 30, 30, RED); diamond(near, 33, 31, RED); diamond(near, 20, 30, WHITE); for (let x = 5; x < 55; x++) put(near, x, 50, WHITE); assert.equal(findDots(near).length, 3, 'dots that touch are two dots, and a white line is none'); }
+
+// Combat text beside the map: outside the circle, or past the window's black frame, is no mob.
+{ const noisy = picture().image; for (let y = 0; y < noisy.height; y++) for (const x of [14, 15]) put(noisy, x, y, DARK); for (let y = 380; y < 420; y++) for (let x = 0; x < 13; x++) put(noisy, x, y, WHITE); for (let x = 60; x < 72; x++) for (let y = 415; y < 430; y++) put(noisy, x, y, RED);
+    const found = findDots(noisy, arrow); assert(found.length > mobs.length); assert.equal(realDots(found, noisy, ring).length, mobs.length); assert.equal(mapFrame(noisy).left, 15); assert(realDots(found, noisy, null).every(dot => dot.x > 15)); assert.equal(realDots(dots, image, ring).length, mobs.length);
+    const quiet = new LiveMobs(); quiet.consume({ map:noisy, list:null }, { zone:'test', me, lines:walls, names:[] }); assert.equal(quiet.mobs.length, mobs.length); }
 
 // ---- names
 assert.deepEqual(readList(list()).map(row => [row.name, row.color]), mobs.map(mob => [mob.name, mob.color]));

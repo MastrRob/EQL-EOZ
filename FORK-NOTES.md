@@ -152,6 +152,8 @@ the new upstream release and rebuild to keep the features.
   and the name shown while the mouse rests on a dot. It never reads the game's memory, sends input or writes files.
 - Names: hovering in game is exact; a named mob near its usual spot is taken as certain; the rest pair the two
   nearest-first lists by color and show a `?`. `app/live-mobs-letters.js` holds the letter shapes.
+- Only dots inside the range circle and the map window's black frame count (`realDots`): the copied area reaches about 15
+  pixels past the window, where floating combat text was read as mobs.
 - Map: solid dots are live, hollow rings are usual spots, "not up" is dimmed, other floors are sketched faintly, and
   the view opens close in when position is live. "Up:" notices cover mobs with a clear upgrade or a starred drop.
 - "Zomm's map can cover the game's map" uses content protection, so that panel is missing from screenshots while on.
