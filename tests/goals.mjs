@@ -3,10 +3,12 @@
 import assert from 'node:assert/strict'; import { createRequire } from 'node:module'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { goalKey, readExports, questProgress, questDone, questTargets, stepReady, raceRows, killLists, lockoutFor, span, mountGoals, QUESTS } from '../app/goals.js';
 import { EPICS, KEYS } from '../app/epic-steps.js';
+import { haveKey, keyRows } from '../app/goals.js';
+import { KEY_OPENS, ZONE_KEYS, zoneLock } from '../app/zone-keys.js';
 const { LogJournal } = createRequire(import.meta.url)('../desktop/log-journal.cjs');
 
-assert.equal(EPICS.length, 16, 'every class has one'); assert.equal(new Set(QUESTS.map(quest => quest.id)).size, 18);
-for (const quest of QUESTS) { assert(quest.reward.length && quest.steps.length >= 3 && quest.page.startsWith('https://eqlwiki.com/')); for (const step of quest.steps) { assert(step.act && Array.isArray(step.uses)); if (quest.ordered) for (const used of step.uses) assert(quest.steps.some(other => goalKey(other.gives) === goalKey(used)), `${quest.id}: nothing gives ${used}`); } }
+assert.equal(EPICS.length, 16, 'every class has one'); assert.equal(new Set(QUESTS.map(quest => quest.id)).size, 22);
+for (const quest of QUESTS) { assert(quest.reward.length && quest.steps.length >= (/^key-/.test(quest.id) ? 1 : 3) && quest.page.startsWith('https://eqlwiki.com/')); for (const step of quest.steps) { assert(step.act && Array.isArray(step.uses)); if (quest.ordered) for (const used of step.uses) assert(quest.steps.some(other => goalKey(other.gives) === goalKey(used)), `${quest.id}: nothing gives ${used}`); } }
 assert.equal(goalKey('The Test`s King'), 'tests king'); assert.equal(goalKey('a Sample Scroll +2'), 'sample scroll'); assert.equal(goalKey('Then Some'), 'then some');
 
 const inventory = 'Location\tName\tID\tCount\tSlots\r\nEar\tSample Ring +1\t1\t1\t0\r\nGeneral 1\tPart Two\t2\t1\t0\r\nGeneral 2\tEmpty\t0\t0\t0\r\n';
@@ -39,4 +41,12 @@ assert.equal(lockoutFor('Big Tester', 'Test Keep', [{ name:'Test Keep 3 (Refined
     const change = dataset => (checked => listeners.change({ target:{ dataset, checked } })), click = dataset => { listeners.click({ target:{ closest:() => ({ dataset }), textContent:'' } }); return root.innerHTML; };
     change({ goalFollow:'Warrior' })(false); assert.equal(view.target('Queen Velazul Di`Zok', 'Chardok'), null); change({ goalFollow:'Warrior' })(true); assert(view.target('Queen Velazul Di`Zok', 'Chardok')); change({ goalFollow:'key-sebilis' })(true); assert(view.target('a froglok forager', "Trakanon's Teeth")); assert(JSON.parse(store.get('eye-of-zomm-goals-v1')));
     assert(click({ goalTab:'keys' }).includes('Trakanon Idol')); assert(click({ goalTab:'races' }).includes('Testling')); assert(click({ goalTab:'named' }).includes('a sample captain')); assert(click({ goalTab:'raids' }).includes('open again in 2h 30m')); click({ goalWatch:'Lady Sample' }); assert.deepEqual(watched, ['Lady Sample']); click({ goalTab:'epics' }); assert(click({ goalClass:'Monk' }).includes('Monk epic')); view.hide(); }
+// The game's own key list, once per key, with steps where Zomm has them. Unknown keys still show their parts.
+{ const text = ['General: Keys', 'I\tKey to Charasis', 'I\t\tKey to Charasis', 'C\tTrakanon Idol', 'C\t\tTrakanon Idol', 'I\tIslands of Sky Keys', 'C\t\tKey of Swords', "I\t\tVeeshan's Key", 'I\tTest Vault Key', 'I\t\tTest Vault Key', 'EverQuest: Keys', 'I\tKey to Charasis', 'I\t\tKey to Charasis'].join('\r\n');
+    const exports = readExports({ achievements:{ at:1, text } }), rows = keyRows(exports); assert.deepEqual(rows.map(row => [row.name, row.done, row.quest?.id || '']), [['Key to Charasis', false, 'key-charasis'], ['Trakanon Idol', true, 'key-sebilis'], ['Islands of Sky Keys', false, ''], ['Test Vault Key', false, '']]);
+    assert.deepEqual(rows[2].parts.map(part => part.done), [true, false]); assert.deepEqual(['Key to Charasis', 'Trakanon Idol', 'Hole Key'].map(name => haveKey(exports, name)), [false, true, null]);
+    const bags = readExports({ achievements:{ at:1, text }, inventory:{ at:1, text:'Location\tName\nGeneral 1\tKey to Charasis\n' } }); assert.equal(haveKey(bags, 'Key to Charasis'), true, 'a key in your bags opens the zone');
+    const have = name => haveKey(exports, name); assert.equal(zoneLock('Howling Stones (Charasis)', have).have, false); assert.equal(zoneLock('Old Sebilis', have).have, true); assert.equal(zoneLock('The Hole', have).soft, true); assert.equal(zoneLock('Test Hills', have), null); assert.equal(zoneLock('Nektropos Castle').have, null);
+    assert(ZONE_KEYS.every(entry => KEY_OPENS[entry.key])); assert(KEYS.every(quest => quest.steps.length && quest.steps.every(step => step.act && step.zone || /^combine/.test(step.act)))); }
+
 console.log('Goals, exports and lockouts passed.');

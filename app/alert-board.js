@@ -95,7 +95,7 @@ export function mountBoard({ document = globalThis.document, api = globalThis.ey
         $('board-target').textContent = f ? `${f.active === false ? 'Last: ' : ''}${f.name}` : ''; $('board-dps').hidden = !f;
         if (f) {
             $('board-dps-total').textContent = f.dps.toLocaleString(); $('board-dps-label').textContent = 'DPS';
-            $('board-dps-parts').textContent = `${f.petDps ? `you ${f.youDps.toLocaleString()} · pet ${f.petDps.toLocaleString()} · ` : ''}${clock(f.duration * 1000)}`;
+            $('board-dps-parts').textContent = `${f.petDps ? `you ${f.youDps.toLocaleString()} · pet ${f.petDps.toLocaleString()}${f.petOwnDps ? ` (${f.petOwnDps.toLocaleString()} since it joined)` : ''} · ` : ''}${clock(f.duration * 1000)}`;
         }
         const columns = boardColumns(state, elapsed), pet = columns.pet;
         $('board-pet').innerHTML = pet ? `<div class="board-pet${pet.lost ? ' is-lost' : ''}"><span class="name">${escapeHtml(pet.name)}<small>${escapeHtml(pet.note)}</small></span><span class="value">${escapeHtml(pet.value)}</span></div>` : '';

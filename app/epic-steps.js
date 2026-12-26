@@ -162,6 +162,16 @@ export const EPICS = [
 ];
 
 export const KEYS = [
+    quest('key-nektropos', 'Nektropos Castle: Be Our Guest', 'Hate,_Betrayal,_and_Trust', ['Be Our Guest'], true, [
+        ['kill', 'Corrupted Kedgespawn', 'Lake Nerius', 'Ancient Signet Ring of House Everling'], ['give', 'Retainer Ozval', 'Lake Nerius', '', ['Ancient Signet Ring of House Everling']],
+        ['hail, then say “Ozval sent me” to', 'Merchant Tyslin', 'Northern Felwithe', 'Peerless Sapphire'], ['hail, then say “Ozval sent me” to', 'Rylin Coil', "Ak'Anon", 'Exquisite Gem Setter'],
+        ['give', 'Retainer Ozval', 'Lake Nerius', '', ['Peerless Sapphire', 'Exquisite Gem Setter']], ['hail, then say “swear” to', 'High Priestess of Ulkorruuk', 'Plane of Hate', 'Blessing of the Betrayer'],
+        ['give', 'Retainer Ozval', 'Lake Nerius', '', ['Blessing of the Betrayer']]], 'Level 46 and up, so finish it before you reincarnate. Talk to Retainer Ozval first. Use the normal Plane of Hate, not a raid, and do not hide or sneak when you talk to the High Priestess. You hand in the signet ring, so do not plan on wearing that one.'),
+    quest('key-charasis', 'Howling Stones: Key to Charasis', 'Key_to_Charasis_Quest', ['Key to Charasis'], true, [
+        ['kill', 'Xalgoz', 'Kaesora', 'Xalgozian Fang'], ['kill', 'Chancellor of Di`zok', LOIO, 'Green Jade Chokidai Prod'],
+        ['give', 'Dugroz', 'Swamp of No Hope', 'Key to Charasis', ['Xalgozian Fang', 'Green Jade Chokidai Prod']]], 'Level 40 and up. The green prod is the one to hand in. Give both to Dugroz, not to his pet beside him. In The Overthere, hold the key on your cursor and click the red sphere.'),
+    quest('key-hole', 'The Hole: Hole Key', 'Hole_Key', ['Hole Key'], true, [['buy from', 'Rallia Hapera', 'Paineel', 'Hole Key']], 'About 105 platinum, and Heretics must be at least apprehensive toward you. The wiki lists ways to raise that.'),
+    quest('key-paineel', 'Paineel: Bone Crafted Key', 'Bone_Crafted_Key', ['Bone Crafted Key'], true, [['say “need” to one of the skeleton guards', '', 'Paineel', 'Bone Crafted Key']], 'Free once Heretics are at least amiable toward you. Click the rock at the lift with the key on your cursor.'),
     quest('key-sebilis', 'Old Sebilis: Trakanon Idol', 'Sebilis_and_Veeshan%27s_Peak_Key_Quest', ['Trakanon Idol'], true, [
         ['kill', 'a froglok forager', "Trakanon's Teeth", 'Medallion of the Kunzar'], ['kill', 'a froglok hunter', "Trakanon's Teeth", 'Medallion of the Nathsar'],
         ['give', 'Emperor Ganak', "Trakanon's Teeth", 'Trakanon Idol', ['Medallion of the Kunzar', 'Medallion of the Nathsar']]], 'Level 25 and up. The two frogloks spawn one after the other.'),

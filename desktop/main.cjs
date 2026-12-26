@@ -279,6 +279,8 @@ function getAppUpdater() {
         isPackaged:app.isPackaged,
         linuxPackage:process.env.APPIMAGE ? 'AppImage' : 'deb',
         onDiagnostic:(event, details) => appLog.record(event, details),
+        // A custom build never runs the original's installer: it would replace the added features.
+        customBuild:true,
         launchInstaller:target => process.platform === 'linux' ? shell.openPath(path.dirname(target))
             : launchSilentNsisInstaller(target, { installDirectory:path.dirname(process.execPath) }),
         onInstallerLaunched:() => app.quit()

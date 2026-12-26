@@ -8,6 +8,7 @@ import { goalKey } from './goal-key.js';
 import { CLASS_QUESTS, questsFor } from './class-quests.js';
 import { className, inventoryPlaces, pageClasses, pagesDone, parseCollections, pieceDrops, pieceState, pieceTargets } from './collections.js';
 import { skyTest } from './sky-tests.js';
+import { KEY_OPENS } from './zone-keys.js';
 export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export const QUESTS = [...EPICS, ...KEYS];
@@ -24,6 +25,18 @@ export function questDone(quest, exports) {
     if (quest.reward.some(name => exports.owned.has(goalKey(name)))) return true;
     const names = quest.reward.map(goalKey), found = exports.list.find(entry => (entry.name === `${quest.id} Epic 1.0` || names.includes(goalKey(entry.name))));
     return found?.completed === true;
+}
+// The game's own list of keys, from the achievements export. It repeats them per expansion.
+export function keyRows(exports) {
+    const rows = new Map();
+    for (const entry of exports.list) if (/(?:^|: )Keys$/.test(entry.category) && !rows.has(entry.name)) rows.set(entry.name, { name:entry.name, opens:KEY_OPENS[entry.name] || '', done:entry.completed === true, parts:entry.objectives.map(goal => ({ text:goal.text, done:goal.completed || entry.completed === true })), quest:KEYS.find(quest => quest.reward.some(name => goalKey(name) === goalKey(entry.name))) || null });
+    return [...rows.values()];
+}
+// true or false once the export says so, null while that is not known.
+export function haveKey(exports, name) {
+    const key = goalKey(name), row = exports.list.find(entry => goalKey(entry.name) === key), quest = KEYS.find(entry => entry.reward.some(reward => goalKey(reward) === key));
+    if (row?.completed || [name, ...(quest?.reward || [])].some(item => exports.owned.has(goalKey(item)))) return true;
+    return row ? false : null;
 }
 // Which steps are done: ticked by hand, in your bags, looted, or needed for a later step that is done.
 export function questProgress(quest, { exports, looted = new Set(), offered = new Set(), manual = {} }) {
@@ -136,7 +149,18 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     const panes = {
         collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
-        keys: () => KEYS.map(questHtml).join(''),
+        keys() {
+            const rows = keyRows(exports), left = rows.filter(row => !row.done), known = new Set(rows.map(row => row.quest?.id).filter(Boolean));
+            const fold = (id, title, state, body) => `<details class="goal-quest" data-goal-zone="${esc(id)}"${openZones.has(id) ? ' open' : ''}><summary>${title} ${state}</summary>${body}</details>`;
+            const row = entry => { const progress = entry.quest ? progressOf(entry.quest) : null, title = `${esc(entry.name)}${entry.opens ? ` <span class="gear-place">${esc(entry.opens)}</span>` : ''}`, count = entry.parts.filter(part => part.done).length;
+                if (entry.done) return `<li class="is-done"><span>✓ ${esc(entry.name)}</span><span class="gear-place">${esc(entry.opens)}</span></li>`;
+                return fold(`key|${entry.name}`, title, progress ? bar(progress.count, progress.total) : entry.parts.length > 1 ? bar(count, entry.parts.length) : '', entry.quest ? questHtml(entry.quest)
+                    : list(entry.parts.map(part => { const drops = part.done ? [] : pieceDrops({ name:part.text }, lookup); return `<li class="${part.done ? 'is-done' : ''}"><span>${part.done ? '✓ ' : ''}${esc(part.text)}</span><span>${drops.length ? dropList(drops) : ''}</span></li>`; }))); };
+            const others = KEYS.filter(quest => !known.has(quest.id) && !questDone(quest, exports));
+            return `${rows.length ? `<p class="gear-note">Every key the game keeps track of. ${rows.length - left.length} of ${rows.length} done as of your ${esc(new Date(exports.achievementsAt).toLocaleDateString())} export. A key can stay open here until you use it once.</p>${left.map(row).join('')}` : needExport('your keys')}
+                ${others.length ? `${rows.length ? '' : '<p class="gear-note">The keys Zomm has steps for:</p>'}${others.map(quest => fold(quest.id, esc(quest.title), bar(progressOf(quest).count, quest.steps.length), questHtml(quest))).join('')}` : ''}
+                ${rows.length > left.length ? `<section class="gear-block"><h2>Done</h2>${list(rows.filter(entry => entry.done).map(row))}</section>` : ''}`;
+        },
         races() { const rows = raceRows(exports, journal?.factions); return rows.length ? `<p class="gear-note">${rows.filter(row => row.completed).length} of ${rows.length} unlocked as of your ${esc(new Date(exports.achievementsAt).toLocaleDateString())} export. Each faction has to reach its maximum. Points are what your log shows you earned.</p>${list(rows.sort((a, b) => Number(a.completed) - Number(b.completed)).map(row => `<li class="goal-race${row.completed ? ' is-done' : ''}"><b>${row.completed ? '✓ ' : ''}${esc(row.name)}</b><span>${row.needs.map(need => `${need.done ? '✓ ' : ''}${esc(need.text)}${need.points !== null && !need.done ? ` <b class="${need.points < 0 ? 'is-loss' : 'is-gain'}">${need.points > 0 ? '+' : ''}${need.points}</b>${need.helps.length ? ` (${need.helps.map(entry => `${esc(entry.name)} +${entry.points}`).join(', ')})` : ''}` : ''}`).join('<br>')}</span></li>`))}` : needExport('race unlocks'); },
         named() { const rows = killLists(exports, 'Hunter', journal?.kills); return rows.length ? `<p class="gear-note">The game’s Hunter achievements: every named mob in a zone. Your zone is first, then the ones you have started.</p>${zoneList(rows)}` : needExport('named kills'); },
         raids() { const rows = killLists(exports, 'Conqueror', journal?.kills), locks = (journal?.lockouts || []).filter(row => row.until > now()); return rows.length ? `<p class="gear-note">Lockouts come from the game’s own replay timer messages. Type /dzListTimers in game to refresh them.</p>${locks.length ? list(locks.sort((a, b) => a.until - b.until).map(row => `<li><b>${esc(row.name)}</b><span class="gear-change">open again in ${span(row.until - now())}</span></li>`)) : '<p class="gear-note">No lockouts running that your log knows of.</p>'}${zoneList(rows, (entry, row) => { const lock = lockoutFor(entry.name, row.zone, journal?.lockouts, now()), tiers = Object.entries(entry.tiers).map(([name, at]) => `${esc(name)} ${new Date(at).toLocaleDateString()}`); return [entry.last && `last kill ${new Date(entry.last).toLocaleDateString()}`, tiers.length && `tiers: ${tiers.join(', ')}`, lock && `locked ${span(lock.until - now())}`].filter(Boolean).join(' · '); })}` : needExport('raid bosses'); }
@@ -161,6 +185,7 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     return { show() { visible = true; shape = ''; render(); void refresh(); clockId ||= every(() => void refresh(), 15000); }, hide() { visible = false; stopEvery(clockId); clockId = null; }, refresh, render,
         // The quest a mob is needed for right now, or null.
         target(name, zone) { const key = goalKey(name); return key ? targets.find(entry => entry.key === key && sameZone(entry.zone, zone)) || null : null; }, retarget,
+        haveKey:name => loaded ? haveKey(exports, name) : null,
         // The collection page this item is still missing from, or null.
         piece(name) { return wantedPieces.get(goalKey(name)) || null; },
         // A piece just looted. Says what to announce, once, and stops asking for it.

@@ -31,6 +31,10 @@ const before = crits.snapshot().fight.hits, isPet = name => name === 'A test wol
 assert.equal(crits.consume(line('A test wolf bites a dummy for 40 points of damage. (Critical)'), t, { isPet }), true); assert.equal(crits.consume(line('A stranger bites a dummy for 40 points of damage. (Critical)'), t, { isPet }), false);
 assert.deepEqual(crits.snapshot().pets, { count:1, total:40, best:40 }); assert.equal(crits.snapshot().fight.hits, before);
 crits.set('pets', false); assert.equal(crits.snapshot().pets, null); crits.set('pets', true);
+// Every crit has a row by default, newest first, and the big ones stand out. The older view is a setting away.
+{ const every = crits.snapshot().all; assert.deepEqual(every.map(row => [row.amount, row.big]), [[700, true], [300, true], [300, true], [118, true], [101, false]]); const shown = renderCrits(crits.snapshot(), { now:t + 1000 }); assert.equal((shown.match(/class="crit-row/g) || []).length, 5); assert(shown.includes('is-big') && !shown.includes('Smaller:') && shown.includes('Pet: 1 crit'));
+  assert.equal((renderCrits(crits.snapshot(), { now:t + 600000 }).match(/is-old/g) || []).length, 5, 'older ones fade but stay'); const many = new CritTracker({ now:() => 0 }); for (let i = 0; i < 60; i++) many.consume(line('You kick a dummy for 9 points of damage. (Critical)'), t); assert.equal(many.snapshot().all.length, 40); many.resetFight(); assert.equal(many.snapshot().all.length, 0); }
+crits.set('all', false); assert.equal(crits.snapshot().all, undefined);
 // Text, both views, escaping, fading.
 const text = renderCrits(crits.snapshot(), { now:t + 1000 }); assert(text.includes('New best') && text.includes('Smaller: Slash ×1') && text.includes('Pet: 1 crit') && text.includes('is-new'));
 assert(renderCrits(crits.snapshot(), { now:t + 1000, open:true }).includes('Avg crit')); assert.equal((renderCrits(crits.snapshot(), { now:t + 60000 }).match(/class="crit-row/g) || []).length, 1, 'only the last one stays, faded');

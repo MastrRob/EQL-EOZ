@@ -42,6 +42,9 @@ for (const [status, error] of [['available', 'SHA-256 verification failed.'], ['
     assert.equal(appUpdatePresentation(state(status, { error })).detail, error, 'Retryable failures remain visible without removing the retry action');
 }
 
+// A custom build only says there is a new original; nothing can be downloaded or installed.
+{ const custom = appUpdatePresentation(state('available'), { customBuild:true }); assert.deepEqual([custom.showBadge, custom.showDownload, custom.showInstall, custom.showLater], [true, false, false, true]); assert.match(custom.message, /custom build/); assert.equal(appUpdatePresentation(state('ready'), { customBuild:true }).showInstall, false); assert.equal(appUpdatePresentation(state('current'), { customBuild:true }).showBadge, false); }
+
 const browser = fixture(undefined);
 assert(browser.elements['check-app-update'].disabled);
 assert.match(browser.elements['app-update-status'].textContent, /Windows and Linux x64 desktop apps/);

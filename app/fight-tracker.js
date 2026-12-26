@@ -123,7 +123,7 @@ export class FightTracker {
         if (lead && key(fight.target) !== key(target)) { this.sequence += 1; fight.target = target; }
         if (who === 'you') fight.youAt = at;
         if (who === 'you' || who === 'you-passive') fight.you += finite(amount);
-        if (who === 'pet') fight.pet += finite(amount);
+        if (who === 'pet') { fight.pet += finite(amount); if (finite(amount) > 0) { fight.petFrom ??= at; fight.petTo = Math.max(fight.petTo || 0, at); } }
         // DPS is measured from the first to the last damage you or your pet did,
         // not from the first hit you took or the last swing that missed.
         if (who !== 'none' && finite(amount) > 0) { fight.damageFrom ??= at; fight.damageTo = Math.max(fight.damageTo || 0, at); }
@@ -145,6 +145,9 @@ export class FightTracker {
         const fight = this.fight;
         const active = Boolean(fight && fight.target && !fight.ended && at - fight.lastAt <= QUIET_MS);
         const recent = Boolean(fight && fight.target && at - fight.lastAt <= 30000);
+        // A pet often joins seconds after your first hit, so its share of the whole fight reads low. This is what it
+        // does once it is in, given only when it came late enough to matter.
+        const late = fight?.pet > 0 ? fight.petFrom - (fight.damageFrom ?? fight.petFrom) : 0, petSeconds = fight?.pet > 0 ? (fight.petTo - fight.petFrom) / 1000 : 0;
         const seconds = fight ? Math.max(1, ((fight.damageTo ?? fight.lastAt) - (fight.damageFrom ?? fight.startedAt)) / 1000) : 0;
         return {
             pet:this.pet ? text(this.pet.name, 80) : '',
@@ -153,7 +156,8 @@ export class FightTracker {
             last:fight?.target && fight.you + fight.pet > 0 ? { target:text(fight.target), totalDps:Math.round((fight.you + fight.pet) / seconds) } : null,
             fight:recent ? { target:text(fight.target), active, seconds:Math.round(seconds),
                 you:Math.round(fight.you), pet:Math.round(fight.pet),
-                youDps:Math.round(fight.you / seconds), petDps:Math.round(fight.pet / seconds), totalDps:Math.round((fight.you + fight.pet) / seconds) } : null
+                youDps:Math.round(fight.you / seconds), petDps:Math.round(fight.pet / seconds), totalDps:Math.round((fight.you + fight.pet) / seconds),
+                ...(late >= 2000 && petSeconds >= 4 ? { petOwnDps:Math.round(fight.pet / petSeconds), petLate:Math.round(late / 1000) } : {}) } : null
         };
     }
 }

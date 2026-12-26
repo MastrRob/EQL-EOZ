@@ -290,7 +290,7 @@ async function assertNormalDirectoryAncestors(directory) {
 }
 
 class AppUpdater {
-    constructor({ version, cacheDirectory, releaseAuthority = null, isPackaged = false, platform = process.platform, arch = process.arch, linuxPackage = 'AppImage', fetchImpl = globalThis.fetch,
+    constructor({ version, cacheDirectory, releaseAuthority = null, isPackaged = false, customBuild = false, platform = process.platform, arch = process.arch, linuxPackage = 'AppImage', fetchImpl = globalThis.fetch,
         launchInstaller = async () => 'No installer launcher configured.', onInstallerLaunched = () => {}, onDiagnostic = () => {},
         now = () => new Date(), metadataTimeoutMs = METADATA_TIMEOUT_MS, downloadTimeoutMs = DOWNLOAD_TIMEOUT_MS }) {
         parseVersion(version);
@@ -300,6 +300,7 @@ class AppUpdater {
         this.artifact = updateArtifact({ platform, arch, linuxPackage });
         this.target = { platform, arch, linuxPackage };
         this.supported = Boolean(isPackaged && this.artifact);
+        this.customBuild = customBuild === true;
         this.manualInstall = platform === 'linux';
         this.fetch = fetchImpl;
         this.launchInstaller = launchInstaller;
@@ -497,6 +498,7 @@ class AppUpdater {
     }
 
     async download() {
+        if (this.customBuild) return this.snapshot();
         await this.initialize();
         if (!this.supported || this.active || !this.release || this.state.status === 'ready') return this.snapshot();
         const operation = this.begin('download', this.downloadTimeoutMs);
@@ -553,6 +555,7 @@ class AppUpdater {
     }
 
     async install() {
+        if (this.customBuild) return this.snapshot();
         await this.initialize();
         if (!this.supported || this.active || !this.pending || this.state.status !== 'ready') return this.snapshot();
         const operation = this.begin('install', this.downloadTimeoutMs);

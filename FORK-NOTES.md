@@ -263,6 +263,10 @@ the new upstream release and rebuild to keep the features.
 
 ## Gear for every level (Gear screen)
 
+- **For my pet:** same picker with `petRules`. Slots are 4 plus MAG 3, BST 3, NEC 2, ENC/DRU/SHM 1; a pet wears what WAR, its second
+  class (`PETS`) and yours can. Weapons count by ratio only (fixed swing speed), haste up to 70%. The game's export has no pet gear,
+  so what it wears is listed by hand, per character.
+- **Locked zones:** `app/zone-keys.js` says which zones need a key. Gear marks them, or leaves them out with "Only zones I can enter".
 - `app/gear-path.js` picks the best piece per slot at every level for any class mix. Two ways to get gear: "before I reset"
   (mobs up to your level now) or "on the way up" (mobs up to the level you are at). Saved in `eye-of-zomm-gear-path-v1`.
 - About a dozen of 7,000 pieces list a level limit on the wiki, so mob level is what separates the levels.
@@ -272,3 +276,15 @@ the new upstream release and rebuild to keep the features.
 - Mobs listed far below the rest of their zone count as the low end of that zone (`mobLevels`).
 - Pieces with no mob and level on the wiki (quests, crafted, vendors) are left out and counted on the page.
 - Undo: branch `backup-pre-gear-path`.
+
+## Keys, update notice, map and meter (on top of 1.1.14)
+
+- **Keys** (Goals): the list is the game's own ("General: Keys" in the achievements export), so new keys show by themselves. Steps
+  for Nektropos Castle, Howling Stones, The Hole and Paineel are in `app/epic-steps.js`.
+- **Update notice:** `customBuild` in `app-update-ui.js` and `app-updater.cjs`. A new original version is announced, never
+  downloaded or installed.
+- **Map:** a line at your height that can only be reached by way of another level stays dark (`lineStrength`). Mobs whose wiki spot is
+  outside every room say "place unsure"; they are not hidden, since some maps lack a room (Trakanon's).
+- **Meter:** `petOwnDps` is the pet's rate from its first hit, shown when it joined two seconds or more after you. Totals did not change.
+- **Crits:** every crit has a row, big ones brighter. The old view is Settings → "Show every crit" off.
+- Undo: branch `backup-pre-1.1.14`.

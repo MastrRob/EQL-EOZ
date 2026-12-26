@@ -1,7 +1,9 @@
 const ACTIVE = new Set(['checking', 'downloading', 'installing']);
 const OFFER = new Set(['available', 'downloading', 'ready', 'installing']);
 
-export function appUpdatePresentation(state = {}) {
+// This is a custom build: the author's installer would bring back the original app without the added features,
+// so the custom build only says that the original has a new version.
+export function appUpdatePresentation(state = {}, { customBuild = false } = {}) {
     const status = state.status || 'idle';
     const version = state.availableVersion ? `v${state.availableVersion}` : '';
     const supported = state.supported === true;
@@ -21,6 +23,11 @@ export function appUpdatePresentation(state = {}) {
     const total = finiteBytes(state.totalBytes);
     const downloaded = finiteBytes(state.downloadedBytes);
     const percent = total ? Math.min(100, Math.floor(downloaded / total * 100)) : null;
+    if (customBuild) {
+        const newer = supported && ['available', 'ready', 'downloading', 'installing'].includes(status);
+        return { status, supported, version, message:newer ? `The original Eye of Zomm has a new version, ${version}. This is a custom build, so it is not installed from here.` : status === 'current' ? 'This custom build is based on the newest original version.' : !supported ? labels.unsupported : labels[status] || labels.unavailable,
+            detail:'', installLabel:'', installingLabel:'', showDownload:false, showInstall:false, showCancel:false, showProgress:false, showLater:newer, showBadge:newer, badge:'New original version', checkDisabled:!supported || status === 'checking', percent:null, progress:'' };
+    }
     return {
         status, supported,
         message:!supported ? labels.unsupported : (labels[status] || labels.unavailable),
@@ -43,7 +50,7 @@ export function appUpdatePresentation(state = {}) {
 
 // Verification and the silent installer remain in the native updater. A new
 // requested Windows download starts a cancellable five-second restart countdown.
-export function mountAppUpdates({ document = globalThis.document, bridge = globalThis.eyeOfZommUpdates,
+export function mountAppUpdates({ customBuild = false, document = globalThis.document, bridge = globalThis.eyeOfZommUpdates,
     openSettings = () => {}, setTimeout = globalThis.setTimeout, clearTimeout = globalThis.clearTimeout,
     now = Date.now } = {}) {
     const ids = ['app-update-status', 'app-update-detail', 'app-update-progress', 'app-update-progress-label',
@@ -68,9 +75,9 @@ export function mountAppUpdates({ document = globalThis.document, bridge = globa
         if (elements[id].textContent !== value) elements[id].textContent = value;
     };
     function render() {
-        const view = appUpdatePresentation(current);
+        const view = appUpdatePresentation(current, { customBuild });
         const countdown=restartDeadline?`Restarting in ${Math.max(1,Math.ceil((restartDeadline-now())/1000))}`:'';
-        text('app-update-status', countdown?`${countdown} to install Eye of Zomm ${view.version}.`:view.message + (deferredVersion === current.availableVersion && view.showLater ? ' You can return using Update Available in the header.' : ''));
+        text('app-update-status', countdown?`${countdown} to install Eye of Zomm ${view.version}.`:view.message + (deferredVersion === current.availableVersion && view.showLater ? (customBuild ? '' : ' You can return using Update Available in the header.') : ''));
         text('app-update-detail', view.detail);
         elements['app-update-detail'].hidden = !view.detail;
         for (const [id, shown] of [
@@ -97,9 +104,10 @@ export function mountAppUpdates({ document = globalThis.document, bridge = globa
         elements['app-update-notes'].hidden = !notes;
         if (notes) elements['app-update-notes'].href = current.releaseUrl;
         else elements['app-update-notes'].removeAttribute('href');
-        elements['app-update-badge'].hidden = !view.showBadge;
+        elements['app-update-badge'].hidden = !view.showBadge || (customBuild && deferredVersion === current.availableVersion);
         text('app-update-badge', countdown||view.badge);
         elements['app-update-badge'].title = `${view.message} Open Application updates in Settings.`;
+        if (customBuild) elements['app-update-startup-download'].closest?.('label')?.setAttribute('hidden', '');
     }
     function cancelRestart(){clearTimeout(restartTimer);restartTimer=null;restartDeadline=0;requestedDownload=false;}
     function maybeRestart(previous) {
@@ -137,7 +145,7 @@ export function mountAppUpdates({ document = globalThis.document, bridge = globa
         } finally { schedule(); }
     }
     async function invoke(name, value) {
-        if (disposed || !bridge?.[name] || (action && name !== 'cancel')) return;
+        if (disposed || !bridge?.[name] || (action && name !== 'cancel') || (customBuild && name !== 'check')) return;
         const owner = ++generation;
         action = name;
         if (name==='download') {requestedDownload=true;deferredVersion=null;}

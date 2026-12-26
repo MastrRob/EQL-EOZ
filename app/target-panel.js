@@ -35,8 +35,8 @@ function lootRows(target, limit) {
         + (!target.compared ? '<div class="target-hint">Import your inventory (Character) to see upgrades.</div>' : '');
 }
 function bars(rows) {
-    const total = rows.reduce((sum, row) => sum + row.value, 0);
-    return rows.filter(row => row.value > 0).sort((a, b) => b.value - a.value).map(row => `<div class="target-bar" style="--share:${(row.value / total * 100).toFixed(1)}%"><span>${escapeHtml(row.name)}</span><strong>${count(row.value)}</strong></div>`).join('');
+    const total = rows.reduce((sum, row) => sum + row.value, 0), several = rows.filter(row => row.value > 0).length > 1;
+    return rows.filter(row => row.value > 0).sort((a, b) => b.value - a.value).map(row => `<div class="target-bar" style="--share:${(row.value / total * 100).toFixed(1)}%"><span>${escapeHtml(row.name)}${several ? ` <small>${Math.round(row.value / total * 100)}%${row.note ? ` · ${escapeHtml(row.note)}` : ''}</small>` : ''}</span><strong>${count(row.value)}</strong></div>`).join('');
 }
 function footer(zone) {
     return `<div class="target-foot"><button type="button" data-target-toggle="intel" title="Show or hide Zone &amp; loot">${escapeHtml(zone || 'Zone')} mobs ▾</button><button type="button" data-target-toggle="parse" title="Show or hide the full Parse">Full parse ▾</button></div>`;
@@ -52,7 +52,7 @@ export function renderTarget(session = {}, { now = Date.now(), limit = 4 } = {})
         const pet = session.fight.pet || 'Your pet';
         return `<div class="target-name">${escapeHtml(fight.target)}</div><div class="target-sub">${escapeHtml(kind.replace(/^ · /, ''))}</div>
             <div class="target-dps"><strong>${count(fight.totalDps)}</strong><span>DPS<br>${clock(number(fight.seconds) * 1000)}</span></div>
-            ${bars([{ name:'You', value:number(fight.youDps) }, { name:`${pet} (pet)`, value:number(fight.petDps) }])}${lootRows(target, limit)}${foot}`;
+            ${bars([{ name:'You', value:number(fight.youDps) }, { name:`${pet} (pet)`, value:number(fight.petDps), note:fight.petOwnDps ? `${count(fight.petOwnDps)} once in` : '' }])}${lootRows(target, limit)}${foot}`;
     }
     const stats = session.stats, last = session.fight?.last, recent = (session.timers?.recent || []).slice(-3).reverse();
     const cells = stats?.active ? [['XP per hour', `${stats.xpPerHour}%`], [stats.toLevelKnown ? 'to level' : 'per level', `${stats.toLevelKnown ? '' : '~'}${level(stats.toLevelMinutes)}`], ['kills per hour', count(stats.killsPerHour)], ['coin per hour', coin(stats.coinPerHour)]] : [];

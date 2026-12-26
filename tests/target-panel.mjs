@@ -22,7 +22,7 @@ const fight = { target:'Lord <Glorb>', active:true, seconds:54, youDps:79, petDp
 const target = { name:'Lord <Glorb>', found:true, compared:true, level:57, named:true, known:4, spellLabel:'Level 54 Spells', drops:[{ name:'Glorb Ring', verdict:'upgrade', gain:'+8 AC', loss:'' }, { name:'Glorb Mask', verdict:'skip', gain:'', loss:'−8 WIS' }] };
 const html = renderTarget({ zone:'Test Zone', fight:{ pet:'a gnoll pup', fight }, target });
 assert(html.includes('Lord &lt;Glorb&gt;') && !html.includes('<Glorb>')); assert.match(html, /Level 57 named/); assert.match(html, /<strong>247<\/strong>/);
-assert(html.indexOf('a gnoll pup (pet)') < html.indexOf('>You<'), 'Biggest first'); assert.match(html, /is-upgrade">Upgrade/); assert(!html.includes('Glorb Mask')); assert.match(html, /\+3 you would skip/); assert.match(html, /Level 54 Spells/);
+assert(html.indexOf('a gnoll pup (pet)') < html.indexOf('>You '), 'Biggest first'); assert.match(html, /is-upgrade">Upgrade/); assert(!html.includes('Glorb Mask')); assert.match(html, /\+3 you would skip/); assert.match(html, /Level 54 Spells/);
 assert.match(renderTarget({ fight:{ fight }, target:{ ...target, drops:[target.drops[1]], known:1 } }), /No drops you need/);
 assert.match(renderTarget({ fight:{ fight }, target:{ ...target, compared:false, drops:[{ name:'Glorb Ring', verdict:'', slots:'FINGER' }] } }), /FINGER[\s\S]*Import your inventory/);
 assert(!renderTarget({ fight:{ fight }, target:{ ...target, name:'someone else' } }).includes('Glorb Ring'), 'Never the last mob\'s drops');
@@ -94,4 +94,9 @@ assert(!itemCardMarkup({ item:{ name:'Glorb Ring' } }).includes('Compared'), 'No
     cursor = { x:900, y:90 }; tick(); assert(!win.visible && tick === null, 'Gone when the mouse leaves the panel');
     host.show(null, owner); host.dispose();
 }
+// A pet that joins late also shows what it does once it is in.
+{ let at = 0; const late = new FightTracker({ now:() => at }), mine = (amount, when) => { at = when; late.consumeEvent({ type:'damage', victim:'a test rat', amount, kind:'melee' }, when); }, bite = (amount, when) => { at = when; late.consumeEvent({ type:'combatant-damage', actor:'a test wolf', target:'a test rat', amount, kind:'melee' }, when); };
+  late.pet = { name:'a test wolf', spell:'', at:0, kind:'charmed' }; mine(100, 1000); for (let n = 0; n <= 5; n++) bite(100, 11000 - 5000 + n * 1000); mine(100, 11000); const seen = late.snapshot(at).fight; assert.deepEqual([seen.youDps, seen.petDps, seen.petOwnDps, seen.petLate], [20, 60, 120, 5]);
+  assert.match(renderTarget({ fight:late.snapshot(at) }), /75% · 120 once in/); const early = new FightTracker({ now:() => at }); early.pet = late.pet; early.consumeEvent({ type:'combatant-damage', actor:'a test wolf', target:'a test rat', amount:50, kind:'melee' }, 1000); assert.equal('petOwnDps' in early.snapshot(1000).fight, false); }
+
 console.log('Current target: verdicts, drops, session, duplicate charm timer, game position and the alert banner passed.');

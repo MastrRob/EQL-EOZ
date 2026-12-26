@@ -33,7 +33,7 @@ const NEXT = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.42], [1, -1
 
 // The height of the ground everywhere it leads from where you stand. x and y are map coordinates.
 export function followFloor(grid, player) {
-    const { width, height, cells, size } = grid, ground = new Float32Array(width * height).fill(NaN), cost = new Float32Array(width * height).fill(Infinity), done = new Uint8Array(width * height), start = cellAt(grid, player.x, player.y);
+    const { width, height, cells, size } = grid, ground = new Float32Array(width * height).fill(NaN), cost = new Float32Array(width * height).fill(Infinity), done = new Uint8Array(width * height), left = new Uint8Array(width * height), start = cellAt(grid, player.x, player.y);
     if (start < 0 || !Number.isFinite(player.z)) return null;
     // Your position is a few units above your feet: stand on the nearest line at or below it, if one is close.
     const below = z => z <= player.z + 2 ? player.z - z : (z - player.z) * 2.5; let feet = player.z - 3, best = 14; const sx = start % width, sy = (start - sx) / width;
@@ -47,10 +47,10 @@ export function followFloor(grid, player) {
             const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue; const to = ny * width + nx; if (done[to]) continue;
             let next = z, off = Infinity; for (const value of cells[to] || []) if (Math.abs(value - z) < off) { off = Math.abs(value - z); next = value; }
             const open = off > reach, price = cost[at] + far * (!open ? 1 : cells[to] ? ACROSS : EMPTY) + (open ? 0 : off / size * 2); if (price >= cost[to]) continue;
-            cost[to] = price; ground[to] = open ? z : next; push([price, to]);
+            cost[to] = price; ground[to] = open ? z : next; left[to] = left[at] || Math.abs(ground[to] - feet) >= OTHER_LEVEL ? 1 : 0; push([price, to]);
         }
     }
-    return { grid, ground, feet, at:start };
+    return { grid, ground, feet, left, at:start };
 }
 // 1 on your floor, 0 on another, in between while it leads up or down.
 export function onFloorAmount(floor, x, y, z) {
@@ -66,7 +66,20 @@ export function levelAmount(floor, z) {
 }
 // The height a spot is reached at, for names whose own height is not known.
 export const groundAt = (floor, x, y) => { const at = floor ? cellAt(floor.grid, x, y) : -1; return at < 0 ? NaN : floor.ground[at]; };
-export const lineStrength = (floor, line) => lineOnFloor(floor, line) * Math.max(levelAmount(floor, line[2]), levelAmount(floor, line[5]));
+// In a dungeon, a ceiling far below can peak at your own height. A line there is only bright if you can get to
+// it without going down or up a whole level first.
+const onYourLevel = (floor, x, y) => { const at = floor?.grid.indoor ? cellAt(floor.grid, x, y) : -1; return at < 0 || !floor.left[at]; };
+export function lineStrength(floor, line) {
+    const level = Math.max(levelAmount(floor, line[2]), levelAmount(floor, line[5]));
+    return lineOnFloor(floor, line) * (onYourLevel(floor, line[0], line[1]) || onYourLevel(floor, line[3], line[4]) ? level : Math.min(level, OTHER_LEVEL_AMOUNT));
+}
+// Whether the map has any lines near a spot. The wiki has a few mobs at places outside every room.
+export function onTheMap(grid, x, y, reach = 60) {
+    if (!grid?.indoor) return true;
+    const cx = Math.floor((x - grid.x0) / grid.size), cy = Math.floor((y - grid.y0) / grid.size), far = Math.ceil(reach / grid.size);
+    for (let dy = -far; dy <= far; dy++) for (let dx = -far; dx <= far; dx++) { const nx = cx + dx, ny = cy + dy; if (nx >= 0 && ny >= 0 && nx < grid.width && ny < grid.height && grid.cells[ny * grid.width + nx]) return true; }
+    return false;
+}
 // How much of a line's color is left at each strength, from another floor (nearly black) to yours.
 export const FLOOR_SHADES = [.12, .22, .38, .64, 1];
 export const shadeLine = (color, strength) => color.map(value => Math.round(value * FLOOR_SHADES[strength]));

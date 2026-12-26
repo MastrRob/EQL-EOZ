@@ -1,6 +1,6 @@
 // Gear for every level. Every item and mob here is made up.
 import assert from 'node:assert/strict';
-import { gearChoices, gearPath, itemLimits, mobLevels, pathBySlot, shoppingList, shortStats, statPoints, whereFrom } from '../app/gear-path.js';
+import { PETS, gearChoices, gearPath, itemLimits, petClasses, petRules, petSlots, petsFor, mobLevels, pathBySlot, shoppingList, shortStats, statPoints, whereFrom } from '../app/gear-path.js';
 const item = (name, slots, stats, sources = [], extra = {}) => ({ name, slots, classes:['ALL'], stats, displayLines:['MAGIC ITEM'], dropSources:sources.map(([mob, zone, level, raid]) => ({ name:mob, zone, level, raidInstance:raid === true })), ...extra });
 const run = (items, { owned, classes = ['WAR'], tier = 0, ...options } = {}) => { const made = gearChoices({ items, owned, classes, tier, scale:(entry, at) => ({ ...entry.stats, ...(at ? { HP:(entry.stats.HP || 0) + at } : {}) }), sourceLevel:source => source.level, isRaid:source => source.raidInstance }); return { ...made, levels:gearPath(made.choices, { classes, ...options }) }; };
 const at = (levels, level, slot) => (levels[level - 1].set[slot] || []).map(row => row.choice.name);
@@ -45,4 +45,16 @@ const bosses = mobLevels([{ name:'boss', zone:'Lair', avgLevel:55, raid:true }, 
 for (const code of ['WAR','CLR','PAL','RNG','SHD','DRU','MNK','BRD','ROG','SHM','NEC','WIZ','MAG','ENC','BST','BER']) for (const focus of ['even', 'tank', 'melee', 'caster']) assert.equal(at(run(caps, { classes:[code], focus }).levels, 30, 'head')[0], 'Good Cap', code);
 assert.equal(run(caps, { classes:[] }).choices.length, 0); assert.equal(at(run([{ ...ring, classes:['WAR'] }], { classes:['ENC'] }).levels, 5, 'finger').length, 0);
 assert.equal(shortStats({ stats:{ DMG:8, DELAY:24, HP:5 } }), '8/24, 5 HP'); assert.deepEqual(whereFrom({ sources:[{ level:9, zone:'x' }] }, { level:5 }).length, 1);
+// Pets: slots by class, what they can wear, only the best few pieces, and a fixed swing speed.
+assert.deepEqual([['WAR'], ['WAR', 'DRU', 'ENC'], ['MAG', 'BST', 'NEC'], ['SHD']].map(petSlots), [4, 6, 12, 4]); assert.deepEqual(petsFor(['WAR']).map(pet => pet.id), ['charm']); assert.equal(petsFor(['MAG']).length, 5);
+assert.deepEqual(petClasses(['DRU', 'ENC'], PETS[0]), ['DRU', 'ENC', 'WAR', 'PAL']); assert(PETS.every(pet => petClasses([], pet).includes('WAR')));
+const petItems = [...['HEAD', 'ARMS', 'LEGS', 'FEET', 'HANDS', 'CHEST'].map((slot, index) => item(`Piece ${index}`, [slot], { AC:5 + index }, near)), item('Fast Stick', ['PRIMARY'], { DMG:6, DELAY:20 }, near), item('Slow Stick', ['PRIMARY'], { DMG:14, DELAY:40 }, near), item('Pet Cloak', ['BACK'], { HASTE:30 }, near), { ...item('Knight Helm', ['HEAD'], { AC:90 }, near), classes:['PAL'] }];
+const petRun = (options = {}, extra = {}) => { const { choices } = gearChoices({ items:petItems, classes:petClasses(['WAR'], extra.pet), scale:entry => entry.stats, sourceLevel:source => source.level, ...extra }); return gearPath(choices, { classes:['WAR'], rules:petRules(['WAR'], options) })[19].set; };
+const petSet = petRun(), petNames = Object.values(petSet).flat().map(row => row.choice.name); assert.equal(petNames.length, 4); assert.equal(petSet.primary[0].choice.name, 'Slow Stick', 'ratio decides, not speed'); assert(petNames.includes('Pet Cloak') && petNames.includes('Piece 5')); assert(!Object.values(petRun({ haste:false })).flat().some(row => row.choice.name === 'Pet Cloak'));
+assert.equal(petRun({}, { pet:PETS[0] }).head[0].choice.name, 'Knight Helm', 'a knightly pet wears what you cannot'); assert(!petNames.includes('Knight Helm'));
+const twoHand = petRules(['WAR']); assert(twoHand.weapon({ DMG:20, DELAY:40 }, 20, { twoHand:true }) > twoHand.weapon({ DMG:20, DELAY:40 }, 20, {}));
+// What you wear is not offered to the pet, and locked zones can be left out.
+const spare = gearChoices({ items:[ring], owned:new Map([['test ring', { copies:[{ tier:3, group:'equipment' }, { tier:1, group:'bank' }] }]]), classes:['WAR'], scale:entry => entry.stats, sourceLevel:() => 0, useCopy:copy => copy.group !== 'equipment' }); assert.deepEqual(spare.choices.map(choice => choice.tier), [1]);
+const shut = gearChoices({ items:caps, classes:['WAR'], scale:entry => entry.stats, sourceLevel:source => source.level, canEnter:zone => zone !== 'Test Keep' }); assert(!shut.choices.some(choice => choice.name === 'Good Cap')); assert.equal(shut.counts.noSource, 1, 'a locked drop is not a missing one');
+
 console.log('Gear path tests passed');

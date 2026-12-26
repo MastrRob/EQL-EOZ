@@ -49,6 +49,7 @@ import { mountSpellTimerSettings } from './spell-timer-settings.js';
 import { mountSpellbook } from './spellbook-view.js';
 import { describePlace, mountGearHelper, slotUpgrades, spareGear } from './gear-helper.js';
 import { mobLevels, mountGearPath } from './gear-path.js';
+import { ZONE_KEYS, zoneLock } from './zone-keys.js';
 import { mountLivePosition } from './live-position.js';
 import { MobWatch, Respawns, watchKey, dueText } from './mob-watch.js';
 import { mountJournal } from './journal-view.js';
@@ -1102,13 +1103,14 @@ function trackState(source, place) {
 }
 // Gear for every level: the whole catalog, your classes, and what you own.
 let gearPathLevels = null, gearPathLevelsFor = null;
+const profileCharacter = () => String(state().character || '').slice(0, 60);
 function gearPathData() {
     const plans = planning.plans, profile = effectiveProfile(state()), matched = plans.matched;
     if (!pack.items?.length || !pack.npcs?.length) return { ready:false, message:'Waiting for the item list. It needs the wiki data, so check that Zomm has finished downloading it.' };
     if (gearPathLevelsFor !== pack.npcs) { gearPathLevelsFor = pack.npcs; gearPathLevels = mobLevels(pack.npcs, { keyOf:npcNameKey, zoneOf:zoneKey, isRaid:raidVariant }); }
     const classes = (profile.classes.length ? profile.classes : plans.classes).filter(Boolean).slice(0, 3);
     return { ready:true, signature:[matched ? plans.scopeRevision : -1, matched ? plans.data.owned.size : 0, matched && plans.data.snapshot?.inventoryExport?.importedAt, classes.join('/'), profile.level, settings.era, pack.meta?.manifestVersion || pack.meta?.version || ''],
-        items:pack.items, classes, level:Number(profile.level) || 0, owned:matched ? plans.data.owned : new Map(), allowed:item => eraAllowed(item.era), scale:(item, tier) => scaledItemStats(item, tier), sourceLevel:gearPathLevels, isRaid:source => raidVariant(source) || gearPathLevels.raidOnly(source), zoneName:name => zoneRecord(name)?.name || name, stars:matched ? new Set(plans.get().stars) : null,
+        character:profileCharacter(), locks:ZONE_KEYS.map(entry => goals?.haveKey?.(entry.key) ?? null), items:pack.items, classes, level:Number(profile.level) || 0, owned:matched ? plans.data.owned : new Map(), allowed:item => eraAllowed(item.era), scale:(item, tier) => scaledItemStats(item, tier), sourceLevel:gearPathLevels, isRaid:source => raidVariant(source) || gearPathLevels.raidOnly(source), zoneName:name => zoneRecord(name)?.name || name, stars:matched ? new Set(plans.get().stars) : null,
         imported:matched && plans.data.snapshot?.inventoryExport?.importedAt ? `on ${new Date(plans.data.snapshot.inventoryExport.importedAt).toLocaleDateString()}` : 'earlier' };
 }
 // The Gear screen's data: what you own, and drops here and one zone away.
@@ -3360,7 +3362,7 @@ void loadGameSpellCatalog();
 const loadSpellBookForTimers = () => api('/api/spell-book').then(book => { overlaySession.setSpellBook?.(book); return Number(book?.count) || 0; }).catch(() => 0);
 void loadSpellBookForTimers().then(count => { if (!count) setTimeout(() => void loadSpellBookForTimers(), 90000); });
 const timerSettings = mountTimerSettings({ root:document.getElementById('timer-settings'), session:overlaySession, readLogTail:() => api('/api/log-tail'), getMe:() => { const s = state(); return { character:s.character || '', classes:effectiveProfile(s).classes }; } });
-const appUpdatesUi = mountAppUpdates({
+const appUpdatesUi = mountAppUpdates({ customBuild:true,
     openSettings:async () => {
         setView('settings');
         document.getElementById('check-app-update').focus();
@@ -3413,7 +3415,7 @@ gearHelper = mountGearHelper({ root:$('#gear-helper'), getData:gearHelperData, i
     openNpc:(name,raid) => { $('#npc-search').value = name; selectedNpcKey = intelIdentity({ name, zone:state().zone, raidInstance:raid }); setView('npcs'); },
     openItem:name => { $('#item-search').value = name; setView('items'); } });
 for (const jump of document.querySelectorAll('[data-gear-jump]')) jump.addEventListener('click', () => $(`#${jump.dataset.gearJump}`)?.scrollIntoView({ block:'start' }));
-gearPathView = mountGearPath({ root:$('#gear-path'), storage:preferences.storage, getData:gearPathData, place:describePlace, itemAttrs:itemHoverAttrs,
+gearPathView = mountGearPath({ lockOf:zone => zoneLock(zone, name => goals?.haveKey?.(name) ?? null), root:$('#gear-path'), storage:preferences.storage, getData:gearPathData, place:describePlace, itemAttrs:itemHoverAttrs,
     openItem:name => { $('#item-search').value = name; setView('items'); }, openNpc:name => { $('#npc-search').value = name; setView('npcs'); },
     onStar:key => { planning.plans.edit(plan => { plan.stars = plan.stars.includes(key) ? plan.stars.filter(old => old !== key) : [...plan.stars, key]; }); } });
 mountExaltPlanner({ root:$('#exalt-planner'), load:() => api('/api/exaltations'), getMe:() => effectiveProfile(state()), getItems:() => pack.items || [], allowed:item => eraAllowed(item.era), itemAttrs:itemHoverAttrs });

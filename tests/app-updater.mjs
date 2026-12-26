@@ -723,6 +723,14 @@ test('Linux main process reveals the verified package directory and never calls 
     }
 });
 
+test('a custom build announces a release but never downloads or installs it', async () => {
+    await withUpdater(async ({ updater, launches, quits, calls }) => {
+        assert.equal((await updater.check()).status, 'available'); const before = calls.length;
+        await updater.download(); await updater.install(); await updater.startup();
+        assert.equal(launches.length, 0); assert.equal(quits(), 0); assert(calls.slice(before).every(call => call.url === RELEASES_URL));
+    }, { customBuild:true });
+});
+
 let failures = 0;
 for (const { name, run } of tests) {
     try { await run(); console.log(`PASS application updater: ${name}`); }

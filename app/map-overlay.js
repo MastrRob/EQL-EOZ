@@ -1,4 +1,4 @@
-import { floorGrid, followFloor, groundAt, levelAmount, lightLine, lineStrength, onFloorAmount, shadeLine } from './map-floor.js';
+import { floorGrid, followFloor, groundAt, levelAmount, lightLine, lineStrength, onFloorAmount, onTheMap, shadeLine } from './map-floor.js';
 import { drawExits, edgeExits, exitBoxes, exitLeadsTo, exitName, mapExits, placeExits } from './map-exits.js';
 import { worldToClientMap, formatWorldLocationForPlayer } from './coordinate-system.js';
 import { mountMapOverlay3D } from './map-overlay-3d.js';
@@ -282,7 +282,9 @@ export function mountMapOverlay({ root, bridge, getSession, document = globalThi
         for(const npc of map.npcs||[]){if(!Array.isArray(npc.loc)||npc.loc.length<2)continue;const spot=worldToClientMap({x:npc.loc[0],y:npc.loc[1]});if(!onFloor(npc.loc[2],spot.x,spot.y))continue;const point=screen(worldToClientMap({x:npc.loc[0],y:npc.loc[1]}),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height)continue;if(!matches(npc.name)&&map.selectedNpcId!==npc.id)continue;const ago=npc.track==='up'?'':npc.due||killedAgo(npc.killedAt),marker={...npc,name:ago?`${npc.name} · ${ago}`:npc.name,plainName:npc.name,screen:point,selected:map.selectedNpcId===npc.id,defeated:session.crawl?.enabled===true&&npc.defeated===true,hollow:Boolean(live),dim:!allFloors&&Boolean(floor)&&map.selectedNpcId!==npc.id&&levelAmount(floor,knownMapZ(npc.loc[2])?Number(npc.loc[2]):groundAt(floor,spot.x,spot.y))<.6};
             // Its live dot carries the name instead.
             if(live&&!marker.selected&&liveNames.has(normalizedLabel(npc.name)))continue;
-            if(npc.track==='away'&&!ago)marker.name=`${npc.name} · not up`;markers.push(marker);}
+            if(npc.track==='away'&&!ago)marker.name=`${npc.name} · not up`;
+            // The spot on the wiki is outside every room of this map: wrong, or the map lacks that room.
+            if(!onTheMap(grid,spot.x,spot.y)){marker.name+=' · place unsure';marker.dim=marker.dim||!marker.selected;}markers.push(marker);}
         markers.sort((a,b)=>Number(a.dim)-Number(b.dim));for(const marker of markers)drawMapNpcMarker(context,marker);
         liveMarks=[];for(const mob of live||[]){const point=screen(worldToClientMap(mob),width,height);if(point.x<0||point.x>width||point.y<0||point.y>height||(query&&!matches(mob.name)))continue;liveMarks.push({...mob,screen:point});}
         liveMarks.sort((a,b)=>Number(a.named)-Number(b.named));for(const mob of liveMarks)drawLiveMob(context,mob);

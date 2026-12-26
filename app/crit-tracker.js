@@ -2,7 +2,8 @@
 // line: "(Critical)", "(Finishing Blow)", "(Crippling Blow)" and their mixes.
 //
 // A big one is big for that attack: a good slash is a good slash even when your spells
-// hit far harder. Big ones get a row; the rest are counted together. What is usual for
+// hit far harder. Every crit gets a row and the big ones stand out; with "every crit" off, only big
+// ones get a row and the rest are counted together. What is usual for
 // you comes from your whole log (desktop/crit-history.cjs), so it is there at startup.
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const amount = value => Number(String(value).replace(/,/g, ''));
@@ -43,14 +44,14 @@ export function bigFrom(row) { return !row?.crits ? 0 : row.recent.length >= 8 ?
 
 const KEY = 'eye-of-zomm-crits-v1', RECORD_AFTER = 10, HELD = 5000;
 export class CritTracker {
-    constructor({ now = Date.now, keep = 4, fightGapMs = 15000, storage = null } = {}) {
-        this.now = now; this.keep = keep; this.fightGapMs = fightGapMs; this.storage = storage;
+    constructor({ now = Date.now, keep = 4, keepAll = 40, fightGapMs = 15000, storage = null } = {}) {
+        this.now = now; this.keep = keep; this.keepAll = keepAll; this.fightGapMs = fightGapMs; this.storage = storage;
         let saved = {}; try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
-        this.settings = { records:saved.settings?.records !== false, pets:saved.settings?.pets !== false }; this.saved = saved.best && typeof saved.best === 'object' ? saved.best : {}; this.character = ''; this.reset();
+        this.settings = { records:saved.settings?.records !== false, pets:saved.settings?.pets !== false, all:saved.settings?.all !== false }; this.saved = saved.best && typeof saved.best === 'object' ? saved.best : {}; this.character = ''; this.reset();
     }
-    reset() { this.table = new Map(); this.held = []; this.seeded = false; this.rows = []; this.lastAt = 0; this.fight = this.blank(); }
+    reset() { this.table = new Map(); this.held = []; this.seeded = false; this.rows = []; this.all = []; this.lastAt = 0; this.fight = this.blank(); }
     // A new session: the fight and its rows go, what is usual and your records stay.
-    resetFight() { this.rows = []; this.lastAt = 0; this.fight = this.blank(); }
+    resetFight() { this.rows = []; this.all = []; this.lastAt = 0; this.fight = this.blank(); }
     // Hits further apart than the gap are two fights.
     touch(at) { if (at - this.lastAt > this.fightGapMs) { this.fight = this.blank(); this.fight.start = at; } this.lastAt = at; }
     blank() { return { hits:0, crits:0, damage:0, critDamage:0, small:new Map(), pets:{ count:0, total:0, best:0 }, start:0 }; }
@@ -85,7 +86,9 @@ export class CritTracker {
         if (!this.seeded) { this.held.push({ hit, at }); if (this.held.length > HELD) this.held.shift(); }
         const row = addHit(this.table, hit, at); if (!hit.crit || !row) return false;
         const record = this.seeded && known >= RECORD_AFTER && hit.amount > top; if (hit.amount > top) this.remember(row);
-        if (record || hit.amount >= big) { this.rows.unshift({ kind:hit.kind, what:hit.what.slice(0, 60), who:hit.who.slice(0, 60), amount:hit.amount, special:hit.special, record, at }); this.rows.length = Math.min(this.rows.length, this.keep); }
+        const shown = { kind:hit.kind, what:hit.what.slice(0, 60), who:hit.who.slice(0, 60), amount:hit.amount, special:hit.special, record, at };
+        this.all.unshift({ ...shown, big:record || hit.amount >= big }); this.all.length = Math.min(this.all.length, this.keepAll);
+        if (record || hit.amount >= big) { this.rows.unshift(shown); this.rows.length = Math.min(this.rows.length, this.keep); }
         else { const small = this.fight.small.get(hit.what) || { count:0, total:0, heal:hit.kind === 'heal' }; small.count++; small.total += hit.amount; this.fight.small.set(hit.what, small); }
         return record ? { record:true, what:hit.what, amount:hit.amount, kind:hit.kind } : true;
     }
@@ -93,7 +96,7 @@ export class CritTracker {
         const { small, pets, ...fight } = this.fight; let hits = 0, crits = 0, damage = 0, critDamage = 0;
         for (const row of this.table.values()) if (row.kind !== 'heal') { hits += row.hits; crits += row.crits; damage += row.total; critDamage += row.critTotal; }
         const rows = [...small].map(([what, row]) => ({ what:what.slice(0, 60), count:row.count, total:row.total })).sort((a, b) => b.count - a.count);
-        return { rows:this.rows, fight, usual:{ hits, crits, damage, critDamage }, small:{ rows:rows.slice(0, 3), others:rows.slice(3).reduce((sum, row) => sum + row.count, 0), total:rows.reduce((sum, row) => sum + row.total, 0) },
+        return { rows:this.rows, ...(this.settings.all ? { all:this.all } : {}), fight, usual:{ hits, crits, damage, critDamage }, small:{ rows:rows.slice(0, 3), others:rows.slice(3).reduce((sum, row) => sum + row.count, 0), total:rows.reduce((sum, row) => sum + row.total, 0) },
             pets:this.settings.pets && pets.count ? pets : null,
             table:[...this.table.values()].filter(row => row.crits).sort((a, b) => b.critTotal - a.critTotal).slice(0, 14).map(row => ({ kind:row.kind, what:row.what, hits:row.hits, crits:row.crits, average:Math.round(row.critTotal / row.crits), best:this.best(row) })) };
     }
@@ -109,6 +112,12 @@ export function renderCrits(crits, { now = Date.now(), open = false } = {}) {
     if (open) return `${head}<table class="crit-table"><thead><tr><th>Attack</th><th>Rate</th><th>Avg crit</th><th>Best</th></tr></thead><tbody>${(crits?.table || []).map(row => `<tr class="is-${escapeHtml(row.kind)}"><td>${escapeHtml(row.what)}</td><td>${percent(row.crits, row.hits)}</td><td>${number(row.average)}</td><td><b>${number(row.best)}</b></td></tr>`).join('') || '<tr><td colspan="4">No crits yet.</td></tr>'}</tbody></table>`;
     const all = Array.isArray(crits?.rows) ? crits.rows : [], fresh = all.filter(row => now - row.at < SHOW_MS), rows = fresh.length ? fresh : all.slice(0, 1);
     const since = at => { const seconds = Math.max(0, Math.round((now - at) / 1000)); return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`; };
+    if (Array.isArray(crits?.all)) {
+        // Every crit, newest first, in as many columns as fit. The window shows as many as it has room for.
+        const every = crits.all.map(row => `<div class="crit-row is-${escapeHtml(row.kind)}${row.big ? ' is-big' : ''}${row.record ? ` is-best${now - row.at < 1500 ? ' is-new' : ''}` : ''}${/Finishing|Crippling/.test(row.special || '') ? ' is-blow' : ''}${now - row.at >= SHOW_MS ? ' is-old' : ''}" title="${escapeHtml([row.what, row.special, row.who, `${since(row.at)} ago`].filter(Boolean).join(' · '))}"><span>${escapeHtml(row.what)}${row.record ? ' <em>best</em>' : row.kind === 'heal' ? ' <em>heal</em>' : ''}</span><strong>${number(row.amount)}</strong></div>`).join('');
+        const pet = crits.pets ? `<div class="crit-small is-pet"><span>Pet: ${crits.pets.count} crit${crits.pets.count === 1 ? '' : 's'}, best ${number(crits.pets.best)}</span><span>${number(crits.pets.total)}</span></div>` : '';
+        return `${head}<div class="crit-every">${every || '<div class="crit-empty">Your crits show here.</div>'}</div>${pet}`;
+    }
     const list = rows.map(row => `<div class="crit-row is-${escapeHtml(row.kind)}${row.record ? ` is-best${now - row.at < 1500 ? ' is-new' : ''}` : ''}${/Finishing|Crippling/.test(row.special || '') ? ' is-blow' : ''}${now - row.at >= SHOW_MS ? ' is-old' : ''}" title="${escapeHtml(row.who)}"><span>${escapeHtml(row.what)}${row.record ? ' <em>New best</em>' : row.special ? ` <em>${escapeHtml(row.special)}</em>` : row.kind === 'heal' ? ' <em>heal</em>' : ''} ${tiny(since(row.at))}</span><strong>${number(row.amount)}</strong></div>`).join('');
     const small = crits?.small?.rows?.length ? `<div class="crit-small"><span>Smaller: ${crits.small.rows.map(row => `${escapeHtml(row.what)} ×${row.count}`).join(', ')}${crits.small.others ? `, others ×${crits.small.others}` : ''}</span><span>${number(crits.small.total)}</span></div>` : '';
     const pets = crits?.pets ? `<div class="crit-small is-pet"><span>Pet: ${crits.pets.count} crit${crits.pets.count === 1 ? '' : 's'}, best ${number(crits.pets.best)}</span><span>${number(crits.pets.total)}</span></div>` : '';
