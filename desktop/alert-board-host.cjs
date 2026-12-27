@@ -72,6 +72,7 @@ function boardSnapshot(snapshot, now = Date.now()) {
         defense:session.defense ? { stance:text(session.defense.stance, 40), swings:number(session.defense.swings), takenPerSecond:number(session.defense.takenPerSecond),
             missedPercent:number(session.defense.missedPercent), avoidedPercent:number(session.defense.avoidedPercent) } : null,
         disciplines:(Array.isArray(session.spells?.disciplines) ? session.spells.disciplines : []).slice(0, 12).map(item => ({ name:text(item.name, 80), readyInMs:number(item.readyInMs) })),
+        cooldowns:session.spells?.settings?.overlayCooldowns === false ? [] : (Array.isArray(session.spells?.cooldowns) ? session.spells.cooldowns : []).slice(0, 12).map(item => ({ name:text(item.name, 80), readyInMs:number(item.readyInMs), totalMs:number(item.totalMs), spell:item.spell === true })),
         tankingMode:['auto', 'always', 'off'].includes(session.spells?.settings?.overlayTanking) ? session.spells.settings.overlayTanking : 'auto',
         buffsKnown:session.spells?.primed === true,
         onYou:{ harmful:effects(session.spells?.harmful, 12), buffs:effects(session.spells?.buffs, 30) }, mine:effects(session.spells?.mine, 24),

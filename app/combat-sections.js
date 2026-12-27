@@ -69,6 +69,13 @@ export function combatSections({ spells, fight, defense } = {}, elapsed = 0) {
     });
     add('disciplines', 'Disciplines', [...active.map(effect => row(effect, { name:effect.name.replace(/ Discipline$/, ''), note:'active', tone:'discipline' })), ...ready]);
 
+    // Abilities and long recasts, soonest first. A discipline already has its own row above.
+    const timed = new Set((spells?.disciplines || []).map(item => key(item.name)));
+    if (on && settings.overlayCooldowns !== false) add('cooldowns', 'Cooldowns', (Array.isArray(spells.cooldowns) ? spells.cooldowns : []).filter(item => !timed.has(key(item.name))).map(item => {
+        const left = number(item.readyInMs) - elapsed, total = number(item.totalMs);
+        return { id:'', name:item.name, note:'', tone:left > 0 ? 'wait' : 'heal', value:left > 0 ? `${item.spell ? '~' : ''}${clock(left)}` : 'ready', fill:left > 0 && total ? Math.max(0, Math.min(100, 100 - left / total * 100)) : 100, title:left > 0 ? `${item.name}: ready in ${clock(left)}` : `${item.name} is ready` };
+    }));
+
     const others = mine.filter(effect => ['buff', 'song'].includes(effect.kind) || (effect.kind === 'pet'));
     const long = buffs.filter(effect => !['heal', 'song', 'discipline'].includes(effect.kind));
     return {

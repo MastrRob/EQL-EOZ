@@ -22,8 +22,10 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
             <label class="check-control"><input type="checkbox" data-spell="overlayHarmful"> Harmful on me</label>
             <label class="check-control"><input type="checkbox" data-spell="overlayBuffs"> Buffs on me</label>
             <label class="check-control"><input type="checkbox" data-spell="overlayMine"> My spells on mobs</label>
+            <label class="check-control"><input type="checkbox" data-spell="overlayCooldowns"> Cooldowns</label>
             <label>Tanking <select data-spell="overlayTanking"><option value="auto">When I am being hit without a pet</option><option value="always">Always</option><option value="off">Off</option></select></label></fieldset>
             <label class="check-control"><input type="checkbox" data-spell="announceControl"> Say when a mez is about to break</label>
+            <label class="check-control"><input type="checkbox" data-spell="announceReady"> Say when a cooldown of a minute or more is ready</label>
             <label>Buff ending reminder <select data-spell="buffReminderSeconds"><option value="0">Off</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label>
             <label>My level <input type="number" min="0" max="125" data-spell="level" placeholder="Auto"></label>
         </div>
@@ -36,7 +38,8 @@ export function mountSpellTimerSettings({ root = globalThis.document?.getElement
         const settings = state.settings || {};
         $('[data-spell="enabled"]').checked = settings.enabled !== false;
         $('[data-spell="announceHarmful"]').checked = settings.announceHarmful !== false;
-        for (const name of ['overlayHarmful', 'overlayBuffs', 'overlayMine']) $(`[data-spell="${name}"]`).checked = settings[name] !== false;
+        $('[data-spell="announceReady"]').checked = settings.announceReady === true;
+        for (const name of ['overlayHarmful', 'overlayBuffs', 'overlayMine', 'overlayCooldowns']) $(`[data-spell="${name}"]`).checked = settings[name] !== false;
         $('[data-spell="announceControl"]').checked = settings.announceControl !== false; $('[data-spell="overlayTanking"]').value = settings.overlayTanking || 'auto';
         $('[data-spell="buffReminderSeconds"]').value = String(settings.buffReminderSeconds ?? 60);
         const level = $('[data-spell="level"]');

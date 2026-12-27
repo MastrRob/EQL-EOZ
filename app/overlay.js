@@ -228,12 +228,19 @@ function intelSpells(npc, index, zone, cached, opened, error, key) {
         <summary>${escapeHtml(npc.spellLabel)}</summary><div class="spell-list">${rows || empty}</div></details>`;
 }
 
+const needsKey = intel => JSON.stringify([String(intel?.zone || ''),'needs']);
+// What you are working on that this zone has, by mob (Goals → In this zone).
+function needsSection(intel,needle,collapsedSections) {
+    const rows = (Array.isArray(intel.needs) ? intel.needs : []).filter(row => !needle || `${row.name} ${row.gives.join(' ')}`.toLocaleLowerCase().includes(needle)), closed = collapsedSections.has(needsKey(intel));
+    if (!rows.length) return '';
+    return `<section class="intel-group is-needs${closed ? ' is-collapsed' : ''}" aria-label="You need here"><h2><button type="button" class="intel-section-toggle" data-intel-section-toggle="needs" aria-expanded="${!closed}"><span class="intel-section-chevron" aria-hidden="true">${closed ? '▸' : '▾'}</span>You need here<span class="intel-section-count">${rows.length}${closed ? ' · collapsed' : ''}</span></button></h2><div class="intel-section-content"${closed ? ' hidden' : ''}>${rows.map(row => `<div class="need-row${row.up ? ' is-up' : ''}"><strong>${escapeHtml(row.name)}${row.up ? ' <small>up now</small>' : ''}</strong>${row.gives.map(give => `<span>${escapeHtml(give)}</span>`).join('')}${row.more ? `<span>and ${row.more} more</span>` : ''}</div>`).join('')}</div></section>`;
+}
 export function renderIntel(intel = {}, {query = '', expanded = new Set(), loading = new Set(), dropCache = new Map(), errors = new Map(), actionKey = '', collapsedSections = new Set(), openSpells = new Set()} = {}) {
     const needle = String(query).trim().toLocaleLowerCase();
     // Distances change as logged positions arrive. Keep the research list in a
     // stable name order while preserving the source index used by its actions.
     const npcs = (Array.isArray(intel.npcs) ? intel.npcs : []).map((npc,index) => ({npc,index})).filter(({npc}) => !needle || String(npc.name).toLocaleLowerCase().includes(needle)).sort((a,b)=>String(a.npc.name||'').localeCompare(String(b.npc.name||''))||String(a.npc.id||'').localeCompare(String(b.npc.id||'')));
-    return [true,false].map(raid => {
+    return needsSection(intel,needle,collapsedSections) + [true,false].map(raid => {
         const sources = npcs.filter(({npc}) => isRaidSource(npc) === raid);
         const section = raid ? 'raid' : 'normal', label = raid ? 'Raid Zone' : 'Normal Zone', closed = collapsedSections.has(intelSectionKey(intel,raid));
         return `<section class="intel-group ${raid ? 'is-raid' : ''}${closed ? ' is-collapsed' : ''}" data-intel-section="${section}" aria-label="${label}"><h2><button type="button" class="intel-section-toggle" data-intel-section-toggle="${section}" aria-expanded="${!closed}" aria-controls="intel-section-${section}"><span class="intel-section-chevron" aria-hidden="true">${closed ? '▸' : '▾'}</span>${label}<span class="intel-section-count">${sources.length}${closed ? ' · collapsed' : ''}</span></button></h2><div id="intel-section-${section}" class="intel-section-content"${closed ? ' hidden' : ''}>${sources.length ? sources.map(({npc,index}) => {
@@ -652,7 +659,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
                     active.dataset.spell?[...row?.querySelectorAll('[data-spell]')||[]].find(button=>button.dataset.spell===active.dataset.spell):
                     active.matches('.spell-loot > summary')?row?.querySelector('.spell-loot > summary'):
                     activeStar?[...row?.querySelectorAll('.plan-star')||[]].find(button=>button.dataset.value===activeStar):activeAction?[...row?.querySelectorAll('[data-npc-action]')||[]].find(button=>button.dataset.npcAction===activeAction):activeWasName?row?.querySelector('.npc-name'):activeWasExpand?row?.querySelector('[data-intel-expand]'):activeWasRetry?row?.querySelector('[data-intel-retry]'):activeItem?[...row?.querySelectorAll('[data-item-hover]')||[]].find(item=>item.dataset.itemName===activeItem&&item.tagName===activeTag):null;target?.focus({preventScroll:true});}
-                list.scrollTop=newAnchor?list.scrollTop+newAnchor.getBoundingClientRect().top-listTop-anchorOffset:previousScroll;
+                list.scrollTop=previousScroll<2?0:newAnchor?list.scrollTop+newAnchor.getBoundingClientRect().top-listTop-anchorOffset:previousScroll;
             }
             refreshItemTooltip();
             }
@@ -812,7 +819,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         if (button.hasAttribute('data-new-session')) void action('session:new-session',{});
         const s = session();
         if (button.dataset.intelSectionToggle) {
-            const sectionKey = intelSectionKey(s.intel,button.dataset.intelSectionToggle === 'raid');
+            const sectionKey = button.dataset.intelSectionToggle === 'needs' ? needsKey(s.intel) : intelSectionKey(s.intel,button.dataset.intelSectionToggle === 'raid');
             if (collapsedIntelSections.has(sectionKey)) collapsedIntelSections.delete(sectionKey); else collapsedIntelSections.add(sectionKey);
             while (collapsedIntelSections.size > 80) collapsedIntelSections.delete(collapsedIntelSections.values().next().value);
             hideItemTooltip(); render();

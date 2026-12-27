@@ -272,6 +272,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightTarget:() => fight.target(now()),
         fightSequence:() => fight.sequence,
         fightPet:() => fight.petName(),
+        isPet:name => fight.isPet(name),
         getFight:() => fight.snapshot(now()),
         getCrits:() => crits.snapshot(),
         resetCrits:() => crits.resetFight(),

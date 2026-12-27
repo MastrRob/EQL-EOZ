@@ -52,6 +52,12 @@ import { mobLevels, mountGearPath } from './gear-path.js';
 import { ZONE_KEYS, zoneLock } from './zone-keys.js';
 import { mountLivePosition } from './live-position.js';
 import { MobWatch, Respawns, watchKey, dueText } from './mob-watch.js';
+import { goalKey } from './goal-key.js';
+import { className } from './collections.js';
+import { CLASS_CODES } from './class-tracker.js';
+import { sighted } from './fight-sighting.js';
+import { overlayNeeds } from './zone-needs.js';
+import { AUTO_IMPORT_KEY, autoImportPrefs, exportsAge, exportsStale } from './auto-import.js';
 import { mountJournal } from './journal-view.js';
 import { mountGoals } from './goals.js';
 import { LiveMobs, COLORS as MOB_COLORS, unpackRuns, mobKey } from './live-mobs.js';
@@ -867,6 +873,7 @@ function consumeText(text, allowTransientUi = true) {
             try { const piece = goals?.lootedPiece(event.baseItem || event.item, line);
             if (piece) overlaySession.engine.announce({ id:'zomm-collection', label:piece.stored ? `Collected: ${piece.name} (${piece.page})` : `Collection piece: ${piece.name} (${piece.page})`, speech:piece.stored ? `Collected ${piece.name}` : `Collection piece, ${piece.name}` }); } catch { /* The Goals screen still shows it. */ }
         }
+        if (allowTransientUi && freshTimerEvent && featureEnabled('triggers')) { try { noticeInFight(line); } catch { /* Never holds up the readers after it. */ } }
         overlaySession.consume(event, { zone:parser.zone, character:parser.character, live:allowTransientUi && freshTimerEvent,
             text:line, at:parser.currentLineAt, logId:bridgeInfo?.logPath || 'current-log' });
         if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
@@ -1090,6 +1097,38 @@ function noticeMobsUp(s) {
     }
     if (fresh.length) overlaySession.engine.announce({ id:'zomm-mob-up', label:`Up: ${fresh.slice(0, 4).join(', ')}${fresh.length > 4 ? ` and ${fresh.length - 4} more` : ''}`, speech:fresh.length > 2 ? `${fresh.length} mobs you want are up` : `${fresh.join(' and ')} ${fresh.length > 1 ? 'are' : 'is'} up` });
 }
+// The same mobs, noticed in a fight instead of on the tracking list. Works for any class.
+function noticeInFight(line) {
+    if (settings.watchCombatLog === false || !parser.zone || !(mobWatch.rows.length || zoneNeedRows().length)) return;
+    const seen = sighted(line); if (!seen) return;
+    for (const name of seen.names) {
+        const key = watchKey(name); if (!key || parser.knownPlayerNames?.has?.(name.toLowerCase()) || overlaySession.isPet(name)) continue;
+        const watched = mobWatch.match(name, parser.zone, (a, b) => zoneKey(a) === zoneKey(b)), need = zoneNeedRows().find(row => row.rank <= 2 && row.key === goalKey(name)); if (!watched && !need) continue;
+        const id = `watch|${key}`, at = Date.now(), before = mobsUpAt.get(id) || 0; mobsUpAt.set(id, at); if (at - before <= 180000) continue;
+        const goal = need?.gives.find(give => give.what)?.what || '';
+        overlaySession.engine.announce({ id:'zomm-mob-fight', label:`${seen.you ? 'You found' : 'In a fight nearby'}: ${name}${goal ? ` for ${goal}` : ''}`, speech:seen.you ? `You found ${name}` : `${name} is in a fight nearby` });
+    }
+}
+// What this zone has for you (Goals → In this zone), worked out at most every 10 seconds.
+let zoneNeedsNow = { key:'', at:0, rows:[] };
+function zoneNeedRows() {
+    const key = zoneKey(parser.zone); if (zoneNeedsNow.key === key && Date.now() - zoneNeedsNow.at < 10000) return zoneNeedsNow.rows;
+    let rows = []; try { rows = key && typeof goals !== 'undefined' && featureEnabled('character') ? goals?.needsHere?.() || [] : []; } catch { /* the lists they come from still show it */ }
+    zoneNeedsNow = { key, at:Date.now(), rows }; return rows;
+}
+function starredHere() {
+    const stars = new Set(planning.plans.get().stars), s = state(); if (!stars.size || !s.zone) return [];
+    return rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).flatMap(source => source.allItems.filter(item => stars.has(itemKey(item.name))).map(item => ({ name:source.name, gives:item.name })));
+}
+// When Inventory Log and Achieve Log were last run, and a quiet note once a day when it has been a while.
+let exportDates = null, exportNoted = 0;
+async function checkExportDates() {
+    const match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(String(bridgeInfo?.logPath || '').split(/[\\/]/).pop()); if (!match || !featureEnabled('character')) { exportDates = null; return; }
+    try { exportDates = await api('/api/export-dates?' + new URLSearchParams({ name:match[1], server:match[2] })); } catch { return; }
+    let quiet = false; try { quiet = autoImportPrefs(preferences.storage?.getItem(AUTO_IMPORT_KEY)).quiet; } catch { /* reminders stay on */ }
+    const text = quiet || !parser.zone || Date.now() - (parser.currentLineAt || 0) > 600000 || Date.now() - exportNoted < 86400000 ? '' : exportsStale(exportDates);
+    if (text) { exportNoted = Date.now(); showNotice(text, { tone:'warning' }); overlaySession.engine.announce({ id:'zomm-exports', label:text, quiet:true, seconds:20 }); }
+}
 // What the map draws: every dot, with a name where one is known.
 function liveMobsForMap(sources, upgrades) {
     if (!liveMobs.reading() || liveMobs.scope !== mobMap.key) return null;
@@ -1122,7 +1161,7 @@ function gearHelperData() {
     const at = plans.data.snapshot?.inventoryExport?.importedAt, days = at ? Math.floor((Date.now() - new Date(at)) / 86400000) : null;
     return { ready:true, owned:plans.data.owned, classes:plans.classes,
         signature:[plans.revision,plans.scopeRevision,zoneKey(s.zone),tier,settings.itemAmplified,settings.era,pack.meta?.manifestVersion || pack.meta?.version || ''],
-        note:`Compared as ${plans.classes.join(' / ')}${days === null ? '' : `, from the inventory you imported ${days < 1 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}`}. Run /outputfile inventory again after you change gear or classes and Zomm loads it by itself.${plans.complete ? '' : ' Still reading your bags and bank.'}`,
+        note:`Compared as ${plans.classes.join(' / ')}${days === null ? '' : `, from the inventory you imported ${days < 1 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}`}. ${exportsAge(exportDates) ? `${exportsAge(exportDates)}. ` : ''}Run /outputfile inventory again after you change gear or classes and Zomm loads it by itself.${plans.complete ? '' : ' Still reading your bags and bank.'}`,
         build() {
             const here = zoneKey(s.zone), zones = new Map(here ? [[here,s.zone]] : []);
             for (const [from,to,,oneWay] of zoneLinks) { if (zoneKey(from) === here) zones.set(zoneKey(to),to); else if (!oneWay && zoneKey(to) === here) zones.set(zoneKey(from),from); }
@@ -1208,7 +1247,7 @@ function overlaySessionSnapshot() {
     const selected = focusedIntelTarget && zoneKey(focusedIntelTarget.zone) === zoneKey(s.zone) ? focusedIntelTarget : null;
     const navigation = activeRoute?.status === 'ready' && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? viewerApi()?.overlayNavigation?.() : null;
     return { character:s.character, zone:s.zone, crawl, target:targetCard(s), logStatus:bridgeInfo?.logExists ? 'Following selected log' : 'Waiting for log',
-        parse:featureEnabled('combat')?compactParseSnapshot(s):null, intel:{ npcs, revision:planning.plans.revision,zone:s.zone, crawlEnabled:crawl.enabled, myClassOnly:Boolean(settings.intelMyClassOnly), itemTier:Number(settings.itemTier) || 0, itemAmplified:settings.itemAmplified===true, canRoute,
+        parse:featureEnabled('combat')?compactParseSnapshot(s):null, intel:{ npcs, needs:featureEnabled('npcIntel') ? overlayNeeds(zoneNeedRows(), name => liveMobs.listReading() && liveMobs.onTrack(name)) : [], revision:planning.plans.revision,zone:s.zone, crawlEnabled:crawl.enabled, myClassOnly:Boolean(settings.intelMyClassOnly), itemTier:Number(settings.itemTier) || 0, itemAmplified:settings.itemAmplified===true, canRoute,
             packVersion:pack.meta?.manifestVersion || pack.meta?.version || '', profileKey:JSON.stringify([profile.classes.slice().sort(),settings.itemTier,settings.itemAmplified,settings.era,planning.plans.scopeRevision]),
             focusedNpcId:selected?.id || '', focusSequence:intelFocusSequence },
         map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, live:livePosition?.wanted===true, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
@@ -3422,9 +3461,9 @@ gearPathView = mountGearPath({ lockOf:zone => zoneLock(zone, name => goals?.have
     openItem:name => { $('#item-search').value = name; setView('items'); }, openNpc:name => { $('#npc-search').value = name; setView('npcs'); },
     onStar:key => { planning.plans.edit(plan => { plan.stars = plan.stars.includes(key) ? plan.stars.filter(old => old !== key) : [...plan.stars, key]; }); } });
 mountExaltPlanner({ root:$('#exalt-planner'), load:() => api('/api/exaltations'), getMe:() => effectiveProfile(state()), getItems:() => pack.items || [], allowed:item => eraAllowed(item.era), itemAttrs:itemHoverAttrs });
-journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isNamed:isNamedSource, watch:mobWatch, respawns, itemAttrs:itemHoverAttrs, getZone:() => state().zone || '',
+journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isNamed:isNamedSource, watch:mobWatch, respawns, itemAttrs:itemHoverAttrs, getZone:() => state().zone || '', fromLog:{ get:() => settings.watchCombatLog !== false, set:on => { settings.watchCombatLog = on; prefs.save(settings); } },
     zoneMobs:() => { const s = state(); return s.zone ? [...new Set(rareMobsForZone(s, effectiveProfile(s), { includeGeneric:true }).map(source => source.name))].sort() : []; },
-    openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); overlaySession.requestPublish(); } });
+    openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); zoneNeedsNow.at = 0; overlaySession.requestPublish(); } });
 if ($('.nav-button.is-active')?.dataset.view === 'journal') journal.show();
 // The exit to take on your trip is lit up on the overlay map.
 travelView = mountTravelView({ root:$('#travel'), storage:preferences.storage, load:() => api('/api/travel'), resolve:name => zoneRecord(name)?.name || '',
@@ -3435,7 +3474,9 @@ $('#open-travel').addEventListener('click', () => setView('travel'));
 if ($('.nav-button.is-active')?.dataset.view === 'travel') travelView.show(); else if (featureEnabled('map')) setTimeout(() => void travelView.refresh(), 8000);
 let travelSeen = ''; setInterval(() => { const s = state(), now = [s.zone, s.character, s.level, s.classes].join('|'); if (now !== travelSeen) { travelSeen = now; if (travelView.target()) void travelView.refresh(); else travelView.update(); } }, 1000);
 goals = mountGoals({ root:$('#goals'), storage:preferences.storage, loadExports:() => api('/api/goal-exports'), loadJournal:() => api('/api/journal'), getClasses:() => effectiveProfile(state()).classes, getZone:() => state().zone || '', getCharacter:() => state().character || '',
-    sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, lookup:name => itemRecord(name) || itemRecord(String(name).replace(/'/g, '`')) || itemRecord(String(name).replace(/`/g, "'")), itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => overlaySession.requestPublish() });
+    sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, lookup:name => itemRecord(name) || itemRecord(String(name).replace(/'/g, '`')) || itemRecord(String(name).replace(/`/g, "'")), itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { zoneNeedsNow.at = 0; overlaySession.requestPublish(); },
+    starredHere, getRace:() => overlaySession.getClasses()?.race || '', exportNote:() => exportsAge(exportDates), planGear:names => { gearPathView?.plan(names.map(name => CLASS_CODES.find(code => className(code) === name)).filter(Boolean)); setView('gear'); setTimeout(() => $('#gear-path')?.scrollIntoView({ block:'start' }), 60); } });
+setTimeout(() => void checkExportDates(), 7000); setInterval(() => void checkExportDates(), 60000);
 if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if (featureEnabled('character')) setTimeout(() => void goals.refresh(), 5000);
 setTimeout(() => void captureWorkspace.autoImport?.(), 6000); setInterval(() => void captureWorkspace.autoImport?.(), 12000);
 // Loot and kills change what is still needed, even with the Goals screen closed.

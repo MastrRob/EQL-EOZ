@@ -63,7 +63,7 @@ export function sectionHtml(section, limit = section.rows.length) {
 }
 // What goes in each column, from the same grouping as the Triggers overlay.
 export function boardColumns(state = {}, elapsed = 0) {
-    const view = combatSections({ spells:{ enabled:true, settings:{ overlayTanking:state.tankingMode }, harmful:state.onYou?.harmful, buffs:state.onYou?.buffs, mine:state.mine, disciplines:state.disciplines, primed:state.buffsKnown },
+    const view = combatSections({ spells:{ enabled:true, settings:{ overlayTanking:state.tankingMode }, harmful:state.onYou?.harmful, buffs:state.onYou?.buffs, mine:state.mine, disciplines:state.disciplines, cooldowns:state.cooldowns, primed:state.buffsKnown },
         fight:{ petState:state.petState, fight:state.fight ? { target:state.fight.name } : null }, defense:state.defense }, elapsed);
     const you = view.sections.filter(section => section.id === 'harmful'), combat = view.sections.filter(section => section.id !== 'harmful');
     if (view.buffs.count) you.push({ id:'buffs', title:'Buffs on you', side:`${view.buffs.count} on, next to fade`, rows:view.buffs.rows, quiet:true });

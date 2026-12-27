@@ -9,6 +9,8 @@ import { CLASS_QUESTS, questsFor } from './class-quests.js';
 import { className, inventoryPlaces, pageClasses, pagesDone, parseCollections, pieceDrops, pieceState, pieceTargets } from './collections.js';
 import { skyTest } from './sky-tests.js';
 import { KEY_OPENS } from './zone-keys.js';
+import { needText, zoneNeeds } from './zone-needs.js';
+import { rebornAction, rebornHtml } from './reincarnation.js';
 export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export const QUESTS = [...EPICS, ...KEYS];
@@ -76,8 +78,8 @@ export function lockoutFor(boss, zone, lockouts = [], now = Date.now()) {
 export const span = ms => { const minutes = Math.max(0, Math.ceil(ms / 60000)), days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60); return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`; };
 
 const CLASS_LIST = EPICS.map(quest => quest.id).sort();
-const KEY = 'eye-of-zomm-goals-v1', TABS = [['epics', 'Epics'], ['collections', 'Collections'], ['quests', 'Class quests'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids']];
-export function mountGoals({ root, storage = null, loadExports, loadJournal, getClasses:readClasses = () => [], getZone = () => '', getCharacter = () => '', sameZone = (a, b) => goalKey(baseZone(a)) === goalKey(baseZone(b)), watch, openNpc = () => {}, lookup = () => null, itemAttrs = (name, extra) => `class="${extra}"`, onChange = () => {}, now = Date.now, setInterval:every = setInterval, clearInterval:stopEvery = clearInterval } = {}) {
+const KEY = 'eye-of-zomm-goals-v1', TABS = [['here', 'In this zone'], ['epics', 'Epics'], ['collections', 'Collections'], ['quests', 'Class quests'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids'], ['reborn', 'Reincarnation']];
+export function mountGoals({ root, storage = null, loadExports, loadJournal, getClasses:readClasses = () => [], getZone = () => '', getCharacter = () => '', sameZone = (a, b) => goalKey(baseZone(a)) === goalKey(baseZone(b)), watch, openNpc = () => {}, lookup = () => null, itemAttrs = (name, extra) => `class="${extra}"`, onChange = () => {}, starredHere = () => [], getRace = () => '', planGear = null, exportNote = () => '', now = Date.now, setInterval:every = setInterval, clearInterval:stopEvery = clearInterval } = {}) {
     const getClasses = () => readClasses().map(className);
     let saved = {}; try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
     let tab = 'epics', openClass = '', questClass = '', exports = readExports(null), journal = null, looted = new Set(), loaded = false, error = '', visible = false, clockId = null, loading = false, targets = [], openZones = new Set(), offered = new Set(), stored = new Set(), wantedPieces = new Map();
@@ -98,6 +100,21 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
             wantedPieces.set(goalKey(item.name), { name:item.name, page:page.title, chapter:chapter.title, mine:forMe(page) });
             if (follow.has(page.id)) for (const drop of pieceTargets(item, page, lookup, owned)) targets.push({ key:goalKey(drop.name), name:drop.name, zone:drop.zone, gives:drop.gives, quest:page.title });
         }
+    }
+    // Everything here that something you are working on wants, by mob, and the people here a quest needs.
+    const HERE_KIND = quest => KEYS.some(entry => entry.title === quest) ? 'key' : EPICS.some(entry => entry.title === quest) ? 'epic' : ALL_QUESTS.some(entry => entry.title === quest) ? 'quest' : 'collection';
+    function needsHere() {
+        const zone = getZone(); if (!zone || !loaded) return [];
+        const found = targets.filter(entry => sameZone(entry.zone, zone)).map(entry => ({ name:entry.name, gives:entry.gives || entry.quest, why:entry.gives ? entry.quest : '', kind:HERE_KIND(entry.quest) }));
+        const facts = pieceFacts(), owned = haveNow();
+        for (const { chapter, page } of allPages()) if (forMe(page)) for (const item of page.items) if (pieceState(item, page, facts, chapter) === 'missing') for (const drop of pieceTargets(item, page, lookup, owned)) if (sameZone(drop.zone, zone)) found.push({ name:drop.name, gives:drop.gives, why:page.title, kind:'collection' });
+        for (const row of watch?.rows || []) if (row.on && (row.zone ? sameZone(row.zone, zone) : false)) found.push({ name:row.name, kind:'watch' });
+        for (const row of killLists(exports, 'Hunter', journal?.kills)) if (sameZone(row.zone, zone)) for (const entry of row.mobs) if (!entry.done) found.push({ name:entry.name, kind:'hunter' });
+        return zoneNeeds([...found, ...starredHere().map(entry => ({ ...entry, kind:'star', why:'starred gear' }))]);
+    }
+    function handInsHere() {
+        const zone = getZone(); if (!zone || !loaded) return [];
+        return ALL_QUESTS.filter(followed).flatMap(quest => { const progress = progressOf(quest); return progress.complete ? [] : quest.steps.flatMap((step, index) => step.who && step.zone && sameZone(step.zone, zone) && !isKill(step) && stepReady(quest, progress, index) ? [{ quest, step }] : []); });
     }
     const mob = name => `<button type="button" data-goal-npc="${esc(name)}">${esc(name)}</button>`, list = rows => `<ul class="gear-list">${rows.join('')}</ul>`;
     const bar = (count, total) => `<span class="goal-bar" role="img" aria-label="${count} of ${total}"><i style="width:${total ? (count / total * 100).toFixed(0) : 0}%"></i></span> ${count}/${total}`;
@@ -146,7 +163,19 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
         const block = quest => { const progress = progressOf(quest), id = quest.id; return `<details class="goal-quest" data-goal-zone="${esc(id)}"${openZones.has(id) ? ' open' : ''}><summary>${esc(quest.title)}${quest.level ? ` <span class="gear-place">level ${quest.level}+</span>` : ''} ${progress.complete ? '✓ done' : quest.linkOnly ? '' : bar(progress.count, progress.total)}</summary>${questHtml(quest)}</details>`; };
         return `<div class="goal-classes"><button type="button" data-goal-quest-class="" aria-pressed="${!pick}">Your classes</button>${CLASS_LIST.map(name => `<button type="button" data-goal-quest-class="${esc(name)}" aria-pressed="${name === pick}">${esc(name)}</button>`).join('')}</div><p class="gear-note">Quests your collections do not cover. Plane of Sky tests are on the Collections tab.</p>${shown.map(block).join('') || '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`;
     }
+    function hereHtml() {
+        const zone = getZone(); if (!zone) return '<p class="gear-note">Zomm does not know your zone yet. It fills in when you zone or type /who.</p>';
+        const rows = needsHere(), wanted = rows.filter(row => row.rank < 5), named = rows.filter(row => row.rank >= 5), hand = handInsHere();
+        const giveHtml = give => `${give.what && lookup(give.what) ? itemName(give.what) : esc(give.what)}${give.what && give.why.length ? ` <span class="gear-place">${esc(give.why.join(', '))}</span>` : give.what ? '' : `<span class="gear-place">${esc(needText(give))}</span>`}`;
+        const line = row => `<li class="goal-mob"><span>${mob(row.name)}</span><span>${row.gives.slice(0, 8).map(giveHtml).join('<br>')}${row.gives.length > 8 ? `<br>and ${row.gives.length - 8} more` : ''}</span></li>`;
+        return `<p class="gear-note">What ${esc(zone)} still has for you: epics, keys and quests you follow, starred gear, collection pages for your classes, and your watch list.</p>
+            <section class="gear-block"><div class="gear-head"><h2>Mobs to kill</h2><span>${wanted.length}</span></div>${wanted.length ? list(wanted.map(line)) : '<p class="gear-note">Nothing you are working on drops here.</p>'}</section>
+            ${hand.length ? `<section class="gear-block"><div class="gear-head"><h2>People to see</h2><span>${hand.length}</span></div>${list(hand.map(({ quest, step }) => `<li class="goal-mob"><span>${step.who.split(' / ').map(name => /,/.test(name) ? esc(name) : mob(name)).join(' or ')}</span><span>${step.uses.length ? step.uses.map(itemName).join(' + ') : esc(step.act)} <span class="gear-place">${esc(quest.title)}</span></span></li>`))}</section>` : ''}
+            ${named.length ? `<details class="gear-block" data-goal-zone="here-named"${openZones.has('here-named') ? ' open' : ''}><summary>Named mobs left for the Hunter achievement: ${named.length}</summary><p>${named.map(row => mob(row.name)).join(' ')}</p></details>` : ''}`;
+    }
+    const me = () => ({ classes:getClasses(), race:getRace() });
     const panes = {
+        here:hereHtml, reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
         collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
         keys() {
@@ -168,7 +197,7 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     function render() {
         if (!visible || !root) return;
         const scroll = root.scrollTop;
-        root.innerHTML = `<div class="journal-tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-goal-tab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>${loaded ? panes[tab]() : `<p class="gear-note">${esc(error || 'Reading your exports and log…')}</p>`}`; root.scrollTop = scroll;
+        root.innerHTML = `<div class="journal-tabs" role="tablist">${TABS.map(([id, label]) => `<button type="button" role="tab" data-goal-tab="${id}" aria-selected="${id === tab}">${label}</button>`).join('')}</div>${exportNote() ? `<p class="gear-note">${esc(exportNote())}</p>` : ''}${loaded || tab === 'reborn' ? panes[tab]() : `<p class="gear-note">${esc(error || 'Reading your exports and log…')}</p>`}`; root.scrollTop = scroll;
     }
     let shape = '';
     async function refresh() {
@@ -179,12 +208,19 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
         catch (problem) { error = problem?.message || 'Your exports could not be read.'; }
         finally { loading = false; retarget(); const next = JSON.stringify([error, exports.achievementsAt, exports.inventoryAt, looted.size, offered.size, stored.size, journal?.kills?.reduce((sum, row) => sum + row.count, 0), journal?.lockouts?.length, getZone(), getClasses(), mine(), tab, tab === 'raids' ? Math.floor(now() / 60000) : 0]); if (next !== shape) { shape = next; render(); } onChange(); }
     }
+    root?.addEventListener('change', event => { if (event.target.dataset.rebornTop) { mine().reborn = rebornAction(mine().reborn, event.target.dataset, event.target.value, me()); save(); render(); } });
     root?.addEventListener('change', event => { const { goalStep, goalFollow, goalPiece, goalPage, goalOnlyMine } = event.target.dataset, row = mine(); if (goalPiece) row.pieces[goalPiece] = event.target.checked; else if (goalPage) { row.pages = row.pages.filter(id => id !== goalPage); if (event.target.checked) row.pages.push(goalPage); } else if (goalOnlyMine !== undefined) row.onlyMine = event.target.checked; else if (goalStep) { row.manual[goalStep] = event.target.checked; } else if (goalFollow) { row.on = row.on.filter(id => id !== goalFollow); row.off = row.off.filter(id => id !== goalFollow); (event.target.checked ? row.on : row.off).push(goalFollow); } else return; save(); retarget(); render(); onChange(); });
     root?.addEventListener('toggle', event => { const zone = event.target.dataset?.goalZone; if (!zone) return; openZones.delete(event.target.open ? `-${zone}` : zone); openZones.add(event.target.open ? zone : `-${zone}`); }, true);
+    root?.addEventListener('click', event => {
+        const at = event.target.closest?.('button')?.dataset; if (!at) return;
+        if (at.rebornGear) { planGear?.(at.rebornGear.split('|')); return; }
+        const next = rebornAction(mine().reborn, at, '', me()); if (next) { mine().reborn = next; if (next.open) openZones.add('reborn-history'); save(); render(); }
+    });
     root?.addEventListener('click', event => { const at = event.target.closest?.('button')?.dataset; if (!at) return; if (at.goalTab) { tab = at.goalTab; render(); } else if (at.goalClass !== undefined) { openClass = at.goalClass; render(); } else if (at.goalQuestClass !== undefined) { questClass = at.goalQuestClass; render(); } else if (at.goalNpc) openNpc(at.goalNpc); else if (at.goalWatch) { watch?.add(at.goalWatch); event.target.textContent = 'Watching'; onChange(); } });
     return { show() { visible = true; shape = ''; render(); void refresh(); clockId ||= every(() => void refresh(), 15000); }, hide() { visible = false; stopEvery(clockId); clockId = null; }, refresh, render,
         // The quest a mob is needed for right now, or null.
         target(name, zone) { const key = goalKey(name); return key ? targets.find(entry => entry.key === key && sameZone(entry.zone, zone)) || null : null; }, retarget,
+        needsHere,
         haveKey:name => loaded ? haveKey(exports, name) : null,
         // The collection page this item is still missing from, or null.
         piece(name) { return wantedPieces.get(goalKey(name)) || null; },

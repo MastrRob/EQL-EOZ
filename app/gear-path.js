@@ -312,5 +312,7 @@ export function mountGearPath({ root, storage, getData, place = () => 'yours', i
         else if (at('take')) { const data = getData(), index = Number(at('take').dataset.pathTake); change({ worn:{ ...saved.worn, [data.character || 'default']:onPet(data).filter((_, i) => i !== index) } }); }
         else if (code) { const now = saved.classes.length ? saved.classes : getData().classes, id = code.dataset.pathClass; change({ classes:now.includes(id) ? now.filter(value => value !== id) : [...now, id].slice(-3) }); }
     });
-    return { show() { visible = true; render(true); }, hide() { visible = false; }, render };
+    return { show() { visible = true; render(true); }, hide() { visible = false; }, render,
+        // From the reincarnation planner: these classes, everything on the way up.
+        plan(codes) { saved = clean({ ...saved, classes:codes, who:'me', get:'climb' }); save(); if (visible) render(true); } };
 }

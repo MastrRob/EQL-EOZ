@@ -247,12 +247,12 @@ export class TimerEngine {
 
     // A short notice from Zomm itself (not one of your triggers): shown with the timers
     // and on the board, and read aloud.
-    announce({ id, label, speech = label, seconds = 10 }) {
+    announce({ id, label, speech = label, seconds = 10, quiet = false }) {
         if (!this.enabled) return false;
         const at = this.now();
         this.notifications = [...this.notifications, { id:this.id('notification'), definitionId:id, label:normalize(label).slice(0, 240), createdAt:at, expiresAt:at + seconds * 1000 }].slice(-4);
         this.remember({ id }, label, at);
-        this.cue({ id, label, action:'speak', speech }, 'trigger', at);
+        if (!quiet) this.cue({ id, label, action:'speak', speech }, 'trigger', at);
         return true;
     }
 

@@ -310,3 +310,18 @@ the new upstream release and rebuild to keep the features.
 - The map window could ask for its map before the zone list was loaded, and kept "no matching map identity" until the next zone.
   Loading the list now makes it ask again (`mapDataRevision` in `loadPack`).
 - `plainVisit` in `app/zone-identity.js`: " - Solo", " - Group" and " +5" are the same zone. An exact name still comes first.
+
+## Reincarnation planner, "In this zone", cooldowns, fight sightings, export reminder
+
+- **Goals → Reincarnation** (`app/reincarnation.js`): rewards and the 10% per reincarnation rule are from the EQL wiki (December 2026).
+  Past reincarnations are entered by hand, since no export or log line lists them; saved with the other goals (`reborn`).
+  "Plan gear for these classes" sets the classes in Gear for every level (`plan` in `gear-path.js`).
+- **Goals → In this zone** (`app/zone-needs.js`, `needsHere` in `goals.js`): followed epics, keys and quests, starred gear, your classes'
+  collection pages, watch list, Hunter mobs. The same list is "You need here" at the top of the Zone & loot overlay.
+- **Cooldowns** (`app/cooldowns.js`): from "You activate …", spell recasts of 10 seconds or more (30 for buffs and ports) and the game's
+  own "again in N minute(s)" answer, which also teaches the real length (`eye-of-zomm-cooldowns-v1`). Shown in Triggers and on the board.
+- **Fight sightings** (`app/fight-sighting.js`, `noticeInFight` in `app.js`): a watched or needed mob named in a combat, casting or
+  consider line. Shares the 3 minute silence with the tracking alert. Switch on the Journal's Watch list tab.
+- **Export reminder** (`exportsAge`, `exportsStale` in `auto-import.js`): when each export was last run, on Goals, Gear and Character,
+  and a silent note once a day after 24 hours.
+- Undo: branch `backup-pre-reborn`.

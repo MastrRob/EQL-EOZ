@@ -15,7 +15,7 @@ assert.equal(due(9000, 9000, {}), true, 'a character with nothing loaded gets it
 assert.equal(due(9000, 9000, {}, { clearedAt:now - 5000 }), false, 'an inventory cleared by hand stays cleared');
 assert.equal(due(9000, 9000, {}, { clearedAt:now - 20000 }), true, 'until a newer export');
 assert.notEqual(exportsMark('a', { inventory:at(1), achievements:at(2) }), exportsMark('b', { inventory:at(1), achievements:at(2) }));
-assert.deepEqual(autoImportPrefs('nonsense'), { off:false, cleared:{} }); assert.equal(autoImportPrefs('{"off":true}').off, true);
+assert.deepEqual(autoImportPrefs('nonsense'), { off:false, quiet:false, cleared:{} }); assert.equal(autoImportPrefs('{"off":true}').off, true);
 assert.equal(exportsNote({ snapshot:{} }), ''); assert.match(exportsNote({ snapshot:loaded(9000, 9000) }), /outputfile inventory/); assert.doesNotMatch(exportsNote({ snapshot:loaded(9000, 9000), off:true }), /outputfile/);
 // Loading by itself never opens a file window.
 const { locate } = createRequire(import.meta.url)('../desktop/character-import-files.cjs'), folder = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'auto-import-')));

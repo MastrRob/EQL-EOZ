@@ -6,13 +6,15 @@
 // from what this PC has actually observed, whichever is longer. A "worn off"
 // line always ends a timer early. Nothing here sends input to the game.
 import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName, stems } from './spell-catalog-core.js';
-import { splitRank, durationTicksAt, durationRatePct, ticksAtRank, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
+import { Cooldowns } from './cooldowns.js';
+import { isBeneficial, spellAt, splitRank, durationTicksAt, durationRatePct, ticksAtRank, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
 
 const MAX_EFFECTS = 40;
 const CAST_WINDOW_MS = 15000;
 const MAX_LEARNED = 600;
 const SETTINGS_KEY = 'eye-of-zomm-spell-timers-v1';
 const LEARNED_KEY = 'eye-of-zomm-spell-learned-v1';
+const COOLDOWN_KEY = 'eye-of-zomm-cooldowns-v1';
 const MESSAGES_KEY = 'eye-of-zomm-spell-messages-v1';
 const MAX_MESSAGES = 400;
 const FUZZY_CAST_MS = 8000;
@@ -37,7 +39,7 @@ const QUICK_BUFF_MS = 30000;       // Legends Quick Buff casts with no "You begi
 // Lines that look like a spell landing on you or fading, for Check my log.
 const SPELLISH = /^(?:you feel|you are (?!(?:no longer )?(?:hungry|thirsty|stunned|out of|too|not|now (?:a|the|in|on|sitting|standing)))|your (?!target|spell|.*\bspell\b|faction|location|corpse|inventory|pet\b)|you begin to (?!cast)|you have stopped|you stagger|you sense)/i;
 const NOT_SPELL = /damage|points? of|experience|\bcoins?\b|platinum|loot|tells|says|told|auction|\bguild\b|skill|\bhit\b|\bmiss|slain|level|faction|\(|https?:/i;
-const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true, announceControl:true, overlayTanking:'auto' };
+const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true, overlayCooldowns:true, announceReady:false, announceControl:true, overlayTanking:'auto' };
 const text = (value, limit = 160) => String(value ?? '').slice(0, limit);
 
 export function normalizeSpellSettings(raw = {}) {
@@ -47,6 +49,7 @@ export function normalizeSpellSettings(raw = {}) {
         level:Math.max(0, Math.min(125, Math.round(Number(raw.level) || 0))),
         // Which groups also appear in the Triggers overlay (the board always has all three).
         overlayHarmful:raw.overlayHarmful !== false, overlayBuffs:raw.overlayBuffs !== false, overlayMine:raw.overlayMine !== false,
+        overlayCooldowns:raw.overlayCooldowns !== false, announceReady:raw.announceReady === true,
         announceControl:raw.announceControl !== false, overlayTanking:['auto', 'always', 'off'].includes(raw.overlayTanking) ? raw.overlayTanking : 'auto'
     };
 }
@@ -59,13 +62,14 @@ export class SpellTracker {
         this.loggedLevel = 0; this.sequence = 0; this.quickBuffAt = -Infinity;
         // Landing times outlive the displayed timer, so a too-short wiki
         // duration can still be corrected when the real wear-off line arrives.
-        this.landings = new Map(); this.disciplines = new Map();
+        this.landings = new Map(); this.disciplines = new Map(); this.cooldowns = new Cooldowns();
         // Game wording that differs from the wiki, learned on this PC:
         // folded log line → spell name, for landings and for wear-offs.
         const messages = this.read(MESSAGES_KEY) || {};
         const learnedMap = value => new Map(Object.entries(value && typeof value === 'object' ? value : {}).filter(([key, name]) => typeof name === 'string' && key.length < 300).slice(0, MAX_MESSAGES));
         this.messages = { you:learnedMap(messages.you), off:learnedMap(messages.off) };
         this.settings = normalizeSpellSettings(this.read(SETTINGS_KEY) || DEFAULT_SETTINGS);
+        this.cooldowns = new Cooldowns({ learned:this.read(COOLDOWN_KEY) || {}, onLearn:value => this.write(COOLDOWN_KEY, value) });
         const learned = this.read(LEARNED_KEY);
         this.learned = new Map(Object.entries(learned && typeof learned === 'object' ? learned : {}).filter(([, ms]) => Number.isFinite(ms) && ms > 0 && ms < 4 * 3600000).slice(0, MAX_LEARNED));
     }
@@ -114,6 +118,8 @@ export class SpellTracker {
         for (const spell of Object.values(book?.spells || {})) if (spell?.name) map.set(String(spell.name).toLowerCase(), spell);
         this.book = map.size ? map : null;
     }
+    // Cast and recast of a spell you know, at the rank in its name.
+    castTimes(name) { const { base, rank } = splitRank(name), spell = this.book?.get(base.toLowerCase()) || this.book?.get(String(name).toLowerCase()); return spell ? { ...spellAt(spell, { level:this.level() || 60, rank }), helpful:isBeneficial(spell) } : null; }
     spellNamed(name) { return this.index.byName.get(String(name || '').toLowerCase()) || this.index.bySquash?.get(squashName(name)) || null; }
     castSpell(cast) { return this.spellNamed(cast.name) || this.spellNamed(cast.base); }
     learn(effect, at) {
@@ -188,6 +194,7 @@ export class SpellTracker {
         if (!this.settings.enabled) return false;
         const message = String(line || '').replace(STAMP, '').replace(/\r$/, '').slice(0, 600);
         if (!message) return false;
+        this.cooldowns.consume(message, at, name => this.castTimes(name));
         let match;
         if ((match = /^Welcome to level (\d+)!?$/i.exec(message)) || (match = /You have gained a level! Welcome to level (\d+)!/i.exec(message))) { this.loggedLevel = Number(match[1]); return true; }
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.myCasts.push({ name:match[1], base:baseSpellName(match[1]), at }); this.myCasts = this.myCasts.slice(-6); return true; }
@@ -399,6 +406,7 @@ export class SpellTracker {
             this.put({ ...effect, reminded:effect.reminded || effect.endsAt - at <= this.settings.buffReminderSeconds * 1000 }); added += 1;
         }
         for (const [name, item] of past.disciplines) if (!this.disciplines.has(name)) this.disciplines.set(name, item);
+        this.cooldowns.adopt(past.cooldowns);
         this.loggedLevel ||= past.loggedLevel; this.primed = true;
         return added;
     }
@@ -420,8 +428,9 @@ export class SpellTracker {
             groups[effect.group].push({ id:effect.id, name:text(effect.name, 80), target:text(effect.target, 80), remainingMs, durationMs:effect.durationMs, kind:effect.kind, harmful:effect.harmful,
                 estimated:effect.estimated, ambiguous:effect.ambiguous, alternatives:effect.alternatives.map(name => text(name, 80)), fresh:at - effect.startedAt < 6000 });
         }
+        const ready = this.cooldowns.justReady(at); if (this.settings.announceReady) for (const name of ready) this.cue(`${name} ready`, 'normal', at);
         for (const list of Object.values(groups)) list.sort((left, right) => left.remainingMs - right.remainingMs);
-        return { enabled:this.settings.enabled, settings:{ ...this.settings }, level:this.level(), catalog:{ ...this.catalogInfo }, primed:this.primed === true,
+        return { enabled:this.settings.enabled, settings:{ ...this.settings }, level:this.level(), catalog:{ ...this.catalogInfo }, primed:this.primed === true, cooldowns:this.cooldowns.snapshot(at),
             disciplines:[...this.disciplines.values()].filter(item => at - item.readyAt < 600000).map(item => ({ name:text(item.name, 80), readyInMs:Math.max(0, item.readyAt - at) })), ...groups };
     }
 }
