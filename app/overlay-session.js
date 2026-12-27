@@ -201,10 +201,12 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
             if (timers) { cues(); persist(); emitTimers(timers); }
             const spellState = availability.triggers ? spells.snapshot(now()) : null, statState = availability.triggers ? stats.snapshot(now()) : null;
             if (spellState) cues();
-            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:fight.snapshot(now()), classes:classes.snapshot(), defense:defense.snapshot(now()), crits:availability.combat ? crits.snapshot() : null, notice } }));
+            if (api?.publish&&hasPanels()) await api.publish(fitOverlaySnapshot({ schemaVersion:1, sessionId, sequence:++sequence, at:now(), session:{ ...getSession(), timers, spells:spellState, stats:statState, fight:withImmune(fight.snapshot(now())), classes:classes.snapshot(), defense:defense.snapshot(now()), crits:availability.combat ? crits.snapshot() : null, notice } }));
         } catch { /* A closing renderer or unavailable panel cannot stop the owner. */ }
         finally { busy = false; if (publishPending && !disposed) { publishPending = false; requestPublish(); } }
     }
+    // What charm, mez and the rest will not do to the mob you are fighting.
+    function withImmune(state) { const notes = availability.triggers && state?.fight?.target ? spells.immune.notes(state.fight.target) : []; return notes.length ? { ...state, immune:notes } : state; }
     const unsubscribe = api?.onAction?.(async command => {
         if (disposed || !command || typeof command.action !== 'string') return;
         try {
@@ -273,6 +275,7 @@ export function createOverlaySession({ api, storage = globalThis.localStorage, g
         fightSequence:() => fight.sequence,
         fightPet:() => fight.petName(),
         isPet:name => fight.isPet(name),
+        learnImmune:rows => { if (spells.immune.adopt(rows)) requestPublish(); },
         getFight:() => fight.snapshot(now()),
         getCrits:() => crits.snapshot(),
         resetCrits:() => crits.resetFight(),

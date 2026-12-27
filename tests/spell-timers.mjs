@@ -98,7 +98,7 @@ const say = (t, line) => t.consume(`[Thu Dec 10 10:00:00 2026] ${line}`, clock);
     // Lines outside the cast window or with no catalog never match.
     clock += 60000; assert.equal(say(t, 'a test mob slows down.'), false);
     t.setSettings({ enabled:false }); assert.equal(say(t, 'You slow down.'), false, 'Disabled tracking reads nothing');
-    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125, overlayHarmful:true, overlayBuffs:true, overlayMine:true, overlayCooldowns:true, announceReady:false, announceControl:true, overlayTanking:'auto' });
+    assert.deepEqual(normalizeSpellSettings({ buffReminderSeconds:7, level:999 }), { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:125, overlayHarmful:true, overlayBuffs:true, overlayMine:true, overlayCooldowns:true, announceReady:false, announceImmune:true, announceControl:true, overlayTanking:'auto' });
     assert.equal(normalizeSpellSettings({ overlayBuffs:false }).overlayBuffs, false, 'Overlay groups can be turned off');
 }
 

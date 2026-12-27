@@ -325,3 +325,11 @@ the new upstream release and rebuild to keep the features.
 - **Export reminder** (`exportsAge`, `exportsStale` in `auto-import.js`): when each export was last run, on Goals, Gear and Character,
   and a silent note once a day after 24 hours.
 - Undo: branch `backup-pre-reborn`.
+
+## Mobs that can't be charmed or mezzed
+
+- `app/immunity.js`: the game says "This NPC cannot be charmed." and names the mob on the next line ("… resisted your …!"). Same for
+  mez, root, snare, slow and fear. Remembered per mob name in `eye-of-zomm-immune-v1`, and filled once from the whole log through
+  `/api/journal`. "(with this spell)" and "too high of a level" count for that spell only. A later success clears it.
+- Spoken on a failed cast and when you consider a known mob; labels on the Current target overlay. Switch in Spell timers.
+- Undo: branch `backup-pre-immunity`.

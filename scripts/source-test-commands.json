@@ -296,6 +296,7 @@
   ["--check","app/gear-path.js"],
   ["--check","app/auto-import.js"],
   ["--check","app/cooldowns.js"],
+  ["--check","app/immunity.js"],
   ["--check","app/reincarnation.js"],
   ["--check","app/zone-needs.js"],
   ["--check","app/fight-sighting.js"],
@@ -304,6 +305,7 @@
   ["tests/gear-path.mjs"],
   ["tests/auto-import.mjs"],
   ["tests/batch-reborn.mjs"],
+  ["tests/immunity.mjs"],
   ["tests/contribution-era-native.mjs"],
   ["--check","scripts/test-contribution-era-workspace.mjs"]
 ]

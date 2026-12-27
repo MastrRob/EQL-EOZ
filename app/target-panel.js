@@ -50,7 +50,7 @@ export function renderTarget(session = {}, { now = Date.now(), limit = 4 } = {})
         const target = session.target?.name === fight.target ? session.target : null;
         const kind = [target?.level ? `Level ${target.level}` : '', target?.named ? 'named' : ''].filter(Boolean).join(' ') + (fight.active === false ? ' · last fight' : '');
         const pet = session.fight.pet || 'Your pet';
-        return `<div class="target-name">${escapeHtml(fight.target)}</div><div class="target-sub">${escapeHtml(kind.replace(/^ · /, ''))}</div>
+        return `<div class="target-name">${escapeHtml(fight.target)}</div><div class="target-sub">${escapeHtml(kind.replace(/^ · /, ''))}</div>${(session.fight.immune || []).length ? `<div class="target-immune">${session.fight.immune.map(note => `<span>${escapeHtml(note)}</span>`).join('')}</div>` : ''}
             <div class="target-dps"><strong>${count(fight.totalDps)}</strong><span>DPS<br>${clock(number(fight.seconds) * 1000)}</span></div>
             ${bars([{ name:'You', value:number(fight.youDps) }, { name:`${pet} (pet)`, value:number(fight.petDps), note:fight.petOwnDps ? `${count(fight.petOwnDps)} once in` : '' }])}${lootRows(target, limit)}${foot}`;
     }

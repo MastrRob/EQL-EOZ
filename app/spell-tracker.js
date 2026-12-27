@@ -7,6 +7,7 @@
 // line always ends a timer early. Nothing here sends input to the game.
 import { buildSpellIndex, durationAt, foldMessage, baseSpellName, similarity, squashName, stems } from './spell-catalog-core.js';
 import { Cooldowns } from './cooldowns.js';
+import { Immunities } from './immunity.js';
 import { isBeneficial, spellAt, splitRank, durationTicksAt, durationRatePct, ticksAtRank, TICK_MS, PERMANENT_TICKS } from './spellbook-core.js';
 
 const MAX_EFFECTS = 40;
@@ -14,6 +15,7 @@ const CAST_WINDOW_MS = 15000;
 const MAX_LEARNED = 600;
 const SETTINGS_KEY = 'eye-of-zomm-spell-timers-v1';
 const LEARNED_KEY = 'eye-of-zomm-spell-learned-v1';
+const IMMUNE_KEY = 'eye-of-zomm-immune-v1';
 const COOLDOWN_KEY = 'eye-of-zomm-cooldowns-v1';
 const MESSAGES_KEY = 'eye-of-zomm-spell-messages-v1';
 const MAX_MESSAGES = 400;
@@ -39,7 +41,7 @@ const QUICK_BUFF_MS = 30000;       // Legends Quick Buff casts with no "You begi
 // Lines that look like a spell landing on you or fading, for Check my log.
 const SPELLISH = /^(?:you feel|you are (?!(?:no longer )?(?:hungry|thirsty|stunned|out of|too|not|now (?:a|the|in|on|sitting|standing)))|your (?!target|spell|.*\bspell\b|faction|location|corpse|inventory|pet\b)|you begin to (?!cast)|you have stopped|you stagger|you sense)/i;
 const NOT_SPELL = /damage|points? of|experience|\bcoins?\b|platinum|loot|tells|says|told|auction|\bguild\b|skill|\bhit\b|\bmiss|slain|level|faction|\(|https?:/i;
-const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true, overlayCooldowns:true, announceReady:false, announceControl:true, overlayTanking:'auto' };
+const DEFAULT_SETTINGS = { enabled:true, announceHarmful:true, buffReminderSeconds:60, level:0, overlayHarmful:true, overlayBuffs:true, overlayMine:true, overlayCooldowns:true, announceReady:false, announceImmune:true, announceControl:true, overlayTanking:'auto' };
 const text = (value, limit = 160) => String(value ?? '').slice(0, limit);
 
 export function normalizeSpellSettings(raw = {}) {
@@ -49,7 +51,7 @@ export function normalizeSpellSettings(raw = {}) {
         level:Math.max(0, Math.min(125, Math.round(Number(raw.level) || 0))),
         // Which groups also appear in the Triggers overlay (the board always has all three).
         overlayHarmful:raw.overlayHarmful !== false, overlayBuffs:raw.overlayBuffs !== false, overlayMine:raw.overlayMine !== false,
-        overlayCooldowns:raw.overlayCooldowns !== false, announceReady:raw.announceReady === true,
+        overlayCooldowns:raw.overlayCooldowns !== false, announceReady:raw.announceReady === true, announceImmune:raw.announceImmune !== false,
         announceControl:raw.announceControl !== false, overlayTanking:['auto', 'always', 'off'].includes(raw.overlayTanking) ? raw.overlayTanking : 'auto'
     };
 }
@@ -70,6 +72,7 @@ export class SpellTracker {
         this.messages = { you:learnedMap(messages.you), off:learnedMap(messages.off) };
         this.settings = normalizeSpellSettings(this.read(SETTINGS_KEY) || DEFAULT_SETTINGS);
         this.cooldowns = new Cooldowns({ learned:this.read(COOLDOWN_KEY) || {}, onLearn:value => this.write(COOLDOWN_KEY, value) });
+        this.immune = new Immunities({ saved:this.read(IMMUNE_KEY) || [], onChange:rows => this.write(IMMUNE_KEY, rows) });
         const learned = this.read(LEARNED_KEY);
         this.learned = new Map(Object.entries(learned && typeof learned === 'object' ? learned : {}).filter(([, ms]) => Number.isFinite(ms) && ms > 0 && ms < 4 * 3600000).slice(0, MAX_LEARNED));
     }
@@ -195,6 +198,7 @@ export class SpellTracker {
         const message = String(line || '').replace(STAMP, '').replace(/\r$/, '').slice(0, 600);
         if (!message) return false;
         this.cooldowns.consume(message, at, name => this.castTimes(name));
+        const immune = this.immune.consume(message, at); if (immune && this.settings.announceImmune) this.cue(immune, 'high', at);
         let match;
         if ((match = /^Welcome to level (\d+)!?$/i.exec(message)) || (match = /You have gained a level! Welcome to level (\d+)!/i.exec(message))) { this.loggedLevel = Number(match[1]); return true; }
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.myCasts.push({ name:match[1], base:baseSpellName(match[1]), at }); this.myCasts = this.myCasts.slice(-6); return true; }
@@ -406,7 +410,7 @@ export class SpellTracker {
             this.put({ ...effect, reminded:effect.reminded || effect.endsAt - at <= this.settings.buffReminderSeconds * 1000 }); added += 1;
         }
         for (const [name, item] of past.disciplines) if (!this.disciplines.has(name)) this.disciplines.set(name, item);
-        this.cooldowns.adopt(past.cooldowns);
+        this.cooldowns.adopt(past.cooldowns); this.immune.adopt(past.immune.list());
         this.loggedLevel ||= past.loggedLevel; this.primed = true;
         return added;
     }

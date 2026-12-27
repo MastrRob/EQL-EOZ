@@ -25,11 +25,12 @@ function readLoot(text) {
 
 class LogJournal {
     constructor() { this.reading = null; this.reset(''); }
-    reset(file) { Object.assign(this, { file, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
+    reset(file) { Object.assign(this, { file, immune:null, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
     line(line) {
         if (line.length < 30 || line.length > 400 || line[0] !== '[') return;
         const end = line.indexOf('] '); if (end < 20) return;
         const text = line.slice(end + 2), first = text[0];
+        this.immune?.consume(text);
         // Skip chat and the bulk of combat before parsing a date.
         if (text.includes('replay timer') && (text.startsWith('You have received a replay timer') || first === "'")) { const match = LOCKOUT.exec(text), at = match && Date.parse(line.slice(1, end)); if (at && this.lockouts.size < 500) this.lockouts.set(match[1] || match[2], { name:match[1] || match[2], until:at + (((+match[3] * 24 + +match[4]) * 60 + +match[5]) * 60 + +match[6]) * 1000, at }); return; }
         // "A kobold scowls at you, ready to attack -- looks kind of risky. (Lvl: 12)"
@@ -88,8 +89,10 @@ class LogJournal {
     read(file) {
         if (this.reading) return this.reading;
         this.reading = (async () => {
-            const { size } = await fs.promises.stat(file);
+            const { Immunities } = await import('../app/immunity.js'), { size } = await fs.promises.stat(file);
             if (file !== this.file || size < this.offset) this.reset(file);
+            // Mobs your own log already showed cannot be charmed, mezzed and so on.
+            this.immune ||= new Immunities();
             if (size > this.offset) {
                 // Stop at the last full line; the game may be halfway through writing one.
                 const handle = await fs.promises.open(file, 'r'), tail = Buffer.alloc(Math.min(65536, size - this.offset)); let end = size;
@@ -101,7 +104,7 @@ class LogJournal {
         return this.reading;
     }
     result() {
-        return { bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
+        return { immune:this.immune?.list() || [], bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
             factions:[...this.factions.values()].map(row => ({ ...row, by:[...row.by.values()].filter(mob => mob.points).sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.kills - a.kills).slice(0, 12) })) };
     }
 }
