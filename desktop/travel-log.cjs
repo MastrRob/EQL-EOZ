@@ -14,6 +14,7 @@ class TravelLog {
             if (text.startsWith('You begin casting ')) { spell = text.slice(18).replace(/\.$/, ''); at = Date.parse(line.slice(1, 25)); cast.add(spell); }
             else if (text.startsWith('Your spell ') || text.startsWith('Your casting ')) { if (/interrupted|fizzles/.test(text)) spell = ''; }
             else if (text.startsWith('You have gained a level! Welcome to level ')) level = Number.parseInt(text.slice(42), 10) || level;
+            else if (/^You have (?:gained the ability|improved) \"?Class Reincarnation: /.test(text)) level = 1;
             else if (text === 'You feel yourself bind to the area.') bind = zone || bind;
             else if (text.startsWith('You have entered ') && !text.startsWith('You have entered an area')) {
                 zone = text.slice(17).replace(/\.$/, '').replace(/\s+\d+\s*\([^)]*\)$/, '');

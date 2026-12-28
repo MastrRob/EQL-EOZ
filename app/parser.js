@@ -541,6 +541,12 @@ export class EQLogParser {
             return this.rememberEvent({ type: 'profile', level: this.level, classes: this.classes.slice(), character: this.character });
         }
 
+        // Reincarnating prints one line per class; all of them are level 1 again.
+        if (/^You have (?:gained the ability|improved) \"?Class Reincarnation: /.test(text) && this.level !== 1) {
+            this.level = 1;
+            return this.rememberEvent({ type: 'profile', level: 1, classes: this.classes.slice(), character: this.character });
+        }
+
         // Common EQ /location output variants. We intentionally do not send /loc;
         // this only consumes a line the game already wrote.
         const locationPatterns = [

@@ -10,7 +10,7 @@ import { className, inventoryPlaces, pageClasses, pagesDone, parseCollections, p
 import { skyTest } from './sky-tests.js';
 import { KEY_OPENS } from './zone-keys.js';
 import { needText, zoneNeeds } from './zone-needs.js';
-import { rebornAction, rebornHtml } from './reincarnation.js';
+import { countLogged, rebornAction, rebornHtml } from './reincarnation.js';
 export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export const QUESTS = [...EPICS, ...KEYS];
@@ -203,6 +203,7 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     async function refresh() {
         if (loading) return; loading = true;
         try { const [raw, log] = await Promise.all([loadExports(), loadJournal().catch(() => null)]); exports = readExports(raw); error = exports.error; journal = log; // The export says what you have; the log only adds what you kept since then.
+            const counted = countLogged(mine().reborn, log?.reborn, log?.until); if (counted) { mine().reborn = counted; save(); }
             offered = new Set((log?.offers || []).map(row => `${goalKey(row.item)}|${goalKey(row.to)}`)); stored = new Set((log?.stored || []).map(goalKey));
             looted = new Set((log?.loot || []).filter(row => row.keptAt > exports.inventoryAt).map(row => goalKey(row.item))); loaded = true; }
         catch (problem) { error = problem?.message || 'Your exports could not be read.'; }

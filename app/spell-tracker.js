@@ -201,6 +201,7 @@ export class SpellTracker {
         const immune = this.immune.consume(message, at); if (immune && this.settings.announceImmune) this.cue(immune, 'high', at);
         let match;
         if ((match = /^Welcome to level (\d+)!?$/i.exec(message)) || (match = /You have gained a level! Welcome to level (\d+)!/i.exec(message))) { this.loggedLevel = Number(match[1]); return true; }
+        if (/^You have (?:gained the ability|improved) \"?Class Reincarnation: /.test(message)) { this.loggedLevel = 1; return true; }
         if ((match = /^You begin casting (.+?)\.$/.exec(message))) { this.myCasts.push({ name:match[1], base:baseSpellName(match[1]), at }); this.myCasts = this.myCasts.slice(-6); return true; }
         if (/^You activate Quick Buff\.?$/i.test(message)) { this.quickBuffAt = at; return true; }
         // Lines that name the spell hitting you. Several spells print the same

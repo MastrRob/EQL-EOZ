@@ -314,7 +314,8 @@ the new upstream release and rebuild to keep the features.
 ## Reincarnation planner, "In this zone", cooldowns, fight sightings, export reminder
 
 - **Goals → Reincarnation** (`app/reincarnation.js`): rewards and the 10% per reincarnation rule are from the EQL wiki (December 2026).
-  Past reincarnations are entered by hand, since no export or log line lists them; saved with the other goals (`reborn`).
+  Counted from the log ("You have gained the ability "Class Reincarnation: …"", `reborn` in `log-journal.cjs`, `countLogged`), or by
+  hand for older ones; saved with the other goals (`reborn`). The same lines set the level back to 1 everywhere.
   "Plan gear for these classes" sets the classes in Gear for every level (`plan` in `gear-path.js`).
 - **Goals → In this zone** (`app/zone-needs.js`, `needsHere` in `goals.js`): followed epics, keys and quests, starred gear, your classes'
   collection pages, watch list, Hunter mobs. The same list is "You need here" at the top of the Zone & loot overlay.

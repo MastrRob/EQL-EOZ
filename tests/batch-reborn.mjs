@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { Cooldowns } from '../app/cooldowns.js';
 import { SpellTracker } from '../app/spell-tracker.js';
 import { combatSections } from '../app/combat-sections.js';
-import { CLASSES, RACES, CLASS_REWARDS, RACE_REWARDS, cleanReborn, climb, markDone, pace, penalty, rebornAction, rebornHtml } from '../app/reincarnation.js';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createRequire } from 'node:module';
+import { countLogged, CLASSES, RACES, CLASS_REWARDS, RACE_REWARDS, cleanReborn, climb, markDone, pace, penalty, rebornAction, rebornHtml } from '../app/reincarnation.js';
 import { needText, overlayNeeds, zoneNeeds } from '../app/zone-needs.js';
 import { sighted } from '../app/fight-sighting.js';
 import { exportsAge, exportsStale } from '../app/auto-import.js';
@@ -39,6 +40,21 @@ const me = { classes:['Warrior', 'Druid', 'Enchanter'], race:'Iksar' };
 assert.deepEqual(rebornAction(null, { rebornPick:'class|Bard' }, '', me).plan, ['Druid', 'Enchanter', 'Bard'], 'a fourth class replaces the first'); assert.equal(rebornAction(null, { goalTab:'keys' }), null);
 assert.equal(rebornAction(null, { rebornDone:'' }, '', me).classes.Enchanter.n, 1); assert.equal(rebornAction({ classes:{ Bard:{ n:1 } } }, { rebornCount:'class|Bard|-1' }).classes.Bard, undefined);
 assert.match(rebornHtml(null, { ...me, canGear:true }), /Rank 1: 2% less melee damage taken/); assert.match(rebornHtml(null, me), /No extra XP at any level/); assert.doesNotMatch(rebornHtml(null, { classes:[], race:'<b>' }), /<b><\/b>|undefined|NaN/);
+
+// Counted from the log: one second, one line for the race and each class.
+const D = Date.UTC(2027, 0, 3), event = (at, race, ...classes) => ({ at, race, classes });
+let logged = countLogged(null, [event(D, 'Iksar', 'Warrior', 'Druid', 'Enchanter')]); assert.deepEqual(logged.classes.Druid, { n:1, top:55 }); assert.deepEqual(logged.races.Iksar, { n:1, top:55 }); assert.equal(countLogged(logged, [event(D, 'Iksar', 'Warrior')]), null, 'never counted twice');
+assert.equal(countLogged(logged, [event(D, 'Iksar', 'Warrior'), event(D + 1e6, 'Troll', 'Warrior', 'Bard', 'Monk')]).classes.Warrior.n, 2);
+assert.equal(countLogged({ classes:{ Druid:{ n:1 } } }, [event(D, 'Iksar', 'Druid')]).classes.Druid.n, 1, 'one already typed in is not added again'); assert.equal(countLogged(null, [event(Date.UTC(2026, 10, 20), 'Ogre', 'Bard')]).classes.Bard.top, 50, 'before Kunark it was level 50');
+const pressed = { ...logged, classes:{ ...logged.classes, Druid:{ n:2, top:55 } }, doneAt:D + 2e6 }; assert.equal(countLogged(pressed, [event(D + 1e6, 'Iksar', 'Druid')]).classes.Druid.n, 2, 'the button and the log are one');
+assert.equal(countLogged(null, []), null);
+const typed = countLogged({ classes:{ Bard:{ n:2 } } }, [], D); assert.equal(countLogged(typed, [event(D + 5000, 'Ogre', 'Bard')]).classes.Bard.n, 3, 'a new one adds to what was typed in');
+{
+    const { LogJournal } = createRequire(import.meta.url)('../desktop/log-journal.cjs'), { TravelLog } = createRequire(import.meta.url)('../desktop/travel-log.cjs'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'reborn-')), file = path.join(folder, 'eqlog_Tester_sample.txt');
+    const lines = ['You have gained a level! Welcome to level 55!', ...['Race Reincarnation: Dark Elf', 'Class Reincarnation: Shadow Knight', 'Class Reincarnation: Bard'].map(name => `You have gained the ability "${name}" at a cost of 0 ability points.`)]; fs.writeFileSync(file, lines.map(line => `[Sun Jan 03 10:00:00 2027] ${line}\r\n`).join(''));
+    const found = (await new LogJournal().read(file)).reborn; assert.equal(found.length, 1); assert.deepEqual([found[0].race, found[0].classes], ['Dark Elf', ['Shadow Knight', 'Bard']]); assert.equal((await new TravelLog().read(file)).level, 1, 'the level goes back to 1'); fs.rmSync(folder, { recursive:true });
+    const { EQLogParser } = await import('../app/parser.js'), parser = new EQLogParser({}); for (const line of lines) parser.parse(`[Sun Jan 03 10:00:00 2027] ${line}`); assert.equal(parser.level, 1);
+}
 
 // ---- what this zone has
 const needs = zoneNeeds([{ name:'a swamp thing', kind:'hunter' }, { name:'A Swamp Thing', gives:'Mossy Ring', why:'starred gear', kind:'star' }, { name:'a swamp thing', gives:'Mossy Ring', why:'Bog page', kind:'collection' }, { name:'Old Croaker', gives:'Croaker Eye', why:'Druid epic', kind:'epic' }]);

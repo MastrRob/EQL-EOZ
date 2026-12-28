@@ -35,6 +35,7 @@ export class SessionStats {
             return true;
         }
         if ((match = /Welcome to level (\d+)!/i.exec(message))) { this.level = Number(match[1]); this.sinceDing = 0; return true; }
+        if (/^You have (?:gained the ability|improved) \"?Class Reincarnation: /.test(message)) { this.level = 1; this.sinceDing = 0; return true; }
         if ((match = /^You have slain (.+?)!$/.exec(message))) { this.mark(at); this.kills.push({ at, name:match[1].slice(0, 80) }); this.trim(this.kills, at); return true; }
         if (/^You receive .+ from the corpse\.$/.test(message)) { const value = coinValue(message); if (value) { this.mark(at); this.coin.push({ at, value }); this.trim(this.coin, at); } return true; }
         if ((match = /^--You have looted an? (.+?) from .+?\.--$/.exec(message))) { this.lastLoot = { at, item:match[1].slice(0, 80) }; return true; }

@@ -11,6 +11,8 @@ const OFFER = /^You offered \d+ (.+?)(?: \+\d{1,2})? to (.+?)\.$/;
 const FACTION = /^Your faction standing with (.+) (?:has been adjusted by (-?\d+)|could not possibly get any (better|worse))\.$/;
 // The game's own lockout message, and the lines /dzListTimers prints.
 const LOCKOUT = /^(?:You have received a replay timer for '(.+?)':|'(.+?)' replay timer:)\s*(\d+)d:\s*(\d+)h:\s*(\d+)m:\s*(\d+)s remaining\.$/;
+// One line for the race and one for each class, all in the same second.
+const REBORN = /^You have (?:gained the ability|improved) "?(Class|Race) Reincarnation: ([A-Za-z ]{3,30}?)(?: \d+)?"? at a cost of /;
 const ENTERED = /^You have entered (.+)\.$/;
 
 // "The Ruins of Old Guk 4 (Refined)" and "Nagafen's Lair - Solo" are the same place.
@@ -25,12 +27,17 @@ function readLoot(text) {
 
 class LogJournal {
     constructor() { this.reading = null; this.reset(''); }
-    reset(file) { Object.assign(this, { file, immune:null, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
+    reset(file) { Object.assign(this, { file, reborn:[], immune:null, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
     line(line) {
         if (line.length < 30 || line.length > 400 || line[0] !== '[') return;
         const end = line.indexOf('] '); if (end < 20) return;
         const text = line.slice(end + 2), first = text[0];
         this.immune?.consume(text);
+        if (first === 'Y' && text.includes(' Reincarnation: ')) {
+            const match = REBORN.exec(text), at = match && Date.parse(line.slice(1, end)); if (!at) return;
+            let row = this.reborn.at(-1); if (!row || at - row.at > 5000) { row = { at, race:'', classes:[] }; this.reborn.push(row); if (this.reborn.length > 500) this.reborn.shift(); }
+            if (match[1] === 'Race') row.race = match[2]; else if (!row.classes.includes(match[2])) row.classes.push(match[2]); return;
+        }
         // Skip chat and the bulk of combat before parsing a date.
         if (text.includes('replay timer') && (text.startsWith('You have received a replay timer') || first === "'")) { const match = LOCKOUT.exec(text), at = match && Date.parse(line.slice(1, end)); if (at && this.lockouts.size < 500) this.lockouts.set(match[1] || match[2], { name:match[1] || match[2], until:at + (((+match[3] * 24 + +match[4]) * 60 + +match[5]) * 60 + +match[6]) * 1000, at }); return; }
         // "A kobold scowls at you, ready to attack -- looks kind of risky. (Lvl: 12)"
@@ -104,7 +111,7 @@ class LogJournal {
         return this.reading;
     }
     result() {
-        return { immune:this.immune?.list() || [], bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
+        return { reborn:this.reborn.map(row => ({ ...row, classes:[...row.classes] })), immune:this.immune?.list() || [], bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
             factions:[...this.factions.values()].map(row => ({ ...row, by:[...row.by.values()].filter(mob => mob.points).sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.kills - a.kills).slice(0, 12) })) };
     }
 }
