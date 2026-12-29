@@ -64,7 +64,9 @@ export function roleOf(spell) {
         return 'debuff';
     }
     if ([35, 36, 116].some(spa => slotsOf(spell).some(slot => slot[1] === spa && slot[2] < 0))) return 'cure';
-    if (hp && hp[2] > 0 && (Number(spell.category) === 42 || !lasting(spell) || hp[1] === 79 || hp[1] === 147)) return 'heal';
+    // A lasting HP or AC buff that also heals once when it lands (Skin like Rock) is still a buff.
+    const armor = lasting(spell) && slotsOf(spell).some(slot => [1, 69].includes(slot[1]) && slot[2] > 0);
+    if (!armor && hp && hp[2] > 0 && (Number(spell.category) === 42 || !lasting(spell) || hp[1] === 79 || hp[1] === 147)) return 'heal';
     if (lasting(spell) && buffValue(spell).points > 0) return 'buff';
     if (hp && hp[2] > 0) return 'heal';
     return [...spas].every(spa => UTILITY_SPAS.has(spa) || spa === 254 || spa === 10) ? 'utility' : (lasting(spell) ? 'buff' : 'utility');

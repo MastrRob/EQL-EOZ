@@ -77,4 +77,5 @@ assert.deepEqual(reviewSet(book, [9], { classes:['Enchanter'], level:20, exclude
 // Your rank raises a buff's value (AC +3% per rank).
 assert(buffValue(spells[5], 30, { rank:10 }).points > buffValue(spells[5], 30).points);
 
+assert.equal(roleOf({ id:90, name:'Skin like Test', targetType:5, goodEffect:1, beneficial:true, durationFormula:11, durationTicks:270, slots:[[1, 1, 25, 0, 100, 0], [2, 69, 60, 0, 100, 0], [3, 79, 60, 0, 100, 0]] }), 'buff', 'a buff that also heals once is still a buff');
 console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');
