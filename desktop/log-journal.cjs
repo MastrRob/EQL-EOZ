@@ -4,6 +4,8 @@
 // kept in memory.
 const fs = require('node:fs');
 const readline = require('node:readline');
+const path = require('node:path');
+const { LevelLog } = require('./level-log.cjs');
 
 const MAX_RECENT = 4000, MAX_ROWS = 20000;
 const LOOT = /^(?:--)?You (?:have )?looted (?:(an?|the|\d+) )?(.+?) from (.+?)(?: and sold it for (.+?)| and (stored) it in your collections| and merged it in (your collections) to create an? (.+?)| to create an? (.+?))?\.?(?:--)?$/;
@@ -27,14 +29,16 @@ function readLoot(text) {
 
 class LogJournal {
     constructor() { this.reading = null; this.reset(''); }
-    reset(file) { Object.assign(this, { file, reborn:[], immune:null, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
+    reset(file) { Object.assign(this, { file, leveling:new LevelLog({ character:/^eqlog_([^_]+)_/i.exec(path.basename(String(file || '')))?.[1] || '', baseZone }), reborn:[], immune:null, offset:0, zone:'', kills:new Map(), loot:new Map(), recent:[], factions:new Map(), cons:new Map(), offers:new Map(), stored:new Set(), pending:[], pendingAt:0, expAt:0, unpaid:null, tier:'', lockouts:new Map(), since:0, activeMs:0, lastAt:0 }); }
     line(line) {
         if (line.length < 30 || line.length > 400 || line[0] !== '[') return;
         const end = line.indexOf('] '); if (end < 20) return;
         const text = line.slice(end + 2), first = text[0];
         this.immune?.consume(text);
+        if (first === 'Y' || first === '[') this.leveling.line(text, () => Date.parse(line.slice(1, end)) || 0);
         if (first === 'Y' && text.includes(' Reincarnation: ')) {
             const match = REBORN.exec(text), at = match && Date.parse(line.slice(1, end)); if (!at) return;
+            this.leveling.reborn(at);
             let row = this.reborn.at(-1); if (!row || at - row.at > 5000) { row = { at, race:'', classes:[] }; this.reborn.push(row); if (this.reborn.length > 500) this.reborn.shift(); }
             if (match[1] === 'Race') row.race = match[2]; else if (!row.classes.includes(match[2])) row.classes.push(match[2]); return;
         }
@@ -111,7 +115,7 @@ class LogJournal {
         return this.reading;
     }
     result() {
-        return { reborn:this.reborn.map(row => ({ ...row, classes:[...row.classes] })), immune:this.immune?.list() || [], bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
+        return { leveling:this.leveling.result(), reborn:this.reborn.map(row => ({ ...row, classes:[...row.classes] })), immune:this.immune?.list() || [], bytes:this.offset, since:this.since, until:this.lastAt, activeMs:this.activeMs, zone:this.zone, lockouts:[...this.lockouts.values()], offers:[...this.offers.values()], stored:[...this.stored], kills:[...this.kills.values()], loot:[...this.loot.values()], recent:this.recent.slice(-MAX_RECENT),
             factions:[...this.factions.values()].map(row => ({ ...row, by:[...row.by.values()].filter(mob => mob.points).sort((a, b) => Math.abs(b.points) - Math.abs(a.points) || b.kills - a.kills).slice(0, 12) })) };
     }
 }

@@ -1,5 +1,6 @@
 // The Travel screen: every zone and how they connect, a search, and the way there.
 import { LINKS, ZONES, availablePorts, findRoute, stepText, travelZone } from './travel-routes.js';
+import { CITIES, FIT_TEXT, fit, rangeText } from './zone-levels.js';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 // Laid out by hand, roughly as the lands lie. Not to scale.
 export const PLACES = {
@@ -7,8 +8,8 @@ export const PLACES = {
     'Jaggedpine Forest':[245, 55], 'Surefall Glade':[245, 100], 'Qeynos Hills':[245, 150], 'North Qeynos':[245, 205], 'Qeynos Aqueducts':[340, 232], 'South Qeynos':[245, 260], 'Blackburrow':[340, 85], 'Everfrost Peaks':[430, 60], 'Halas':[430, 20], 'Permafrost':[520, 45],
     'West Karana':[340, 150], 'North Karana':[430, 150], 'East Karana':[520, 150], 'Gorge of King Xorbb':[520, 100], 'Runnyeye Citadel':[610, 70], 'Misty Thicket':[700, 70], 'Rivervale':[700, 115], 'Kithicor Forest':[700, 165], 'Highpass Hold':[610, 165], 'High Keep':[610, 210],
     'South Karana':[430, 215], 'Splitpaw Lair':[430, 262], 'Lake Rathetear':[340, 300], 'The Arena':[245, 315], 'Rathe Mountains':[340, 360], 'The Feerrott':[430, 390], 'Oggok':[340, 415], 'Cazic Thule':[430, 440], 'Plane of Fear':[520, 440], 'Innothule Swamp':[520, 370], 'Grobb':[610, 400], 'Upper Guk':[520, 315], 'Lower Guk':[610, 335],
-    'West Commonlands':[700, 220], 'Befallen':[610, 258], 'East Commonlands':[790, 220], 'Nektulos Forest':[790, 165], 'Lake Nerius':[880, 180], 'Nektropos Castle':[970, 195], 'Neriak - Foreign Quarter':[880, 135], 'Neriak - Commons':[970, 115], 'Neriak - Third Gate':[970, 70],
-    'Lavastorm Mountains':[790, 105], 'Najena':[880, 90], 'The Temple of Solusek Ro':[790, 60], "Solusek's Eye (Sol A)":[880, 50], "Nagafen's Lair (Sol B)":[880, 15],
+    'West Commonlands':[700, 220], 'Befallen':[610, 258], 'East Commonlands':[790, 220], 'Nektulos Forest':[790, 165], 'Lake Nerius':[880, 180], 'Nektropos Castle':[970, 195], 'Neriak - Foreign Quarter':[880, 135], 'Neriak - Commons':[970, 115], 'Neriak - Third Gate':[1000, 78],
+    'Lavastorm Mountains':[790, 105], 'Najena':[880, 90], 'The Temple of Solusek Ro':[790, 60], "Solusek's Eye (Sol A)":[880, 50], "Nagafen's Lair (Sol B)":[975, 22],
     'West Freeport':[880, 235], 'North Freeport':[970, 240], 'East Freeport':[880, 285], 'Plane of Sky':[970, 280], 'North Ro':[790, 285], 'New Sebilis Expedition':[700, 270], 'Oasis of Marr':[790, 340], 'Plane of Hate':[880, 345], 'South Ro':[700, 375],
     'Ocean of Tears':[1000, 325], 'Butcherblock Mountains':[1110, 305], 'South Kaladim':[1110, 255], 'North Kaladim':[1110, 210], 'Greater Faydark / Kelethin':[1210, 270], 'Crushbone':[1210, 220], 'Northern Felwithe':[1310, 240], 'Southern Felwithe':[1310, 195], 'Lesser Faydark':[1210, 325], 'Mistmoore Castle':[1210, 372], 'Steamfont Mountains':[1310, 325], "Ak'Anon":[1310, 372], "Dagnor's Cauldron":[1110, 365], 'The Estate of Unrest':[1110, 412], 'Kedge Keep':[1000, 385],
     'Timorous Deep':[880, 455], 'The Overthere':[520, 540], 'Howling Stones (Charasis)':[420, 510], 'Skyfire Mountains':[420, 580], "Veeshan's Peak":[320, 580], 'Frontier Mountains':[520, 620], 'Temple of Droga':[620, 580], 'Mines of Nurga':[620, 620], 'Burning Wood':[420, 660], 'Chardok':[320, 660], 'Dreadlands':[520, 700], "Karnor's Castle":[420, 720], 'Firiona Vie':[640, 720], 'Lake of Ill Omen':[720, 660], 'Warsliks Woods':[720, 560], 'Dalnir':[720, 510],
@@ -29,7 +30,7 @@ export function searchZones(query) {
 const KEYED = new Set(["Veeshan's Peak", 'Old Sebilis']);
 const KEY = 'eye-of-zomm-travel-v1', PORTERS = ['Druid', 'Wizard'];
 
-export function mountTravelView({ root, storage, load, getMe, resolve, onRoute = () => {} }) {
+export function mountTravelView({ root, storage, load, getMe, resolve, levels = () => new Map(), onRoute = () => {} }) {
     let saved = {}, facts = { ports:[], gate:{}, log:{} }, problem = '', shown = false, to = '', planFrom = '', route = null, walk = null, character = '';
     try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
     const mine = () => saved[character] ||= {};
@@ -39,15 +40,16 @@ export function mountTravelView({ root, storage, load, getMe, resolve, onRoute =
         <label>From <select data-travel-from></select></label><button type="button" class="secondary-button" data-travel-clear>Clear</button></div><div class="travel-found" data-travel-found></div>
         <div class="travel-steps" data-travel-steps role="status"></div>
         <div class="travel-ports" data-travel-ports></div>
+        <p class="travel-key" data-travel-key></p>
         <div class="travel-map" data-travel-map></div>
-        <p class="gear-note">Solid lines are zone lines, dashed are boats and translocators (free below level 20, up to 50pp after), dotted are portals. An arrow only goes one way. Connections come from the EQL wiki and your game's maps.</p>`;
+        <p class="gear-note">Solid lines are zone lines, dashed are boats and translocators (free below level 20, up to 50pp after), dotted are portals. An arrow only goes one way. Connections come from the EQL wiki and your game's maps. Levels are where most mobs sit in the normal zone, from the wiki.</p>`;
     const $ = selector => root.querySelector(selector), search = $('[data-travel-to]');
     $('[data-travel-from]').innerHTML = `<option value="">Where I am</option>${ZONES.map(name => `<option>${esc(name)}</option>`).join('')}`;
     const line = ([a, b, type, oneWay], index) => { const [x1, y1] = PLACES[a], [x2, y2] = PLACES[b]; return `<line data-link="${index}" class="travel-link is-${type}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${oneWay ? ' marker-end="url(#travel-arrow)"' : ''}/>`; };
     $('[data-travel-map]').innerHTML = `<svg viewBox="0 0 1380 750" role="img" aria-label="Zone connections"><defs><marker id="travel-arrow" viewBox="0 0 8 8" refX="16" refY="4" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0 0L8 4L0 8z" fill="#7d8ba0"/></marker></defs>
         <g class="travel-lands"><text x="16" y="28">ODUS</text><text x="245" y="28">ANTONICA</text><text x="1110" y="165">FAYDWER</text><text x="230" y="520">KUNARK</text></g>
         <g>${LINKS.map(line).join('')}</g><g data-travel-hops></g>
-        <g>${ZONES.map(name => { const [x, y] = PLACES[name] || [0, 0]; return `<g class="travel-zone" data-travel-zone="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}"><circle cx="${x}" cy="${y}" r="6"/><text x="${x}" y="${y + 19}">${esc(shortZone(name))}</text><title>${esc(name)}</title></g>`; }).join('')}</g></svg>`;
+        <g>${ZONES.map(name => { const [x, y] = PLACES[name] || [0, 0]; return `<g class="travel-zone" data-travel-zone="${esc(name)}" tabindex="0" role="button" aria-label="${esc(name)}"><circle cx="${x}" cy="${y}" r="6"/><text x="${x}" y="${y + 19}">${esc(shortZone(name))}</text><text class="travel-level" x="${x}" y="${y + 30}"></text><title>${esc(name)}</title></g>`; }).join('')}</g></svg>`;
 
     // The session knows your level after a /who or a level gained; the log remembers older ones.
     const me = () => { const now = getMe(); return { ...now, level:now.level || Number(facts.log.level) || 0 }; };
@@ -76,10 +78,21 @@ export function mountTravelView({ root, storage, load, getMe, resolve, onRoute =
             ${usable.length ? `<details${$('[data-travel-ports] details')?.open ? ' open' : ''}><summary>My ${usable.length} port spells: untick any I don't have</summary><div class="travel-spells">${usable.map(spell => `<label><input type="checkbox" data-travel-spell="${esc(spell.name)}"${own.skip?.includes(spell.name) ? '' : ' checked'}> ${esc(spell.name)} <small>${esc(shortZone(spell.to))}${spell.target === 6 ? '' : ', group'}${cast.has(spell.name) ? ', you\'ve cast it' : ''}</small></label>`).join('')}</div></details>` : ''}${problem ? `<p class="gear-note">${esc(problem)}</p>` : ''}`;
         const host = $('[data-travel-ports]'); if (host._html !== html) { host.innerHTML = html; host._html = html; }
     }
+    // The level range under each name, and a dot colored for your level.
+    let leveled = '';
+    function drawLevels() {
+        const known = levels(), { level } = me(), key = `${known.size}|${level}`; if (key === leveled) return; leveled = key;
+        for (const group of root.querySelectorAll('[data-travel-zone]')) {
+            const name = group.dataset.travelZone, info = known.get(name), city = CITIES.has(name), kind = city ? '' : fit(info, level), text = city ? '' : rangeText(info);
+            group.dataset.fit = kind; group.querySelector('.travel-level').textContent = text;
+            group.querySelector('title').textContent = city ? `${name}: city` : info ? `${name}: mostly level ${text}, usually around ${info.mid}${info.top > info.high + 8 ? `, a few up to ${info.top}` : ''}${kind ? `. ${FIT_TEXT[kind]} at level ${level}` : ''}` : name;
+        }
+        $('[data-travel-key]').innerHTML = !known.size ? '' : level ? `At level ${level}: ${Object.entries(FIT_TEXT).map(([id, label]) => `<span data-fit="${id}"><i></i>${label}</span>`).join('')}` : 'Type /who in game and Zomm colors the zones for your level.';
+    }
     function draw() {
         character = getMe().character || ''; solve(); if (!shown) return;
         const from = here(), on = new Set(route?.length ? [route[0].from, ...route.map(leg => leg.to)] : []);
-        drawPorts();
+        drawPorts(); drawLevels();
         const steps = $('[data-travel-steps]'), count = list => `${list.length} step${list.length === 1 ? '' : 's'}`, usesPort = route?.some(leg => leg.type === 'spell');
         const html = !to ? `<p class="gear-note">${from ? `You are in ${esc(fullZone(from))}.` : 'Zomm does not know your zone yet. Pick one under From.'}</p>` : !from ? '<p class="gear-note">Zomm does not know your zone yet. Pick one under From.</p>' : !route ? '<p class="gear-note">No known way there.</p>' : !route.length ? `<p><b>You are in ${esc(fullZone(to))}.</b></p>`
             : `<h2>${esc(fullZone(from))} to ${esc(fullZone(to))}: ${count(route)}</h2><ol>${route.map(leg => `<li class="is-${leg.type}">${esc(stepText(leg, fullZone))}${leg.port?.name === 'Origin' ? ' <small>ready every 18 minutes</small>' : KEYED.has(leg.to) ? ' <small>needs its key</small>' : ''}</li>`).join('')}</ol>${usesPort && walk?.length ? `<p class="gear-note">Without porting it is ${count(walk)}.</p>` : ''}`;
@@ -119,5 +132,7 @@ export function mountTravelView({ root, storage, load, getMe, resolve, onRoute =
         catch (error) { problem = `Port spells could not be read: ${error.message}`; }
         draw();
     }
-    return { show() { shown = true; draw(); void refresh(); }, hide() { shown = false; }, update:draw, refresh, go, target:() => to };
+    return { show() { shown = true; draw(); void refresh(); }, hide() { shown = false; }, update:draw, refresh, go, target:() => to, level:() => me().level,
+        // How far every zone is from where you stand, with the ports you have.
+        distances() { character = getMe().character || ''; const from = zone(getMe().zone); if (!from) return new Map(); const own = ports(); return new Map(ZONES.map(name => [name, name === from ? 0 : findRoute(from, name, own)?.length ?? null])); }, here:() => zone(getMe().zone), zoneId:zone };
 }

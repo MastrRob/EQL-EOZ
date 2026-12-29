@@ -311,6 +311,10 @@
   ["tests/auto-import.mjs"],
   ["tests/batch-reborn.mjs"],
   ["tests/immunity.mjs"],
+  ["tests/zone-levels.mjs"],
+  ["--check","app/zone-levels.js"],
+  ["--check","app/level-guide.js"],
+  ["--check","desktop/level-log.cjs"],
   ["tests/contribution-era-native.mjs"],
   ["--check","scripts/test-contribution-era-workspace.mjs"]
 ]

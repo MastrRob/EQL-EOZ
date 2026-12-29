@@ -4,6 +4,8 @@ import {groupSpellLoot, intelLootResponse, isSpellScroll, spellLevel, spellRows}
 import {esc as escapeAttr} from './plan-markup.js';
 import { mountExaltPlanner } from './exalt-planner.js';
 import { fullZone, mountTravelView } from './travel-view.js';
+import { ZONES } from './travel-routes.js';
+import { XpWatch, rangeText, zoneLevels } from './zone-levels.js';
 import { drawRecaps } from './combat-review.js';
 import { mountPlanningWorkspace } from './planning-workspace.js';
 import { mountUpgradeSuggestions } from './upgrade-suggestions.js';
@@ -875,6 +877,7 @@ function consumeText(text, allowTransientUi = true) {
             if (piece) overlaySession.engine.announce({ id:'zomm-collection', label:piece.stored ? `Collected: ${piece.name} (${piece.page})` : `Collection piece: ${piece.name} (${piece.page})`, speech:piece.stored ? `Collected ${piece.name}` : `Collection piece, ${piece.name}` }); } catch { /* The Goals screen still shows it. */ }
         }
         if (allowTransientUi && freshTimerEvent && featureEnabled('triggers')) { try { noticeInFight(line); } catch { /* Never holds up the readers after it. */ } }
+        if (allowTransientUi && freshTimerEvent && featureEnabled('character')) { try { noticeXp(line, Date.now()); } catch { /* Never holds up the readers after it. */ } }
         overlaySession.consume(event, { zone:parser.zone, character:parser.character, live:allowTransientUi && freshTimerEvent,
             text:line, at:parser.currentLineAt, logId:bridgeInfo?.logPath || 'current-log' });
         if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
@@ -1116,6 +1119,30 @@ function zoneNeedRows() {
     const key = zoneKey(parser.zone); if (zoneNeedsNow.key === key && Date.now() - zoneNeedsNow.at < 10000) return zoneNeedsNow.rows;
     let rows = []; try { rows = key && typeof goals !== 'undefined' && featureEnabled('character') ? goals?.needsHere?.() || [] : []; } catch { /* the lists they come from still show it */ }
     zoneNeedsNow = { key, at:Date.now(), rows }; return rows;
+}
+// Level ranges from the wiki's mobs, worked out once per download.
+let zoneLevelsNow = { npcs:null, map:new Map() };
+function wikiZoneLevels() {
+    if (pack.npcs?.length && zoneLevelsNow.npcs !== pack.npcs) zoneLevelsNow = { npcs:pack.npcs, map:zoneLevels(pack.npcs, { zoneOf:name => zoneRecord(name)?.name || name, isRaid:raidVariant }) };
+    return zoneLevelsNow.map;
+}
+// Everything Goals → Where to level lists, at most every 10 seconds.
+let levelZonesNow = { key:'', at:0, value:null };
+function levelZoneRows() {
+    const level = travelView?.level() || 0, here = travelView?.here() || '', key = `${level}|${here}|${planning.plans.revision}|${pack.meta?.version || ''}`; if (levelZonesNow.value && levelZonesNow.key === key && Date.now() - levelZonesNow.at < 10000) return levelZonesNow.value;
+    const levels = wikiZoneLevels(), away = travelView?.distances() || new Map(), idOf = name => travelView?.zoneId(name) || '', saved = new Set(planning.plans.get().stars), stars = new Map();
+    if (saved.size) for (const item of pack.items || []) if (saved.has(itemKey(item.name))) for (const id of new Set((item.dropSources || []).filter(source => source.zone && !raidVariant(source)).map(source => idOf(source.zone)))) if (id) stars.set(id, (stars.get(id) || 0) + 1);
+    const value = { level, here, idOf, zones:ZONES.map(name => ({ name, label:fullZone(name), info:levels.get(name) || null, steps:away.get(name) ?? null, stars:stars.get(name) || 0, lock:zoneLock(name, key => goals?.haveKey?.(key) ?? null) })) };
+    levelZonesNow = { key, at:Date.now(), value }; return value;
+}
+// Says so once when the XP here has dropped off or you have outgrown the zone.
+const xpWatch = new XpWatch(); let xpTier = '';
+function noticeXp(line, at) {
+    if (line.includes('You have entered ') && !line.includes('You have entered an area')) { xpTier = /(\d+\s*\([^)]+\))\.?\s*$/.exec(line)?.[1] || ''; return; }
+    const gain = /^(?:\[[^\]]+\]\s*)?You gain (?:party |raid )?experience!+ \((\d+(?:\.\d+)?)%\)/.exec(line); if (!gain || settings.levelNotes === false || !parser.zone) return;
+    const info = wikiZoneLevels().get(travelView?.zoneId(parser.zone) || '') || null, found = xpWatch.gain(Number(gain[1]), { zone:parser.zone, tier:xpTier, level:travelView?.level() || 0, info }, at); if (!found) return;
+    const text = `${found.kind === 'outgrown' ? `You are outgrowing ${parser.zone} (${rangeText(info)}). XP` : 'XP here'} is down to about ${Math.round(found.now)}% an hour, from ${Math.round(found.best)}%. See Goals, Where to level`;
+    showNotice(text); overlaySession.engine.announce({ id:'zomm-xp', label:text, quiet:true, seconds:20 });
 }
 function starredHere() {
     const stars = new Set(planning.plans.get().stars), s = state(); if (!stars.size || !s.zone) return [];
@@ -3479,7 +3506,7 @@ journal = mountJournal({ root:$('#journal'), load:() => api('/api/journal'), isN
     openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { mobsUpAt.clear(); zoneNeedsNow.at = 0; overlaySession.requestPublish(); } });
 if ($('.nav-button.is-active')?.dataset.view === 'journal') journal.show();
 // The exit to take on your trip is lit up on the overlay map.
-travelView = mountTravelView({ root:$('#travel'), storage:preferences.storage, load:() => api('/api/travel'), resolve:name => zoneRecord(name)?.name || '',
+travelView = mountTravelView({ root:$('#travel'), storage:preferences.storage, load:() => api('/api/travel'), levels:wikiZoneLevels, resolve:name => zoneRecord(name)?.name || '',
     getMe:() => { const s = state(), me = effectiveProfile(s); return { zone:s.zone || '', character:s.character || '', level:me.level || 0, classes:me.classes.map(code => ({ DRU:'Druid', WIZ:'Wizard', CLR:'Cleric', SHM:'Shaman', NEC:'Necromancer', MAG:'Magician', ENC:'Enchanter' })[code]).filter(Boolean) }; },
     onRoute:leg => { const zone = leg?.next ? zoneRecord(leg.next) : null, next = leg ? { text:`To ${fullZone(leg.to)}: ${leg.text}`, names:zone ? [zone.name, zone.viewerName, ...(zone.aliases || [])].filter(Boolean).slice(0, 12) : [] } : null;
         if (JSON.stringify(next) !== JSON.stringify(travelLeg)) { travelLeg = next; overlaySession.requestPublish(); } } });
@@ -3488,6 +3515,7 @@ if ($('.nav-button.is-active')?.dataset.view === 'travel') travelView.show(); el
 let travelSeen = ''; setInterval(() => { const s = state(), now = [s.zone, s.character, s.level, s.classes].join('|'); if (now !== travelSeen) { travelSeen = now; if (travelView.target()) void travelView.refresh(); else travelView.update(); } }, 1000);
 goals = mountGoals({ root:$('#goals'), storage:preferences.storage, loadExports:() => api('/api/goal-exports'), loadJournal:() => api('/api/journal').then(found => { overlaySession.learnImmune(found?.immune); return found; }), getClasses:() => effectiveProfile(state()).classes, getZone:() => state().zone || '', getCharacter:() => state().character || '',
     sameZone:(a, b) => zoneKey(a) === zoneKey(b) && Boolean(zoneKey(a)), watch:mobWatch, lookup:name => itemRecord(name) || itemRecord(String(name).replace(/'/g, '`')) || itemRecord(String(name).replace(/`/g, "'")), itemAttrs:itemHoverAttrs, openNpc:name => { $('#npc-search').value = name; setView('npcs'); }, onChange:() => { zoneNeedsNow.at = 0; overlaySession.requestPublish(); },
+    levelZones:levelZoneRows, levelNotes:{ get:() => settings.levelNotes !== false, set:on => { settings.levelNotes = on; prefs.save(settings); } }, goThere:name => { travelView.go(name); setView('travel'); },
     starredHere, getRace:() => overlaySession.getClasses()?.race || '', exportNote:() => exportsAge(exportDates), planGear:names => { gearPathView?.plan(names.map(name => CLASS_CODES.find(code => className(code) === name)).filter(Boolean)); setView('gear'); setTimeout(() => $('#gear-path')?.scrollIntoView({ block:'start' }), 60); } });
 setTimeout(() => void checkExportDates(), 7000); setInterval(() => void checkExportDates(), 60000);
 if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if (featureEnabled('character')) setTimeout(() => void goals.refresh(), 5000);

@@ -334,3 +334,17 @@ the new upstream release and rebuild to keep the features.
   `/api/journal`. "(with this spell)" and "too high of a level" count for that spell only. A later success clears it.
 - Spoken on a failed cast and when you consider a known mob; labels on the Current target overlay. Switch in Spell timers.
 - Undo: branch `backup-pre-immunity`.
+
+## Zone levels, "Where to level" and the XP note (on top of 1.1.16)
+
+- `app/zone-levels.js`: a zone's range is the middle 80% of its wiki mobs, without shopkeepers, trainers, guards, raid mobs and the few far
+  above the rest. `fit` says easy, right, tough or high for a level. Worked out from the downloaded catalog, so it follows the wiki.
+- **Travel**: the range under each zone name and a dot colored for your level.
+- **Goals → Where to level** (`app/level-guide.js`, `levelZoneRows` in `app.js`): zones that fit, how far, what you want there, keys, a Route
+  button, and your own XP an hour, XP a kill and deaths by difficulty.
+- **Results** come from `desktop/level-log.cjs`, fed by `log-journal.cjs` and sent with `/api/journal` (`leveling`). The run back after a death counts
+  against that zone; breaks over ten minutes are left out; each reincarnation starts a new set.
+- **XP note** (`XpWatch`, `noticeXp`): once a sitting, when the last ten minutes are under 40% of the best here, or under 70% in a zone below
+  your level. Silent. The switch is on the same tab (`levelNotes` in the main settings).
+- `eye-of-zomm-immune-v1` is a list; it had to be named in `arrayPreferences`, or no setting could be saved.
+- Undo: branch `backup-pre-1.1.16`.
