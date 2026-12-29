@@ -175,6 +175,26 @@ saves the drop across Items, Zone & loot and map loot. **Keep** protects a
 particular copy in your plan. Save the worn set in **Character**. All of
 these choices stay local. Refresh your inventory after moving gear.
 
+Open **Upgrade Suggestions** from **Items** or **Character** after importing
+your equipment. EoZ compares both sides at **+0** without augments. It uses
+your selected classes, falling back to your active character, and respects
+the selected era, slot locks and known equipment restrictions.
+
+Expand a row to see where to get the item and which stats you gain or lose.
+Search by item, monster or zone. **Owned** checks for another copy in your
+inventory or bank. The default prioritizes gains over worn gear. Choose
+**All placements** to compare every swap or **Best per slot** for a shortlist.
+
+Orange marks all eligible options within 5% of the best score in a slot,
+including close alternatives to what you already wear. For other swaps,
+grey means within 5% of your gear in either direction, green means over
+5%, blue starts at 15% and purple starts at 35%. The signed percentage
+measures the estimated gear score change for that swap.
+Weapon swaps compare both hands together. Melee builds prioritize combined
+rating. An item with a listed effect earns a single 5% bonus on its positive
+score. Actual combat results can differ. **How scoring works** shows the weights
+for your build and the [public sample behind them](docs/UPGRADE_PRIORITIES.md).
+
 For Kunark, choose **Kunark** in **Items → Filters → Through era** to include the available
 Kunark catalog entries. Updates preserve your saved era choice.
 
@@ -361,14 +381,15 @@ by name or zone and press **Enter** for the first match. Choose **New pages**,
 Navigating the queue stays local. Choose a live check to verify an observation.
 
 Select a discovery by name to see the item, monster or zone. Choose **Check
-live wiki** to verify a fact. When the log leaves the instance unclear, choose
-**Normal zone** or **Raid instance** for the instance you visited. You can
-switch cards while a check runs. The editor opens for confirmed gaps. A
+live wiki** to verify a fact. If the zone has a raid section and the log
+leaves the instance unclear, choose **Normal zone** or **Raid instance**.
+You can switch cards while a check runs. The editor opens for confirmed gaps. A
 covered observation leaves the list, including matching monster and zone
 cards. An inconclusive check keeps your draft for
 another attempt. If EoZ cannot interpret the source lists, choose **View
 monster** to inspect the loot on the wiki. **Preview** checks the current
-destination before publishing.
+destination before publishing. When creating a zone, expand **Optional raid
+section** to add raid details. Leaving it closed creates only the normal section.
 
 EoZ skips **Illegible Scroll** in Contribute because several quest items
 share that name. The scroll still appears in **Drops**.
@@ -406,8 +427,9 @@ Reopening historical logs does not publish their old observations.
 
 ![Structured item fields with synthetic readings, EoZ 1.0.0](app/assets/whats-new/1.0.0/item-fields.png)
 
-**×** dismisses a task without sending it or canceling a drop report.
-**∞×** ignores its entity until restored in
+**Dismiss ×** is always on the far right. It removes the task without
+sending it or canceling a drop report. For items and monsters, **Ignore ∞×**
+on the left hides future discoveries until you restore the entry in
 **Contribution History**. History lists this device's submissions for the
 current wiki account, including partial/unconfirmed results and saved-page
 links. It does not retry publication. EoZ-created/edited pages carry the
@@ -537,9 +559,12 @@ inside EoZ; logging into a separate browser does not sign the app in. Startup
 does not open a login popup. Network failures retain records and retry later.
 
 New reports are grouped by **zone visit**. EoZ recognizes explicit entry
-labels such as `(Raid)`. For an unmarked visit, the first eligible kill or
-loot report brings up **Was this a raid instance?** Use the time to identify
-the visit. **Normal** and **Raid** label all its reports, including later
+labels such as `(Raid)`. If the local wiki catalog shows a raid section for
+the zone, the first kill or loot report of an unmarked visit asks **Was this
+a raid instance?** Other unmarked visits sync as **unknown**, including old
+unanswered visits for those zones. Earlier answers stay in place.
+
+Use the time to identify the visit. **Normal** and **Raid** label all its reports, including later
 kills and loot. **Unsure** lets EoZ send them with the instance marked unknown.
 Leaving the question unanswered keeps them on your computer, even after a
 restart. **Next visit** lets you answer another question first. Once you

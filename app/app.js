@@ -6,6 +6,7 @@ import { mountExaltPlanner } from './exalt-planner.js';
 import { fullZone, mountTravelView } from './travel-view.js';
 import { drawRecaps } from './combat-review.js';
 import { mountPlanningWorkspace } from './planning-workspace.js';
+import { mountUpgradeSuggestions } from './upgrade-suggestions.js';
 import { mountAmplificationPreview } from './amplification-preview.js';
 import { itemKey, signed } from './gear-comparison.js';
 import { EQLogParser } from './parser.js';
@@ -1807,8 +1808,9 @@ function renderDropLog(s) {
 }
 
 function tooltipHtml(item,target) {
-    const tier = target?.closest('#map-loot-pane') ? mapLootTier : Number(settings.itemTier) || 0;
-    return catalogItemboxMarkup(item,{stats:scaledItemStats(item,tier,{amplified:settings.itemAmplified===true}),baseStats:catalogBaseStats(item),tier,icon:itemIconSource(item),showSources:true});
+    const previewBase=Boolean(target?.closest('#upgrade-suggestions'));
+    const tier = previewBase ? 0 : target?.closest('#map-loot-pane') ? mapLootTier : Number(settings.itemTier) || 0;
+    return catalogItemboxMarkup(item,{stats:scaledItemStats(item,tier,{amplified:!previewBase&&settings.itemAmplified===true}),baseStats:catalogBaseStats(item),tier,icon:itemIconSource(item),showSources:true});
 }
 
 function positionTooltip(event) {
@@ -1932,6 +1934,14 @@ function renderNpcList(s, profile) {
 
 function renderItems(s, profile) {
     const view=planning.sync(), {plans,filters}=planning;
+    if($('#item-browser')?.hidden){
+        if(featureEnabled('character')&&featureEnabled('items')){
+            upgrades.render({pack,profile,era:settings.era});
+            return;
+        }
+        upgrades.close();
+        $('#item-browser').hidden=false;
+    }
     const query = $('#item-search')?.value.trim().toLowerCase() || '';
     const tier = Number(settings.itemTier) || 0;
     const selectedSlot = String($('#item-slot')?.value || settings.itemSlot || '').toUpperCase();
@@ -2284,6 +2294,9 @@ function setView(view, options = {}) {
     observationSettingsUi?.refreshIdentity();
     hideItemTooltip();
     if (!$(`[data-view-panel="${view}"]`)||!featureEnabled(featureForView(view))) view = 'overview';
+    const suggest=view==='items'&&options.upgrades===true&&featureEnabled('character');
+    if(!suggest&&$('#upgrade-suggestions')?.hidden===false)upgrades.close();
+    $('#item-browser')?.toggleAttribute('hidden',suggest);
     $$('.nav-button').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
     $$('[data-view-panel]').forEach(p => p.classList.toggle('is-active', p.dataset.viewPanel === view));
     if (view === 'spells') spellbookView?.show();
@@ -3482,6 +3495,29 @@ setTimeout(() => void captureWorkspace.autoImport?.(), 6000); setInterval(() => 
 // Loot and kills change what is still needed, even with the Goals screen closed.
 setInterval(() => { if (featureEnabled('character') && liveMobs.reading()) void goals.refresh(); }, 60000);
 mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
+const upgrades=mountUpgradeSuggestions($('#upgrade-suggestions'),{
+    plans:planning.plans,eraAllowed,itemIconHtml,wikiUrl,
+    cachedWeights:window.eyeOfZommWiki?.cachedStatWeights,
+    refreshWeights:window.eyeOfZommWiki?.refreshStatWeights,
+    openBrowser:()=>{
+        setView('items');
+        $('#item-browser [data-upgrade-open]').focus();
+    },
+    openCharacter:()=>setView('character'),
+    openClasses:()=>{
+        setView('settings');
+        $('[data-settings-topic="game"]')?.click();
+        $('#settings-class-chips button')?.focus();
+    }
+});
+document.addEventListener('click',event=>{
+    if(event.target.closest?.('[data-upgrade-open]')&&featureEnabled('items')&&featureEnabled('character')){
+        setView('items',{upgrades:true});
+        const content=$('.content');
+        if(content)content.scrollTop=0;
+        $('#upgrade-suggestions h1')?.focus({preventScroll:true});
+    }
+});
 planning.sync();
 planning.updateCharacter();
 const camp=createCampJournal({planning,zoneKey,featureEnabled,named:isNamedSource,lookup:itemRecord,sourceId:intelIdentity,raidVariant,

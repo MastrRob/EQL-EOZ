@@ -5,6 +5,19 @@ start with the [user guide](README.md); the app's **Settings → About Eye of
 Zomm → What's new** also retains the illustrated release archive. Older entries
 describe behavior at that release, including workflows replaced in later versions.
 
+## 1.1.16 - Weapon comparisons across both hands
+
+- Compare both hands using the [Dual Wield calculator](https://eqlwiki.com/Skill_Dual_Wield) model. A two-hander replaces both pieces. Melee recommendations now give most of the weight to weapon rating.
+- Each piece with a listed effect gets one 5% bonus on its positive score. Expand a suggestion to see how its rating, stats and effects change the result.
+
+## 1.1.15 - Upgrade Suggestions for your class combination
+
+- Open **Upgrade Suggestions** from Items or Character to compare gear at +0 for your class combination. Expand a row for stat changes and links to known sources. Grey marks sidegrades within ±5% of your worn score. Orange takes priority within 5% of the best score in the slot.
+- Sign in to EQLWiki to edit the shared [Stat weights](https://eqlwiki.com/Stat_weights). Eye of Zomm checks each update before offering it. Offline comparisons use the last valid weights or the built-in estimates.
+- Only zones with a documented raid section prompt you to identify an unmarked visit. In the review queue, **Dismiss** stays on the right even when **Ignore** appears.
+
+**Known limits** — Percentages estimate the value of the gear being replaced. Augments, procs, click effects, buffs and stat caps are excluded. Some items have no confirmed source.
+
 ## 1.1.14 - More reliable paths across steps and curbs
 
 - Find path now handles small platforms, angled curbs and turns at the edge of a step.

@@ -484,6 +484,15 @@ receives live events. `travel-planner.js` uses the directed edges in
 `zone-links.js`. `combat-review.js` derives recaps and alternative groupings.
 See [planning checks and scope](docs/PLAYER_PLANNING.md) before changing them.
 
+Upgrade Suggestions uses the same matched character and local ownership index.
+`upgrade-gear.js` resolves equipped +0 bases and eligible replacements,
+`upgrade-scores.js` scores each swap and `upgrade-sources.js` resolves links.
+`upgrade-suggestions.js` owns the view under Items and reads the aggregate
+`upgrade-priorities.js` tables. Never ship raw Player List responses. See
+[weight calibration](docs/UPGRADE_PRIORITIES.md) before refreshing the tables.
+The optional `acquisitionSources` item field comes from the wiki producer.
+Keep the mirrored producer, parser, schema and exporter checks in sync.
+
 In `app/parser.js`, Drops uses `dropItemIdentity` from `wiki-identity.js` to
 count each loot line once per zone, source and base item. Every history row
 for that key uses the current session counts and matching kills. Quantities
@@ -719,6 +728,14 @@ or a destination with conflicting or partitioned instance sections goes to
 manual review. Reconcile confirmed prior writes before blocking any pending
 automatic raid edit.
 
+The queue and detail pane use `visitZoneIndex` for the same instance choice
+as the report outbox. Ordinary source and population checks use a single
+**Check live wiki** action. A normal section selected for a manual preview
+does not change the underlying visit. Keep Dismiss rightmost on every card
+and place Ignore to its left on items and monsters. Run
+`node scripts/test-zone-creation-workspace.mjs` to check both layouts and
+the optional raid section in a new zone draft.
+
 The installed GitHub dataset drives passive discovery. Show local candidates as
 provisional. Live review of a selected fact has its own native action and request
 budget. A stale or inconclusive result leaves the draft available for later review.
@@ -787,8 +804,19 @@ events and retain account-bound batches. `drop-observation-sqlite.cjs` delegates
 the durable outbox and indexed newest-first selection to
 `drop-observation-worker.cjs`; `drop-observation-storage.cjs` retains the legacy
 schema validators and migration contract. This is a separate data API, not article edits.
-New reports use the base item, the canonical base zone where known and
-`instance: 'unknown'`. The ID still uses the original observed item spelling.
+New reports use the base item and the canonical base zone where known.
+The ID still uses the original observed item spelling. Explicit raid labels
+and stored visit answers take priority. For unmarked visits, exact zone
+names and aliases resolve against the local catalog. Only a zone page with
+`hasRaidHeader: true` asks for a decision. Older version 1 records fall back
+to a raid scope on that zone page. NPC flags alone cannot qualify a zone.
+
+Other visits upload with `instance: 'unknown'`, which grants no automatic
+article edit. When the catalog is available the worker releases old unanswered
+holds in bounded pages for the active account and unclaimed visits. It leaves
+ownership, prepared batches, previous answers and other accounts intact.
+An unavailable catalog defers the decision. Check this with
+`node tests/drop-observation-sqlite.mjs`.
 Previously prepared batches retain their original payloads for exact retry.
 For Sebilis, `zoneTitle` identifies Old Sebilis while `zone` retains the
 logged label. `LogContext` keeps that label through a self `/who` refresh

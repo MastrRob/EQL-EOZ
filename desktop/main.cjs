@@ -1577,7 +1577,7 @@ async function bootstrap() {
     const observationStartup=createObservationStartup();
     recordStartupStage('observations');
     observationHost = new DropObservationHost({electron,origin:`http://${HOST}:${port}`,getMainWindow:()=>windowRef,
-        stateDir:path.join(userDataDir(),'drop-observations'),client:wikiHost.client,version:APP_VERSION,isFeatureEnabled:()=>featureEnabled('dropObservations'),startupAccountReady:observationStartup.ready});
+        getCatalog:automaticWikiCatalog,stateDir:path.join(userDataDir(),'drop-observations'),client:wikiHost.client,version:APP_VERSION,isFeatureEnabled:()=>featureEnabled('dropObservations'),startupAccountReady:observationStartup.ready});
     await observationHost.ready;
     rendererDrain = new RendererDrain({ipcMain,origin:`http://${HOST}:${port}`,getMainWindow:()=>windowRef});
     shareHost = new ShareHost({electron,origin:`http://${HOST}:${port}`,getMainWindow:()=>windowRef,featureLease});
@@ -1724,7 +1724,7 @@ async function applyFeatureState(_next,_before,changed){
     if(!featureRegistry.needsLog(_next.features)){servedLogPath='';logContextHistory.reset();}
     if(!['character','contributions','dropObservations'].some(id=>_before.features[id])&&['character','contributions','dropObservations'].some(featureEnabled))void wikiHost?.publishStatus().catch(()=>{});
     if(changed.includes('contributions')&&!featureEnabled('contributions')){automaticLogReader?.reset(true);automaticLootSources?.cancel();discoveryHost?.clear();}
-    if(changed.some(id=>['contributions','character','dropObservations'].includes(id)))wikiHost?.featuresChanged();
+    if(changed.some(id=>['contributions','character','dropObservations','items'].includes(id)))wikiHost?.featuresChanged();
     if(changed.includes('dropObservations'))observationHost?.featuresChanged();
     overlayHost?.featuresChanged();
     if(changed.some(id=>['screenReading','character','contributions'].includes(id))){if(!featureEnabled('screenReading'))discoveryHost?.cancelScreenshot();await captureHost?.featuresChanged();}

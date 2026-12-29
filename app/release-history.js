@@ -2,6 +2,48 @@
 const freeze = value => { if(value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
 export const RELEASE_HISTORY = freeze([
 {
+  "version": "1.1.16",
+  "title": "Weapon comparisons across both hands",
+  "changes": [
+    "Weapon swaps now compare both hands using the wiki’s Dual Wield calculator model. Melee builds put weapon rating first.",
+    "Each item with one or more listed effects gets a single 5% bonus on its positive score."
+  ],
+  "steps": [
+    {
+      "title": "Compare a two-hander with your current pair",
+      "image": "1.1.16/rating",
+      "view": "items",
+      "action": "Open Items",
+      "copy": "Open Upgrade Suggestions, choose Primary and expand a two-handed weapon. Combined rating accounts for the offhand you give up.",
+      "alt": "Kerasian Axe of Ire replaces Thornstinger and Serpent’s Tooth. Combined rating rises from 3.9093 to 4.2466.",
+      "caption": "Each item earns its own effect bonus. Check its wiki page for the actual spell.",
+      "imageSha256": "fa64d4960441a54d97b8108df67c98c0d38dacef7109234c05ae7eb2e2d0fdaf"
+    }
+  ]
+},
+{
+  "version": "1.1.15",
+  "title": "Upgrade Suggestions for your class combination",
+  "changes": [
+    "Compare your gear at +0 using the classes you selected. Open a suggestion to see the stat changes and follow links to known sources.",
+    "Grey marks sidegrades within 5% of your worn gear. Orange takes priority for items within 5% of the best score in the slot.",
+    "Open How scoring works to see the shared stat weights. Sign in on the wiki to edit them. Eye of Zomm checks updates and keeps a copy for offline use.",
+    "Raid questions appear only in zones with a documented raid section. Dismiss stays on the right in the review queue."
+  ],
+  "steps": [
+    {
+      "title": "Compare a piece of gear",
+      "image": "1.1.15/upgrades",
+      "view": "items",
+      "action": "Open Items",
+      "copy": "Import your equipment in Character, then open Items → Upgrade Suggestions. Choose a slot or search by monster or zone. Open a row to see what you gain and give up.",
+      "alt": "Fungus Covered Scale Tunic replaces Indicolite Breastplate in an Any slot. The comparison shows 30 more HP regeneration, 14 less armor class and a link to Myconid Spore King in Old Sebilis.",
+      "caption": "Select the monster or zone under Where to find it to open its wiki page. Use the star to save the item.",
+      "imageSha256": "dfb877e6a8bb3a31165c8bf7b31c0fd9e93bfeac6a2cca9717832064e92287ea"
+    }
+  ]
+},
+{
   "version": "1.1.14",
   "title": "More reliable paths across steps and curbs",
   "changes": [

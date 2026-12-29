@@ -34,7 +34,7 @@ function tourSections(enabled) {
                 sample: {unless:'#item-list .plan-item', image:'1.1.0/ring', requires:'character',
                     copy:'Here the same ring adds HP but costs AC. In Items, clear the search or change Filters to find a drop. Open a name to check its sources.'},
                 copy:()=>enabled('character')
-                    ? 'Open an item name to see its sources. A matching character import adds worn gear comparisons. Use the star when available to save a drop.'
+                    ? 'Open an item to see its sources. After importing gear, choose Upgrade Suggestions to compare everything at +0. Star a drop to save it.'
                     : 'Open an item name to check its sources. Use Filters to narrow the list by class, slot or era.'},
             {id:'tier', view:'items', target:'#item-tier', title:'Preview an upgrade',
                 copy:'Move Item tier to see stats and mote costs. Check Amplified for a filled +11 slot. Open a weapon and choose Compare amplification to see donors for your classes.'}
@@ -97,7 +97,7 @@ function tourSections(enabled) {
             {id:'reports', view:'settings', target:'#observation-settings', title:'Choose whether to share reports',
                 copy:'Collect and sync drop observations is separate from personal loot history. When enabled, it saves kills and loot for upload while signed in.'},
             {id:'visits', view:'settings', target:'#observation-settings', title:'Label a zone visit',
-                copy:'Choose Normal, Raid or Unsure for a whole visit. Unsure still releases reports. Turning off this tool keeps your collection preference.'}
+                copy:'Only zones with a raid section ask about unmarked visits. Choose Normal, Raid or Unsure once per visit. Unsure sends reports as unknown.'}
         ]},
         {id:'tools', name:'More tools', pages:[
             {id:'search', view:'overview', target:'.global-search-box', title:'Look something up',
