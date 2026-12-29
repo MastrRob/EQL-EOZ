@@ -39,7 +39,19 @@ const gemRow = (gem, { removable = true } = {}) => gem.empty
         ${gem.why ? `<small>${escapeHtml(gem.why)}</small>` : ''}${(gem.notes || []).map(note => `<small class="sb-warn">⚠ ${escapeHtml(note)}</small>`).join('')}</span>
         ${removable ? `<button type="button" class="icon-button" data-sb-gem-remove="${gem.gem}" aria-label="Remove from gem ${gem.gem}">×</button>` : ''}</li>`;
 
-export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', editor = [], kind = '', skipped = [], selectedSet = 0, level = 1, classes = [] }) {
+// saving: { to, name, busy, sure, message, bad, undo }
+function saveBox(sets, saving, filled) {
+    const target = sets.find(set => set.number === saving.to), label = saving.busy ? 'Saving…' : !target ? 'Save as a new set' : saving.sure ? `Yes, replace ${target.name}` : `Update ${target.name}`;
+    return `<h3 class="sb-group">Save it to the game</h3>
+        <div class="sb-controls sb-save"><label>Save as <select data-sb-save-to><option value="0">A new set</option>${sets.map(set => `<option value="${set.number}"${set.number === saving.to ? ' selected' : ''}>Change ${escapeHtml(set.name)}</option>`).join('')}</select></label>
+            <label>Name <input type="text" maxlength="24" value="${escapeHtml(saving.name)}" data-sb-save-name></label>
+            <button type="button" class="${saving.sure ? 'primary-button' : 'secondary-button'}" data-sb-save${saving.busy || !filled ? ' disabled' : ''}>${escapeHtml(label)}</button>
+            ${saving.undo ? `<button type="button" class="text-button" data-sb-undo${saving.busy ? ' disabled' : ''}>Undo ${escapeHtml(saving.undo)}</button>` : ''}</div>
+        ${saving.message ? `<p class="${saving.bad ? 'sb-warn' : 'sb-saved'}" role="status">${escapeHtml(saving.message)}</p>` : ''}
+        <p class="note">Close the game first. Zomm makes a backup, then changes only this one set. It shows up under Load spell set the next time you log in.</p>`;
+}
+
+export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', editor = [], kind = '', skipped = [], selectedSet = 0, level = 1, classes = [], saving = null }) {
     const savedOptions = sets.map(set => `<option value="${set.number}"${set.number === selectedSet ? ' selected' : ''}>${escapeHtml(set.name)} (${set.slots.filter(Boolean).length} spells)</option>`).join('');
     const filled = editor.filter(gem => !gem.empty).length;
     return `<div class="sb-controls">
@@ -57,9 +69,9 @@ export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', 
                 <ol class="sb-gems">${editor.slice(0, gems).map(gem => gemRow(gem)).join('')}</ol>
                 <p class="note">Add any spell with “Add to gems” on the Spells tab: it replaces an older spell of the same line, otherwise it takes the first empty gem.</p></div>
             <div class="panel">
-                <h3 class="sb-group">Set it up in game</h3>
-                <ol class="note"><li>Memorize the spells into the gems shown (gem 1 = top).</li><li>Open Spell Sets in your spell book and save them under a name.</li></ol>
-                <p class="note">Zomm only suggests: it never changes your game files.</p>
+                ${saving ? saveBox(sets, saving, filled) : ''}
+                <h3 class="sb-group">Or set it up in game</h3>
+                <ol class="note"><li>Memorize the spells into the gems shown (gem 1 = top).</li><li>Right-click the book on your spell bar and pick Save spell set.</li></ol>
                 ${skipped.length ? `<h3 class="sb-group">Left out</h3><ul class="sb-skipped">${skipped.slice(0, 20).map(item => `<li>${escapeHtml(item.spell.name)} <span class="note">${escapeHtml(item.why)}</span></li>`).join('')}</ul>` : ''}
                 <p class="note">Buffs are ranked with eqlegends.tools' rough weights (haste, mana regen, AC, HP…), using ${classes.map(escapeHtml).join(', ') || 'no'} spells up to level ${level}. Only one haste counts at a time.</p>
             </div>

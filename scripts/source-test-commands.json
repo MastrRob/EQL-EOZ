@@ -312,6 +312,8 @@
   ["tests/batch-reborn.mjs"],
   ["tests/immunity.mjs"],
   ["tests/zone-levels.mjs"],
+  ["tests/spell-set-writer.mjs"],
+  ["--check","desktop/spell-set-writer.cjs"],
   ["--check","app/zone-levels.js"],
   ["--check","app/level-guide.js"],
   ["--check","desktop/level-log.cjs"],

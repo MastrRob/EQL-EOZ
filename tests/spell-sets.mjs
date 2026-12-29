@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems } from '../app/spell-sets.js';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, isSelfOnly, isPetTarget } from '../app/spell-sets.js';
 import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
 
 // Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
@@ -70,7 +70,7 @@ assert.match(levelUpNote({ level:8 }, book, ['Druid', 'Enchanter']), /Level 8!.*
 assert.match(levelUpNote({ level:9 }, book, ['Druid']), /No new spells/);
 const panel = setsPanel({ sets, gems:4, editor:review, kind:'', skipped:[{ spell:{ name:'<x>' }, why:'no gem left' }], level:20, classes:['Druid'] });
 assert(panel.includes('&lt;x&gt;') && !panel.includes('<x>'), 'Escaped');
-assert.match(panel, /never changes your game files/);
+assert.match(panel, /Save spell set/); assert(!panel.includes('data-sb-save-name'), 'no save box without the desktop part');
 // Spells you don't have are skipped; the older one in the line is used instead.
 assert.deepEqual(buildSet(book, { classes:['Enchanter'], level:30, gems:2, kind:'crowd', exclude:new Set([10]) }).picks.map(p => p.spell.name), ['Doze', 'Choke']);
 assert.deepEqual(reviewSet(book, [9], { classes:['Enchanter'], level:20, exclude:new Set([10]) })[0].notes, [], 'No upgrade note for a spell you do not have');
@@ -78,4 +78,7 @@ assert.deepEqual(reviewSet(book, [9], { classes:['Enchanter'], level:20, exclude
 assert(buffValue(spells[5], 30, { rank:10 }).points > buffValue(spells[5], 30).points);
 
 assert.equal(roleOf({ id:90, name:'Skin like Test', targetType:5, goodEffect:1, beneficial:true, durationFormula:11, durationTicks:270, slots:[[1, 1, 25, 0, 100, 0], [2, 69, 60, 0, 100, 0], [3, 79, 60, 0, 100, 0]] }), 'buff', 'a buff that also heals once is still a buff');
+// The site's own data has no duration formula on instant spells and names its targets.
+const siteHeal = { id:91, name:'Test Heal', beneficial:true, type:'Heal', durationTicks:0, target:'Single (Friendly or Self)', slots:[[1, 0, 95, 0, 100, 0]] }; assert.equal(roleOf(siteHeal), 'heal');
+assert.deepEqual([{ target:'Self' }, { target:'Pet' }, { target:'Single (Friendly or Self)' }].map(spell => [isSelfOnly(spell), isPetTarget(spell)]), [[true, false], [false, true], [false, false]]);
 console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');

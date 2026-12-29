@@ -348,3 +348,13 @@ the new upstream release and rebuild to keep the features.
   your level. Silent. The switch is on the same tab (`levelNotes` in the main settings).
 - `eye-of-zomm-immune-v1` is a list; it had to be named in `arrayPreferences`, or no setting could be saved.
 - Undo: branch `backup-pre-1.1.16`.
+
+## Saving spell sets to the game
+
+- **Spells → Spell sets → Save it to the game** adds a set or changes one you have. `desktop/spell-set-writer.cjs` is the only code that writes to a
+  game file: `<Character>_<server>_LO1.ini`, `[SpellLoadouts]`, and only the lines of that one set.
+- Only on a click (trusted POST `/api/spell-sets/save` and `/undo`) and only while `eqgame.exe` is not running. The file is copied to
+  `spell-set-backups` in Zomm's own data folder first (the last 20 are kept), written beside itself and swapped in.
+- It refuses when the set changed since it was read, the name is taken, or all 60 places are full. Undo works until the game writes the file again.
+- Deleted sets keep their old lines in the file with `inuse=0`; those no longer show as saved.
+- Fixed: Skin like Rock and other HP buffs that also heal once were treated as heals and never suggested.

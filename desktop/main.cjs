@@ -44,6 +44,8 @@ const { screenBounds } = require('./screen-bounds.cjs');
 const { ItemCardHost } = require('./item-card-host.cjs');
 const { SpellCatalogStore } = require('./spell-catalog.cjs');
 const { SpellBookStore } = require('./spell-book.cjs');
+const { SpellSetWriter } = require('./spell-set-writer.cjs');
+let spellSetWriter = null;
 const { GameSpellStore } = require('./game-spells.cjs');
 const { addWikiSpells, SPELL_LEVEL_CAP } = require('./spell-book-merge.cjs');
 const { SpellUsage } = require('./spell-usage.cjs');
@@ -1092,7 +1094,8 @@ async function requestHandler(req, res) {
         pathname = url.pathname;
         const isMutation = [
             '/api/select-eq-root', '/api/select-log', '/api/log/automatic',
-            '/api/update-pack', '/api/spell-catalog/refresh', '/api/spell-book/refresh'
+            '/api/update-pack', '/api/spell-catalog/refresh', '/api/spell-book/refresh',
+            '/api/spell-sets/save', '/api/spell-sets/undo'
         ].includes(pathname);
         if (isMutation && !trustedMutation(req, pathname)) {
             return sendJson(res, req.method === 'POST' ? 403 : 405, { error: 'Trusted POST required' });
@@ -1119,22 +1122,34 @@ async function requestHandler(req, res) {
             if (url.searchParams.get('status') === '1') return sendJson(res, 200, await spellBook.status());
             return sendJson(res, 200, await mergedSpellBook());
         }
-        // Saved spell sets (read-only): only the SpellLoadout lines of
-        // <Character>_<server>_LO1.ini in the game folder are sent.
-        if (pathname === '/api/spell-sets') {
+        // Saved spell sets: only the SpellLoadout lines of <Character>_<server>_LO1.ini in the
+        // game folder are sent. Saving goes through desktop/spell-set-writer.cjs, on a click only.
+        if (['/api/spell-sets', '/api/spell-sets/save', '/api/spell-sets/undo'].includes(pathname)) {
             if (!featureEnabled('triggers')) return sendJson(res, 403, { code:'feature-disabled', error:'Triggers are disabled in Settings.' });
             const logPath = await resolveLogPath().catch(() => '');
             const match = /^eqlog_([^_]+)_(.+)\.txt$/i.exec(path.basename(String(logPath || '')));
             if (!match) return sendJson(res, 404, { error:'Pick your character log first, so Zomm knows which character file to read.' });
             const root = String((await readConfig()).eqRootPath || inferEqRootPath(logPath) || '');
-            const name = `${match[1]}_${match[2]}_LO1.ini`;
+            const name = `${match[1]}_${match[2]}_LO1.ini`, setFile = path.join(root, name);
+            spellSetWriter ||= new SpellSetWriter({ backupDir:path.join(userDataDir(), 'spell-set-backups') });
+            if (pathname !== '/api/spell-sets') {
+                if (!path.isAbsolute(root)) return sendJson(res, 200, { ok:false, error:'Pick your game folder in Settings first.' });
+                try {
+                    if (pathname === '/api/spell-sets/undo') return sendJson(res, 200, { ok:true, ...await spellSetWriter.undo(setFile) });
+                    const chunks = []; let size = 0;
+                    for await (const chunk of req) { size += chunk.length; if (size > 16384) return sendJson(res, 413, { error:'Request too large' }); chunks.push(chunk); }
+                    let change; try { change = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { change = null; }
+                    if (!change || typeof change !== 'object' || String(change.character).toLowerCase() !== match[1].toLowerCase()) return sendJson(res, 200, { ok:false, error:'Your character changed since these sets were read. Open Spell sets again.' });
+                    return sendJson(res, 200, { ok:true, ...await spellSetWriter.save(setFile, { number:Number.isInteger(change.number) ? change.number : 0, name:change.name, slots:change.slots, was:change.was || null }) });
+                } catch (error) { if (!error.expected) console.warn('Spell set save failed:', error?.message); return sendJson(res, 200, { ok:false, error:error.expected ? error.message : 'The set could not be saved.' }); }
+            }
             try {
                 const handle = await fs.promises.open(path.join(root, name), 'r');
                 try {
                     const buffer = Buffer.alloc(256 * 1024);
                     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
                     const lines = buffer.subarray(0, bytesRead).toString('latin1').split(/\r?\n/).filter(line => /^SpellLoadout\d+\.(?:inuse|name|slot\d+)=/i.test(line)).slice(0, 4000);
-                    return sendJson(res, 200, { file:name, character:match[1], server:match[2], lines });
+                    return sendJson(res, 200, { file:name, character:match[1], server:match[2], lines, undo:await spellSetWriter.canUndo(setFile).catch(() => '') || '' });
                 } finally { await handle.close(); }
             } catch { return sendJson(res, 404, { file:name, character:match[1], error:`${name} was not found in the game folder.` }); }
         }

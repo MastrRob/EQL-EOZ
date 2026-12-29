@@ -2,7 +2,7 @@
 // (what each spell replaces and what replaces it), and the log messages the
 // timers listen for. Spell data: eqlegends.tools (cached on this PC). Messages:
 // the EQL wiki spell list plus wording this PC has learned from your log.
-import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
+import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, setName, SET_KINDS, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
 import { levelUpNote, setsPanel } from './spell-sets-view.js';
 import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank, effectLines, fillDescription, targetName, skillName, isBeneficial } from './spellbook-core.js';
 
@@ -245,12 +245,33 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         if (!book?.spells) { pane.innerHTML = '<p class="note">Loading spells…</p>'; return; }
         const gemsFrom = state.gems ? 'set here' : sets?.length ? 'from your saved sets' : 'default';
         pane.innerHTML = setsPanel({ sets:sets || [], setsError:setsLoading ? 'Reading your saved sets…' : setsError, gems:gemLimit(), gemsFrom, editor:editorGems(), kind:state.kind,
-            skipped:state.skipped, selectedSet:state.selectedSet, level:state.level, classes:state.classes });
+            skipped:state.skipped, selectedSet:state.selectedSet, level:state.level, classes:state.classes, saving:{ ...saving, name:suggestedName() } });
     }
-    async function loadSets() {
-        if (sets || setsLoading) return;
+    // Saving to the game: a new set, or one you already have.
+    const saving = { to:0, name:'', typed:false, busy:false, sure:false, message:'', bad:false, undo:'' }; let setsOwner = '';
+    const suggestedName = () => saving.typed ? saving.name : (sets || []).find(set => set.number === saving.to)?.name || setName(`Level ${state.level} ${(SET_KINDS.find(([value]) => value === state.kind) || [])[1] || 'Set'}`);
+    const say = (message = '', bad = false) => { saving.message = message; saving.bad = bad; saving.sure = false; };
+    async function saveSet() {
+        const target = (sets || []).find(set => set.number === saving.to); if (saving.busy) return;
+        if (target && !saving.sure) { saving.sure = true; saving.message = ''; render(); return; }
+        const gems = gemLimit(), slots = Array.from({ length:MAX_GEMS }, (_, index) => index < gems && state.editor[index] || 0), name = suggestedName();
+        saving.busy = true; saving.sure = false; saving.message = ''; render(); let result;
+        try { result = await api('/api/spell-sets/save', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ character:setsOwner, number:target?.number || 0, name, slots, was:target ? { name:target.name, slots:target.slots } : null }) }); }
+        catch (error) { result = { ok:false, error:String(error?.message || 'The set could not be saved.').slice(0, 200) }; }
+        saving.busy = false; await loadSets(true);
+        if (result.ok) { saving.to = result.number; saving.typed = false; state.selectedSet = result.number; say(result.same ? `${result.name} already has these spells.` : `Saved ${result.name}. Log in and pick it under Load spell set.`); } else say(result.error, true);
+        save(); render();
+    }
+    async function undoSet() {
+        if (saving.busy) return; saving.busy = true; render(); let result;
+        try { result = await api('/api/spell-sets/undo', { method:'POST' }); } catch (error) { result = { ok:false, error:String(error?.message || 'Undo did not work.').slice(0, 200) }; }
+        saving.busy = false; await loadSets(true); if (!(sets || []).some(set => set.number === saving.to)) { saving.to = 0; state.selectedSet = 0; }
+        say(result.ok ? `Put your sets back to how they were before ${result.name}.` : result.error, !result.ok); render();
+    }
+    async function loadSets(fresh = false) {
+        if ((sets && !fresh) || setsLoading) return;
         setsLoading = true; renderSets();
-        try { const data = await api('/api/spell-sets'); sets = parseSpellSets(data?.lines); setsError = sets.length ? `${data.file}` : `No saved sets in ${data?.file || 'your character file'} yet.`; }
+        try { const data = await api('/api/spell-sets'); sets = parseSpellSets(data?.lines); setsOwner = String(data?.character || ''); saving.undo = String(data?.undo || ''); if (saving.to && !sets.some(set => set.number === saving.to)) saving.to = 0; setsError = sets.length ? `${data.file}` : `No saved sets in ${data?.file || 'your character file'} yet.`; }
         catch (error) { sets = []; setsError = String(error?.message || 'Your saved sets could not be read.').slice(0, 200); }
         setsLoading = false; render();
     }
@@ -296,10 +317,13 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         if (event.target.matches?.('[data-sb-gems]')) { state.gems = Number(event.target.value) || 0; save(); render(); return; }
         if (event.target.matches?.('[data-sb-saved]')) {
             const set = (sets || []).find(item => item.number === Number(event.target.value));
-            state.selectedSet = set ? set.number : 0; state.kind = ''; state.skipped = []; state.why = [];
+            state.selectedSet = set ? set.number : 0; saving.to = state.selectedSet; saving.typed = false; say(); state.kind = ''; state.skipped = []; state.why = [];
             if (set) state.editor = set.slots.slice(0, MAX_GEMS);
             save(); render(); return;
         }
+        // Typing a name must not redraw the box being typed in.
+        if (event.target.matches?.('[data-sb-save-name]')) { saving.name = setName(event.target.value); saving.typed = Boolean(saving.name); return; }
+        if (event.target.matches?.('[data-sb-save-to]')) { if (event.type === 'change') { saving.to = Number(event.target.value) || 0; saving.typed = false; say(); render(); } return; }
         const key = event.target.dataset?.sb;
         if (!key) return;
         if (key === 'level' || key === 'rank') state[key] = Number(event.target.value) || 0;
@@ -316,11 +340,14 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             save(); render(); return;
         }
         const tab = event.target.closest?.('[data-sb-tab]');
-        if (tab) { state.tab = tab.dataset.sbTab === 'sets' ? 'sets' : 'spells'; if (state.tab === 'sets') void loadSets(); render(); return; }
+        if (tab) { state.tab = tab.dataset.sbTab === 'sets' ? 'sets' : 'spells'; if (state.tab === 'sets') void loadSets(true); render(); return; }
+        if (event.target.closest?.('[data-sb-save]')) { await saveSet(); return; }
+        saving.sure = false;
+        if (event.target.closest?.('[data-sb-undo]')) { await undoSet(); return; }
         if (event.target.closest?.('[data-sb-dismiss]')) { state.note = null; save(); render(); return; }
         const kind = event.target.closest?.('[data-sb-kind]');
         if (kind) {
-            const result = buildSet(book, { classes:state.classes, level:state.level, gems:gemLimit(), kind:kind.dataset.sbKind, exclude:missing, ranks:ranksMap() });
+            say(); const result = buildSet(book, { classes:state.classes, level:state.level, gems:gemLimit(), kind:kind.dataset.sbKind, exclude:missing, ranks:ranksMap() });
             state.kind = kind.dataset.sbKind; state.selectedSet = 0; state.skipped = result.skipped;
             state.editor = Array.from({ length:MAX_GEMS }, (_, index) => result.picks[index]?.spell.id || 0);
             state.why = result.picks.map(pick => [pick.spell.id, pick.why]);

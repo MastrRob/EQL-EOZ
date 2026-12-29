@@ -1,5 +1,5 @@
 // Spell sets (gem loadouts): read the sets saved in game, review them, and
-// suggest new ones. Suggest only: nothing is written to the game's files.
+// suggest new ones. Saving one to the game is desktop/spell-set-writer.cjs.
 //
 // Modeled on the eqlegends.tools Spellgem Loadout Builder (static/spells/js/
 // loadout.js, roles.js, core.js selectAutoFill), written here from its
@@ -20,13 +20,13 @@ export function parseSpellSets(lines = []) {
         if (!match) continue;
         const number = Number(match[1]);
         if (number < 1 || number > 60) continue;
-        const set = sets.get(number) || { number, name:'', inUse:false, slots:[] };
+        const set = sets.get(number) || { number, name:'', inUse:null, slots:[] };
         if (/^inuse$/i.test(match[2])) set.inUse = match[4].trim() === '1';
         else if (/^name$/i.test(match[2])) set.name = match[4].trim().slice(0, 60);
         else { const slot = Number(match[3]); if (slot >= 1 && slot <= MAX_GEMS) set.slots[slot - 1] = Number.parseInt(match[4], 10) > 0 ? Number.parseInt(match[4], 10) : 0; }
         sets.set(number, set);
     }
-    return [...sets.values()].filter(set => set.slots.some(Boolean)).map(set => ({ ...set, name:set.name || `Set ${set.number}`,
+    return [...sets.values()].filter(set => set.inUse !== false && set.slots.some(Boolean)).map(set => ({ ...set, name:set.name || `Set ${set.number}`,
         slots:Array.from({ length:MAX_GEMS }, (_, index) => set.slots[index] || 0) })).sort((a, b) => a.number - b.number);
 }
 // The gem count the player uses: the highest gem any saved set fills.
@@ -39,11 +39,13 @@ export function gemCount(sets = []) {
 // ---- roles ----------------------------------------------------------------------
 const slotsOf = spell => Array.isArray(spell?.slots) ? spell.slots : [];
 const spasOf = spell => new Set(slotsOf(spell).map(slot => slot[1]));
-const lasting = spell => Number(spell?.durationFormula) !== 0 || Number(spell?.durationTicks) > 0;
+const lasting = spell => (Number(spell?.durationFormula) || 0) !== 0 || Number(spell?.durationTicks) > 0;
 const GROUP_TARGETS = new Set([3, 40, 41, 43]);
-export const isGroupTarget = spell => GROUP_TARGETS.has(Number(spell?.targetType));
-export const isSelfOnly = spell => Number(spell?.targetType) === 6;
-export const isPetTarget = spell => Number(spell?.targetType) === 14;
+// The site's data names the target instead of numbering it.
+const targetIs = (spell, number, name) => spell?.targetType == null ? name.test(String(spell?.target || '')) : number.has(Number(spell.targetType));
+export const isGroupTarget = spell => targetIs(spell, GROUP_TARGETS, /group/i);
+export const isSelfOnly = spell => targetIs(spell, new Set([6]), /^self$/i);
+export const isPetTarget = spell => targetIs(spell, new Set([14]), /^(?:your )?pet\b/i);
 const UTILITY_SPAS = new Set([3, 12, 13, 14, 25, 26, 28, 29, 52, 56, 57, 58, 65, 66, 67, 73, 74, 75, 76, 83, 87, 88, 89, 93, 104, 145, 314, 315, 437, 438]);
 
 export function roleOf(spell) {
@@ -229,5 +231,8 @@ export function addToGems(slots = [], spell, { gems = DEFAULT_GEMS } = {}) {
     if (at >= 0) next[at] = spell;
     return next;
 }
+
+// The name the game file takes: letters, numbers and spaces, 24 at most.
+export const setName = value => String(value || '').replace(/[^A-Za-z0-9 '_-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24).trim();
 
 export const gemLabel = (spell, rank = 0) => rankedName(spell?.name || '', rank);
