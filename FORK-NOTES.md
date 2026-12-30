@@ -362,6 +362,6 @@ the new upstream release and rebuild to keep the features.
 ## Travel around danger, and Spells tabs
 
 - `findRoute` takes a `risk(zone)` cost for zones passed through. Travel uses the zone levels: too high costs about three zones, tough a little.
-  "Go around zones too high for me" turns it off (`risky` in the saved travel settings). Steps say when a zone is tough or too high.
+  "Go around zones too high for me" turns it off (`risky` in the saved travel settings). Steps and the Gate box say when a zone is tough or too high, and the quicker way through one, such as Gate, is listed under the route with its warning.
 - The teleport arc carries the spell's name. Origin no longer wins over a walk with as many steps.
 - Spells and Spell sets are tabs at the top of the Spells screen, in the style of Goals and Journal.
