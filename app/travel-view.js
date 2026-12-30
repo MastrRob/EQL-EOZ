@@ -31,7 +31,7 @@ const KEYED = new Set(["Veeshan's Peak", 'Old Sebilis']);
 const KEY = 'eye-of-zomm-travel-v1', PORTERS = ['Druid', 'Wizard'];
 
 export function mountTravelView({ root, storage, load, getMe, resolve, levels = () => new Map(), onRoute = () => {} }) {
-    let saved = {}, facts = { ports:[], gate:{}, log:{} }, problem = '', shown = false, to = '', planFrom = '', route = null, walk = null, character = '';
+    let saved = {}, facts = { ports:[], gate:{}, log:{} }, problem = '', shown = false, to = '', planFrom = '', route = null, walk = null, short = null, character = '';
     try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
     const mine = () => saved[character] ||= {};
     const save = () => { try { storage?.setItem(KEY, JSON.stringify(saved)); } catch { /* a full store never stops a trip */ } };
@@ -42,7 +42,7 @@ export function mountTravelView({ root, storage, load, getMe, resolve, levels = 
         <div class="travel-ports" data-travel-ports></div>
         <p class="travel-key" data-travel-key></p>
         <div class="travel-map" data-travel-map></div>
-        <p class="gear-note">Solid lines are zone lines, dashed are boats and translocators (free below level 20, up to 50pp after), dotted are portals. An arrow only goes one way. Connections come from the EQL wiki and your game's maps. Levels are where most mobs sit in the normal zone, from the wiki.</p>`;
+        <p class="gear-note">Solid lines are zone lines, dashed are boats and translocators (free below level 20, up to 50pp after), dotted are portals. A purple arc with a spell name on it is a teleport. An arrow only goes one way. Connections come from the EQL wiki and your game's maps. Levels are where most mobs sit in the normal zone, from the wiki.</p>`;
     const $ = selector => root.querySelector(selector), search = $('[data-travel-to]');
     $('[data-travel-from]').innerHTML = `<option value="">Where I am</option>${ZONES.map(name => `<option>${esc(name)}</option>`).join('')}`;
     const line = ([a, b, type, oneWay], index) => { const [x1, y1] = PLACES[a], [x2, y2] = PLACES[b]; return `<line data-link="${index}" class="travel-link is-${type}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"${oneWay ? ' marker-end="url(#travel-arrow)"' : ''}/>`; };
@@ -64,9 +64,12 @@ export function mountTravelView({ root, storage, load, getMe, resolve, levels = 
         const own = mine(), { me:casters, friends } = porters();
         return availablePorts({ spells:facts.ports, me:casters, friends, withGroup:own.group === true, skip:own.skip || [], gate:own.noGate || !canGate() ? '' : zone(own.bind || facts.log.bind), origin:own.noOrigin ? '' : zone(own.origin || facts.log.origin) });
     }
+    const fits = name => CITIES.has(name) ? '' : fit(levels().get(name), me().level);
+    // Passing through a zone far above you costs about as much as three more zones.
+    const risk = () => { if (mine().risky) return undefined; const seen = new Map(); return name => { if (!seen.has(name)) seen.set(name, { high:30, tough:4 }[fits(name)] || 0); return seen.get(name); }; };
     function solve() {
-        const from = here(); route = null; walk = null;
-        if (to && from) { route = findRoute(from, to, ports()); walk = findRoute(from, to); }
+        const from = here(); route = null; walk = null; short = null;
+        if (to && from) { const own = ports(); route = findRoute(from, to, own, risk()); walk = findRoute(from, to, [], risk()); const quick = findRoute(from, to, own); if (route && quick && quick.length < route.length) short = quick; }
         onRoute(planFrom ? null : route?.length ? { to, next:route[0].type === 'spell' ? '' : route[0].to, text:stepText(route[0], fullZone), left:route.length } : null);
     }
     function drawPorts() {
@@ -75,6 +78,7 @@ export function mountTravelView({ root, storage, load, getMe, resolve, levels = 
         const html = `<div class="travel-row"><b>My ports</b>${PORTERS.map(cls => you.classes.includes(cls) ? `<span class="travel-chip is-on">${cls} ${you.level || ''}</span>` : `<label class="travel-chip">${cls} <input type="number" min="0" max="60" placeholder="–" value="${Number(own.levels?.[cls]) || ''}" data-travel-level="${cls}" title="A class you have leveled but are not playing can still port you, as a ritual: 20 seconds, out of combat, all your mana"></label>`).join('')}
             ${canGate() ? `<label><input type="checkbox" data-travel-flag="noGate"${own.noGate ? '' : ' checked'}> Gate to</label>${pick('bind', zone(facts.log.bind))}` : ''}<label><input type="checkbox" data-travel-flag="noOrigin"${own.noOrigin ? '' : ' checked'}> Origin to</label>${pick('origin', zone(facts.log.origin))}</div>
             <div class="travel-row"><b>In my group</b>${PORTERS.map(cls => `<label><input type="checkbox" data-travel-friend="${cls}"${own.friends?.includes(cls) ? ' checked' : ''}> ${cls}</label>`).join('')}<label><input type="checkbox" data-travel-flag="group"${own.group ? ' checked' : ''}> Bring everyone with me</label></div>
+            <div class="travel-row"><label><input type="checkbox" data-travel-flag="risky"${own.risky ? '' : ' checked'}> Go around zones too high for me</label></div>
             ${usable.length ? `<details${$('[data-travel-ports] details')?.open ? ' open' : ''}><summary>My ${usable.length} port spells: untick any I don't have</summary><div class="travel-spells">${usable.map(spell => `<label><input type="checkbox" data-travel-spell="${esc(spell.name)}"${own.skip?.includes(spell.name) ? '' : ' checked'}> ${esc(spell.name)} <small>${esc(shortZone(spell.to))}${spell.target === 6 ? '' : ', group'}${cast.has(spell.name) ? ', you\'ve cast it' : ''}</small></label>`).join('')}</div></details>` : ''}${problem ? `<p class="gear-note">${esc(problem)}</p>` : ''}`;
         const host = $('[data-travel-ports]'); if (host._html !== html) { host.innerHTML = html; host._html = html; }
     }
@@ -95,13 +99,13 @@ export function mountTravelView({ root, storage, load, getMe, resolve, levels = 
         drawPorts(); drawLevels();
         const steps = $('[data-travel-steps]'), count = list => `${list.length} step${list.length === 1 ? '' : 's'}`, usesPort = route?.some(leg => leg.type === 'spell');
         const html = !to ? `<p class="gear-note">${from ? `You are in ${esc(fullZone(from))}.` : 'Zomm does not know your zone yet. Pick one under From.'}</p>` : !from ? '<p class="gear-note">Zomm does not know your zone yet. Pick one under From.</p>' : !route ? '<p class="gear-note">No known way there.</p>' : !route.length ? `<p><b>You are in ${esc(fullZone(to))}.</b></p>`
-            : `<h2>${esc(fullZone(from))} to ${esc(fullZone(to))}: ${count(route)}</h2><ol>${route.map(leg => `<li class="is-${leg.type}">${esc(stepText(leg, fullZone))}${leg.port?.name === 'Origin' ? ' <small>ready every 18 minutes</small>' : KEYED.has(leg.to) ? ' <small>needs its key</small>' : ''}</li>`).join('')}</ol>${usesPort && walk?.length ? `<p class="gear-note">Without porting it is ${count(walk)}.</p>` : ''}`;
+            : `<h2>${esc(fullZone(from))} to ${esc(fullZone(to))}: ${count(route)}</h2><ol>${route.map(leg => `<li class="is-${leg.type}">${esc(stepText(leg, fullZone))}${leg.port?.name === 'Origin' ? ' <small>ready every 18 minutes</small>' : KEYED.has(leg.to) ? ' <small>needs its key</small>' : ''}${fits(leg.to) === 'high' ? ` <small class="is-danger">too high for you, level ${rangeText(levels().get(leg.to))}</small>` : fits(leg.to) === 'tough' ? ` <small>tough for you, level ${rangeText(levels().get(leg.to))}</small>` : ''}</li>`).join('')}</ol>${usesPort && walk?.length ? `<p class="gear-note">Without porting it is ${count(walk)}.</p>` : ''}${short ? `<p class="gear-note">There is a shorter way, ${count(short)}, but it goes through ${esc(short.slice(0, -1).map(leg => leg.to).filter(name => fits(name) === 'high').map(fullZone).join(' and ') || 'tougher zones')}.</p>` : ''}`;
         if (steps._html !== html) { steps.innerHTML = html; steps._html = html; }
         for (const group of root.querySelectorAll('[data-travel-zone]')) { const name = group.dataset.travelZone; group.classList.toggle('is-here', name === from); group.classList.toggle('is-goal', name === to); group.classList.toggle('is-way', on.has(name)); }
         const walked = new Set((route || []).filter(leg => leg.type !== 'spell').map(leg => [leg.from, leg.to].sort().join('|')));
         root.querySelectorAll('[data-link]').forEach(item => { const [a, b] = LINKS[item.dataset.link]; item.classList.toggle('is-way', walked.has([a, b].sort().join('|'))); });
         const hop = route?.find(leg => leg.type === 'spell'); let arc = '';
-        if (hop) { const [x1, y1] = PLACES[hop.from], [x2, y2] = PLACES[hop.to], lift = Math.min(120, Math.hypot(x2 - x1, y2 - y1) / 3); arc = `<path class="travel-hop" d="M${x1} ${y1}Q${(x1 + x2) / 2} ${Math.max(6, (y1 + y2) / 2 - lift)} ${x2} ${y2}"/>`; }
+        if (hop) { const [x1, y1] = PLACES[hop.from], [x2, y2] = PLACES[hop.to], lift = Math.min(120, Math.hypot(x2 - x1, y2 - y1) / 3); arc = `<path class="travel-hop" d="M${x1} ${y1}Q${(x1 + x2) / 2} ${Math.max(6, (y1 + y2) / 2 - lift)} ${x2} ${y2}"/><text class="travel-hop-name" x="${(x1 + x2) / 2}" y="${Math.max(14, ((y1 + y2) / 2 + Math.max(6, (y1 + y2) / 2 - lift)) / 2 - 9)}">${esc(hop.port.name)}</text>`; }
         $('[data-travel-hops]').innerHTML = arc; $('[data-travel-map]').classList.toggle('has-route', on.size > 0);
     }
     function found() {
@@ -134,5 +138,5 @@ export function mountTravelView({ root, storage, load, getMe, resolve, levels = 
     }
     return { show() { shown = true; draw(); void refresh(); }, hide() { shown = false; }, update:draw, refresh, go, target:() => to, level:() => me().level,
         // How far every zone is from where you stand, with the ports you have.
-        distances() { character = getMe().character || ''; const from = zone(getMe().zone); if (!from) return new Map(); const own = ports(); return new Map(ZONES.map(name => [name, name === from ? 0 : findRoute(from, name, own)?.length ?? null])); }, here:() => zone(getMe().zone), zoneId:zone };
+        distances() { character = getMe().character || ''; const from = zone(getMe().zone); if (!from) return new Map(); const own = ports(), danger = risk(); return new Map(ZONES.map(name => [name, name === from ? 0 : findRoute(from, name, own, danger)?.length ?? null])); }, here:() => zone(getMe().zone), zoneId:zone };
 }

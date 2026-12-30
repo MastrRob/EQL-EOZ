@@ -152,7 +152,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         #spellbook-view .sb-missing{color:#f1b9a8}#spellbook-view .sb-seen{color:#80b892;font-size:calc(11px * var(--ui-font-scale,1))}#spellbook-view .note{font-size:calc(11px * var(--ui-font-scale,1));color:#9ba8b8}
         #spellbook-view .sb-tag{display:inline-block;padding:0 6px;border-radius:8px;font-size:calc(10px * var(--ui-font-scale,1));margin-right:4px}#spellbook-view .sb-tag.add{background:#2f5a3c}#spellbook-view .sb-tag.chg{background:#5a4f2f}#spellbook-view .sb-tag.del{background:#5a2f2f}
         #spellbook-view .sb-history{margin:6px 0}#spellbook-view input[type=range]{vertical-align:middle}#spellbook-view .sb-chain{line-height:1.6}
-        #spellbook-view .sb-tabs{display:flex;gap:6px;margin:4px 0 8px}#spellbook-view .sb-levelup{border:1px solid #d8b75c;border-radius:8px;padding:8px 12px;margin:6px 0 10px;background:rgba(216,183,92,.08)}
+        #spellbook-view .sb-levelup{border:1px solid #d8b75c;border-radius:8px;padding:8px 12px;margin:6px 0 10px;background:rgba(216,183,92,.08)}
         #spellbook-view .sb-levelup ul{margin:6px 0 0;padding-left:18px}#spellbook-view .link-button{background:none;border:0;padding:0;color:#9fc3ff;cursor:pointer;font:inherit;text-align:left}
         #spellbook-view .sb-gems{list-style:none;margin:0;padding:0}#spellbook-view .sb-gem{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:start;padding:5px 6px;margin:0 0 3px;border-radius:6px;background:rgba(255,255,255,.03)}
         #spellbook-view .sb-gem.has-notes{border:1px solid #8a6b2f}#spellbook-view .sb-gem-n{font-weight:700;color:#9fb6d6}#spellbook-view .sb-warn{display:block;color:#e7c06a!important}#spellbook-view .sb-gem small{display:block;color:#9ba8b8}
@@ -160,9 +160,9 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         .nav-button[data-view="spells"][data-sb-badge]::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#d8b75c;margin-left:6px;vertical-align:middle}
         @media (max-width:900px){#spellbook-view .sb-layout{grid-template-columns:1fr}#spellbook-view .sb-detail{position:static;max-height:none}}
         </style>
+        <div class="journal-tabs" role="tablist"><button type="button" role="tab" data-sb-tab="spells">Spells</button><button type="button" role="tab" data-sb-tab="sets">Spell sets</button></div>
         <p class="note" data-sb-status></p>
         <div data-sb-note></div>
-        <div class="sb-tabs" role="tablist"><button type="button" class="sb-chip" role="tab" data-sb-tab="spells">Spells</button><button type="button" class="sb-chip" role="tab" data-sb-tab="sets">Spell sets</button></div>
         <div class="sb-controls">
             <div class="sb-classes" data-sb-classes role="group" aria-label="Classes (up to 3)"></div>
         </div>
@@ -294,7 +294,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         $('[data-sb-refresh]').disabled = Boolean(status.refreshing);
         $('[data-sb-history]').innerHTML = historyList(status.history || []);
         $('[data-sb-note]').innerHTML = levelUpNote(state.note, book, state.classes); badge();
-        root.querySelectorAll('[data-sb-tab]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sbTab === state.tab)));
+        root.querySelectorAll('[data-sb-tab]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.sbTab === state.tab)));
         $('[data-sb-pane="spells"]').hidden = state.tab !== 'spells'; $('[data-sb-pane="sets"]').hidden = state.tab !== 'sets';
         if (state.tab === 'sets') renderSets(); else { renderList(); renderDetail(); }
     }

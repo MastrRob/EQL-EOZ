@@ -21,6 +21,11 @@ assert.equal(stepText(route({ me:druid })[0]), 'Cast Ring of Test to The Feerrot
 assert.equal(route({ me:[{ cls:'Druid', level:10 }] })[0].type, 'land', 'too low for it'); assert.equal(stepText(route({ me:[{ cls:'Druid', level:30, active:false }] })[0]), 'Cast the Ring of Test ritual to The Feerrott'); assert.equal(stepText(route({ friends:[{ cls:'Druid', level:60 }] })[0]), 'Ask your druid for Circle of Test to The Feerrott');
 assert.equal(availablePorts({ spells, me:[{ cls:'Wizard', level:60 }] }).length, 0, 'Translocate sends someone else'); assert.equal(availablePorts({ spells, friends:[{ cls:'Wizard', level:60 }] }).length, 1);
 assert.equal(stepText(findRoute('Cabilis', 'Chardok', availablePorts({ gate:'Burning Wood', origin:'Cabilis' }))[0]), 'Cast Gate to Burning Wood'); assert.equal(availablePorts({ gate:'Burning Wood', withGroup:true }).length, 0);
+// A zone far above you is worth going around, unless it is where you are going or the only way.
+const gated = availablePorts({ gate:'Burning Wood' }), danger = zone => zone === 'Burning Wood' ? 30 : 0;
+assert.deepEqual(names(findRoute('Dalnir', 'Mines of Nurga', gated)), ['Burning Wood', 'Frontier Mountains', 'Mines of Nurga']); assert.deepEqual(names(findRoute('Dalnir', 'Mines of Nurga', gated, danger)), ['Warsliks Woods', 'Lake of Ill Omen', 'Frontier Mountains', 'Mines of Nurga']);
+assert.deepEqual(names(findRoute('Dalnir', 'Burning Wood', gated, danger)), ['Burning Wood']); assert(names(findRoute('Cabilis', 'Chardok', [], danger)).includes('Burning Wood'));
+assert.equal(findRoute('Dalnir', 'Mines of Nurga', availablePorts({ origin:'Cabilis' }))[0].type, 'land', 'Origin is not spent on a walk just as short');
 assert.equal(searchZones('kc')[0], "Karnor's Castle"); assert.equal(searchZones('burning woods')[0], 'Burning Wood'); assert.equal(searchZones("the overthere")[0], 'The Overthere'); assert.deepEqual(searchZones('zzz'), []);
 assert(exitLeadsTo('The Burning Woods', ['Burning Wood', 'Burning Woods'])); assert(exitLeadsTo("Nagafen's Lair (SolB)", ["Nagafen's Lair (Sol B)"])); assert(exitLeadsTo('The City of Guk', ['Upper Guk'])); assert(!exitLeadsTo('Chardok', ['Burning Wood']));
 

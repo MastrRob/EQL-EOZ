@@ -18,7 +18,8 @@ for (const [a, b, type, oneWay] of LINKS) { NEXT.get(a).push({ to:b, type }); if
 const COST = { land:10, portal:8, teleport:8, water:15 };
 
 // The quickest way there. Ports only make sense first: they start from anywhere.
-export function findRoute(from, to, ports = []) {
+// risk: extra cost for a zone you would pass through, so a dangerous shortcut loses to a longer safe way.
+export function findRoute(from, to, ports = [], risk = () => 0) {
     if (!NEXT.has(from) || !NEXT.has(to)) return null;
     const best = new Map([[from, { cost:0, legs:[] }]]), open = new Set([from]), done = new Set();
     while (open.size) {
@@ -28,7 +29,7 @@ export function findRoute(from, to, ports = []) {
         const steps = NEXT.get(zone).map(step => ({ ...step, cost:COST[step.type] || 10 }));
         if (zone === from) for (const port of ports) if (NEXT.has(port.to)) steps.push({ to:port.to, type:'spell', port, cost:port.cost ?? 6 });
         for (const step of steps) {
-            const cost = here.cost + step.cost; if (done.has(step.to) || cost >= (best.get(step.to)?.cost ?? Infinity)) continue;
+            const cost = here.cost + step.cost + (step.to === to ? 0 : risk(step.to) || 0); if (done.has(step.to) || cost >= (best.get(step.to)?.cost ?? Infinity)) continue;
             const { cost:_, ...leg } = step; best.set(step.to, { cost, legs:[...here.legs, { from:zone, ...leg }] }); open.add(step.to);
         }
     }
@@ -47,8 +48,8 @@ export function availablePorts({ spells = [], me = [], friends = [], withGroup =
         if (spell.target !== SELF) for (const { cls, level } of friends) if (spell.levels[cls] <= level) add({ to:spell.to, name:spell.name, cls, by:'friend', cost:7 + spell.castMs / 20000 });
     }
     if (!withGroup && gate) add({ to:gate, name:'Gate', by:'you', cost:5.2 });
-    // Origin is ready every 18 minutes, so a spell to the same place wins.
-    if (!withGroup && origin) add({ to:origin, name:'Origin', by:'you', cost:8 });
+    // Origin is ready every 18 minutes, so a spell to the same place wins, and so does a walk just as short.
+    if (!withGroup && origin) add({ to:origin, name:'Origin', by:'you', cost:10.5 });
     return [...found.values()];
 }
 export function stepText(leg, label = zone => zone) {

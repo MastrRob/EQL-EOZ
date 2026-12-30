@@ -358,3 +358,10 @@ the new upstream release and rebuild to keep the features.
 - It refuses when the set changed since it was read, the name is taken, or all 60 places are full. Undo works until the game writes the file again.
 - Deleted sets keep their old lines in the file with `inuse=0`; those no longer show as saved.
 - Fixed: Skin like Rock and other HP buffs that also heal once were treated as heals and never suggested.
+
+## Travel around danger, and Spells tabs
+
+- `findRoute` takes a `risk(zone)` cost for zones passed through. Travel uses the zone levels: too high costs about three zones, tough a little.
+  "Go around zones too high for me" turns it off (`risky` in the saved travel settings). Steps say when a zone is tough or too high.
+- The teleport arc carries the spell's name. Origin no longer wins over a walk with as many steps.
+- Spells and Spell sets are tabs at the top of the Spells screen, in the style of Goals and Journal.
