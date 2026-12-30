@@ -365,3 +365,13 @@ the new upstream release and rebuild to keep the features.
   "Go around zones too high for me" turns it off (`risky` in the saved travel settings). Steps and the Gate box say when a zone is tough or too high, and the quicker way through one, such as Gate, is listed under the route with its warning.
 - The teleport arc carries the spell's name. Origin no longer wins over a walk with as many steps.
 - Spells and Spell sets are tabs at the top of the Spells screen, in the style of Goals and Journal.
+
+## Goals → AAs
+
+- `/alternateadv list` prints every AA of your classes to the log: the rank you have and the next one. `desktop/aa-log.cjs` (fed by
+  `log-journal.cjs`, sent as `aa` with `/api/journal`) keeps the newest list, later purchases, AAs you have activated and your points.
+- `app/aa-plan.js`: `ownedAas` works out your ranks. A line with nothing after it is the last rank for your class mix. AAs with one rank look the
+  same either way, so the tab asks once unless your log shows you bought or used it.
+- `planAas` buys the best worth for its cost, by focus, within your level and what each AA needs first. Costs, levels and values come from the EQL
+  wiki (December 2026) and give way to your own list; the worth numbers are judgment. An AA missing from the table is listed as "Also on offer".
+- Saved with the other goals of the character (`aa`): focus, skipped, moved up, set by hand, points typed in.

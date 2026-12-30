@@ -12,6 +12,7 @@ import { KEY_OPENS } from './zone-keys.js';
 import { needText, zoneNeeds } from './zone-needs.js';
 import { countLogged, rebornAction, rebornHtml } from './reincarnation.js';
 import { levelGuideHtml } from './level-guide.js';
+import { aaAction, aaHtml } from './aa-view.js';
 export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export const QUESTS = [...EPICS, ...KEYS];
@@ -79,7 +80,7 @@ export function lockoutFor(boss, zone, lockouts = [], now = Date.now()) {
 export const span = ms => { const minutes = Math.max(0, Math.ceil(ms / 60000)), days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60); return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`; };
 
 const CLASS_LIST = EPICS.map(quest => quest.id).sort();
-const KEY = 'eye-of-zomm-goals-v1', TABS = [['here', 'In this zone'], ['level', 'Where to level'], ['epics', 'Epics'], ['collections', 'Collections'], ['quests', 'Class quests'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids'], ['reborn', 'Reincarnation']];
+const KEY = 'eye-of-zomm-goals-v1', TABS = [['here', 'In this zone'], ['level', 'Where to level'], ['aa', 'AAs'], ['epics', 'Epics'], ['collections', 'Collections'], ['quests', 'Class quests'], ['keys', 'Keys'], ['races', 'Race unlocks'], ['named', 'Named'], ['raids', 'Raids'], ['reborn', 'Reincarnation']];
 export function mountGoals({ root, storage = null, loadExports, loadJournal, getClasses:readClasses = () => [], getZone = () => '', getCharacter = () => '', sameZone = (a, b) => goalKey(baseZone(a)) === goalKey(baseZone(b)), watch, openNpc = () => {}, lookup = () => null, itemAttrs = (name, extra) => `class="${extra}"`, onChange = () => {}, starredHere = () => [], getRace = () => '', planGear = null, levelZones = null, levelNotes = null, goThere = () => {}, exportNote = () => '', now = Date.now, setInterval:every = setInterval, clearInterval:stopEvery = clearInterval } = {}) {
     const getClasses = () => readClasses().map(className);
     let saved = {}; try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {}; } catch { saved = {}; }
@@ -182,7 +183,7 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     }
     const me = () => ({ classes:getClasses(), race:getRace() });
     const panes = {
-        here:hereHtml, level:levelHtml, reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
+        here:hereHtml, level:levelHtml, aa:() => aaHtml(journal?.aa, { ...mine().aa, level:levelZones?.()?.level || journal?.leveling?.level || 0, path:openZones.has('aa-path'), all:openZones.has('aa-all'), now:now() }), reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
         collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
         keys() {
@@ -214,8 +215,11 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
             offered = new Set((log?.offers || []).map(row => `${goalKey(row.item)}|${goalKey(row.to)}`)); stored = new Set((log?.stored || []).map(goalKey));
             looted = new Set((log?.loot || []).filter(row => row.keptAt > exports.inventoryAt).map(row => goalKey(row.item))); loaded = true; }
         catch (problem) { error = problem?.message || 'Your exports could not be read.'; }
-        finally { loading = false; retarget(); const next = JSON.stringify([error, exports.achievementsAt, exports.inventoryAt, looted.size, offered.size, stored.size, journal?.kills?.reduce((sum, row) => sum + row.count, 0), journal?.lockouts?.length, tab === 'level' ? [levelZones?.()?.level, journal?.leveling?.rows?.reduce((sum, row) => sum + row.kills + row.deaths, 0)] : 0, getZone(), getClasses(), mine(), tab, tab === 'raids' ? Math.floor(now() / 60000) : 0]); if (next !== shape) { shape = next; render(); } onChange(); }
+        finally { loading = false; retarget(); const next = JSON.stringify([error, exports.achievementsAt, exports.inventoryAt, looted.size, offered.size, stored.size, journal?.kills?.reduce((sum, row) => sum + row.count, 0), journal?.lockouts?.length, tab === 'aa' ? [journal?.aa?.listAt, journal?.aa?.points, journal?.aa?.pointsAt, journal?.aa?.used?.length, Object.values(journal?.aa?.bought || {}).map(row => row.at), levelZones?.()?.level] : 0, tab === 'level' ? [levelZones?.()?.level, journal?.leveling?.rows?.reduce((sum, row) => sum + row.kills + row.deaths, 0)] : 0, getZone(), getClasses(), mine(), tab, tab === 'raids' ? Math.floor(now() / 60000) : 0]); if (next !== shape) { shape = next; render(); } onChange(); }
     }
+    // The AAs tab: the focus, what you own, and picks moved up or left out.
+    const aaChange = event => { if (tab !== 'aa') return; const next = aaAction(mine().aa || {}, event.type, event.target.closest?.('[data-aa]')?.dataset, event.target); if (next) { mine().aa = next; save(); render(); } };
+    root?.addEventListener('change', aaChange); root?.addEventListener('click', aaChange);
     root?.addEventListener('change', event => { const data = event.target.dataset; if ('levelPick' in data) { pickedLevel = Math.max(0, Math.min(60, Math.round(Number(event.target.value)) || 0)); render(); } else if ('levelNotes' in data) levelNotes?.set?.(event.target.checked); });
     root?.addEventListener('click', event => { const data = event.target.closest?.('button')?.dataset; if (!data) return; if (data.levelRoute) goThere(data.levelRoute); else if ('levelMine' in data) { pickedLevel = 0; render(); } else if ('levelAll' in data) { allZones = !allZones; render(); } });
     root?.addEventListener('change', event => { if (event.target.dataset.rebornTop) { mine().reborn = rebornAction(mine().reborn, event.target.dataset, event.target.value, me()); save(); render(); } });
