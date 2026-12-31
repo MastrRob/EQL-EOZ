@@ -3,9 +3,9 @@ export const LIVE_POSITION_TEXT = { off:'', looking:'Looking for the numbers…'
     'not-found':'Can’t see the numbers. Show the compass (Alt+D) near the top of the game window and keep it uncovered. It needs the Zomm interface.',
     'no-game':'Waiting for EverQuest to be on screen.', unavailable:'The reader could not start. It will keep trying.' };
 export const LIVE_MOBS_TEXT = { off:'', looking:'Looking for the game’s map…', reading:'Reading the dots.', 'no-settings':'Can’t find this character’s interface settings file. Pick your character log first.',
-    'no-map':'Can’t see the game’s map. Open it, pick the “Zomm mini map” layout, zoom out until the whole green circle shows, and keep it uncovered, or turn on the setting below if Zomm’s map sits on top. If you just moved it, give it a few seconds.',
+    'no-map':'Can’t see the game’s map. Open it, pick the “Zomm mini map” layout, zoom until your yellow arrow and some walls or part of the green circle show, and keep it uncovered, or turn on the setting below if Zomm’s map sits on top. If you just moved it, give it a few seconds.',
     'too-big':'The game’s map window is too big to read. Pick the “Zomm mini map” layout.', 'no-game':'Waiting for EverQuest to be on screen.', unavailable:'The reader could not start. It will keep trying.',
-    'no-position':'Waiting for your position from the compass.', 'no-scale':'Found the map, but its walls don’t line up yet. Click C on it to center it on you.' };
+    'no-position':'Waiting for your position from the compass.', 'no-scale':'Found the map, but its walls don’t line up yet. Click Center on it to center it on you.' };
 export function mountLivePosition({ root, api, onPosition = () => {}, onState = () => {}, onMobs = () => {}, readMobs = () => null, notify = () => {} } = {}) {
     if (!root || !api?.getState) return () => {};
     const toggle = root.querySelector('[data-live-position-toggle]'), line = root.querySelector('[data-live-position-state]');

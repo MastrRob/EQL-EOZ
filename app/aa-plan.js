@@ -85,6 +85,8 @@ function rankOf(row) {
     const fits = info[0].flatMap((cost, index) => cost === row.cost ? [index + 1] : []); return fits.length === 1 ? fits[0] : fits.length && fits.length === info[0].length ? Math.max(1, Math.round((value || 0) / (info[3]?.values?.[0] || Infinity))) : fits[0] || 0;
 }
 
+/** An answer given by hand counts until your log shows you bought at least that rank. */
+export const handCounts = (aa, have, name) => Object.hasOwn(have, name) && !((aa?.bought?.[name]?.rank || 0) >= (Number(have[name]) || 0) && aa?.bought?.[name]);
 /** aa: from desktop/aa-log.cjs. have: { name:rank } set by hand. Returns every AA you can see with the rank you own. */
 export function ownedAas(aa, have = {}) {
     const names = new Map(); for (const row of aa?.list || []) { if (!names.has(row.name)) names.set(row.name, []); names.get(row.name).push(row); }
@@ -96,7 +98,8 @@ export function ownedAas(aa, have = {}) {
         if (rows.length > 1) { const free = rows.filter(row => row.cost === 0).length; next = paid.at(-1) || null; rank = free ? free + Math.max(0, paid.length - 1) : Math.max(1, (next && rankOf(next) - 1) || rankOf(rows[0]) || bought?.rank || 1); }
         else { const at = rankOf(rows[0]); if (at > 1) { rank = at; capped = true; } else if (bought) rank = bought.rank; else if (rows[0].cost === 0) rank = 1; else { next = rows[0]; if (info && top === 1) { if (aa.used?.includes(name)) { rank = 1; next = null; } else unsure = true; } } }
         if (bought && (later || bought.rank > rank) && bought.rank >= rank) { rank = bought.rank; next = null; unsure = false; capped = false; }
-        if (Object.hasOwn(have, name) && (unsure || !next)) { rank = Math.max(0, Math.min(Math.max(top, rank), Number(have[name]) || 0)); unsure = false; next = rank ? null : rows[0]; }
+        // What you bought is in your log, so it beats an answer given before you bought it.
+        if (handCounts(aa, have, name) && (unsure || !next)) { rank = Math.max(0, Math.min(Math.max(top, rank), Number(have[name]) || 0)); unsure = false; next = rank ? null : rows[0]; }
         return { name, rank, top:capped ? rank : Math.max(top, rank + (next ? 1 : 0)), unsure, listed:Boolean(info), what:info?.[2] || (rows.at(-1).text || '').replace(/^This (?:passive )?ability /, '').slice(0, 110), next, single:top === 1 && Boolean(info), extra:isExtra(name) };
     });
 }

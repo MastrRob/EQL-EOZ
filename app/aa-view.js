@@ -1,5 +1,5 @@
 // Goals → AAs: what to buy with the points you have, the whole path, and what you own.
-import { FOCUS, buyNow, inRows, ownedAas, planAas } from './aa-plan.js';
+import { FOCUS, buyNow, handCounts, inRows, ownedAas, planAas } from './aa-plan.js';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 const points = count => `${count} point${count === 1 ? '' : 's'}`, BANK = 50;
 const effect = row => / I+, when activated/.test(row.text || '') && row.what || (row.text || '').replace(/^This (?:passive |toggleable )?ability(?:, when activated,)? /, '').replace(/^(.{140}\S*).*$/, '$1…') || row.what;
@@ -24,7 +24,7 @@ export function aaHtml(aa, { focus = 'balanced', skip = [], first = [], have = {
     const owned = ownedAas(aa, have), { path, later } = planAas(owned, { focus, level:level || 60, skip, first }), logged = aa.points, bank = typed !== null && pointsSet > (aa.pointsAt || 0) ? typed : logged ?? typed ?? 0, { buy, left } = buyNow(path, bank);
     const saving = path.find(row => row.cost > left && !buy.includes(row) && row.rank === (buy.filter(item => item.name === row.name).at(-1)?.rank ?? row.rank - 1) + 1), button = (what, row, label, more = '') => `<button type="button" class="text-button" data-aa="${what}" data-aa-name="${esc(row.name)}"${more}>${label}</button>`;
     const line = (row, tools = true) => `<li class="aa-row"><span class="aa-cost">${row.about ? '~' : ''}${row.cost}</span><span><b>${esc(row.name)} ${row.from1 < row.rank ? `${row.from1} to ${row.rank}` : row.rank}</b> <span class="gear-place">${esc(row.from1 < row.rank ? row.what : effect(row))}</span></span><span class="gear-place">${row.total ? `${row.total} in all` : ''}</span><span>${tools ? `${button('first', row, row.pinned ? 'Not first' : 'Buy first', ` data-aa-rank="${row.rank}"`)} ${button('skip', row, 'Skip')}` : ''}</span></li>`;
-    const unsure = owned.filter(row => row.unsure && !row.extra), hand = owned.filter(row => Object.hasOwn(have, row.name)), other = owned.filter(row => !row.listed && row.next && row.next.cost && !row.extra), extras = owned.filter(row => row.extra && row.next), mine = owned.filter(row => row.rank && !row.extra).sort((a, b) => a.name.localeCompare(b.name));
+    const unsure = owned.filter(row => row.unsure && !row.extra), hand = owned.filter(row => handCounts(aa, have, row.name)), other = owned.filter(row => !row.listed && row.next && row.next.cost && !row.extra), extras = owned.filter(row => row.extra && row.next), mine = owned.filter(row => row.rank && !row.extra).sort((a, b) => a.name.localeCompare(b.name));
     const block = (title, count, body, note = '') => `<section class="gear-block"><div class="gear-head"><h2>${title}</h2><span>${count}</span></div>${note ? `<p class="gear-note">${note}</p>` : ''}${body}</section>`;
     const age = Math.floor((now - aa.listAt) / 86400000);
     return `<div class="goal-classes">${FOCUS.map(([id, label]) => `<button type="button" data-aa="focus" data-aa-focus="${id}" aria-pressed="${id === focus}">${label}</button>`).join('')}</div>

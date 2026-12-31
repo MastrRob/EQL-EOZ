@@ -16,6 +16,10 @@ const owned = ownedAas(found), rank = name => owned.find(row => row.name === nam
 assert.deepEqual(['Natural Durability', 'Combat Stability', 'Steadfast Will', 'Critical Affliction', 'Mnemonic Retention', 'Unbound Test', 'Quick Buff', 'Improved Bash', 'Total Domination'].map(rank), [0, 2, 7, 3, 6, 2, 1, 1, 0]);
 assert.equal(owned.find(row => row.name === 'Critical Affliction').top, 3, 'nothing after it means it is the last rank for these classes'); assert.deepEqual(owned.filter(row => row.unsure).map(row => row.name), ['War Cry']); assert.equal(rank('Origin'), undefined);
 assert.equal(ownedAas(found, { 'War Cry':1 }).find(row => row.name === 'War Cry').rank, 1); assert.equal(ownedAas(found, { 'War Cry':0 }).find(row => row.name === 'War Cry').unsure, false); assert.equal(ownedAas(found, { 'Steadfast Will':1 }).find(row => row.name === 'Steadfast Will').rank, 7, 'the list wins over a click');
+// "No" by hand, then bought: the purchase in the log wins, whether the list is older or newer than it.
+const boughtLater = { ...found, bought:{ ...found.bought, 'War Cry':{ rank:1, at:found.listAt + 60000 } } }, boughtBefore = { ...found, bought:{ ...found.bought, 'War Cry':{ rank:1, at:found.listAt - 60000 } } };
+for (const state of [boughtLater, boughtBefore]) { assert.equal(ownedAas(state, { 'War Cry':0 }).find(row => row.name === 'War Cry').rank, 1); assert(!planAas(ownedAas(state, { 'War Cry':0 }), { focus:'tank', level:60 }).path.some(row => row.name === 'War Cry')); assert(!/Set by hand: War Cry/.test(aaHtml(state, { have:{ 'War Cry':0 } }))); }
+assert.match(aaHtml(found, { have:{ 'War Cry':0 } }), /Set by hand: War Cry/);
 assert.deepEqual(costOf('Combat Stability', 3), { cost:6 }); assert.equal(costOf('Combat Fury', 6).about, true);
 
 const plan = planAas(owned, { focus:'tank', level:25 }), steps = plan.path.map(row => `${row.name} ${row.rank}`);
