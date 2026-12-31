@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, isSelfOnly, isPetTarget } from '../app/spell-sets.js';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
 import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
 
 // Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
@@ -81,4 +81,14 @@ assert.equal(roleOf({ id:90, name:'Skin like Test', targetType:5, goodEffect:1, 
 // The site's own data has no duration formula on instant spells and names its targets.
 const siteHeal = { id:91, name:'Test Heal', beneficial:true, type:'Heal', durationTicks:0, target:'Single (Friendly or Self)', slots:[[1, 0, 95, 0, 100, 0]] }; assert.equal(roleOf(siteHeal), 'heal');
 assert.deepEqual([{ target:'Self' }, { target:'Pet' }, { target:'Single (Friendly or Self)' }].map(spell => [isSelfOnly(spell), isPetTarget(spell)]), [[true, false], [false, true], [false, false]]);
+// Balanced covers control too. The game marks calming spells as helpful; they are still not buffs.
+const jobs = { spells:{ ...spells, 20:sp(20, 'Hush', { durationFormula:8, durationTicks:7, slots:[[1, 30, 5, 0, 100, 50], [2, 86, 5, 0, 100, 50], [3, 18, 0, 0, 100, 0]] }), 21:sp(21, 'Field Peace', { description:'Calms a creature. It only works outdoors.', slots:[[1, 30, 15, 0, 100, 65]] }),
+    22:sp(22, 'Drag Down', { beneficial:false, slots:[[1, 11, 70, 0, 100, 70]] }), 23:sp(23, 'Crowd Nap', { beneficial:false, targetType:4, slots:[[1, 31, 1, 0, 100, 55], [2, 3, 0, 0, 100, 0]] }), 24:sp(24, 'Banish Construct', { beneficial:false, durationFormula:0, durationTicks:0, targetType:11, slots:[[1, 0, -200, 0, 100, 200]] }),
+    25:sp(25, 'Big Spark', { beneficial:false, durationFormula:0, durationTicks:0, slots:[[1, 0, -120, 0, 100, 120]] }) },
+    classes:{ Enchanter:[...book.classes.Enchanter, [20, 18], [22, 20], [23, 22]], Druid:[...book.classes.Druid, [21, 29], [24, 30], [25, 28]] } };
+const names = (classes, gems, kind = 'balanced') => buildSet(jobs, { classes, level:30, gems, kind }).picks.map(pick => pick.spell.name);
+assert.equal(roleOf(jobs.spells[20]), 'lull'); assert.equal(roleOf({ ...jobs.spells[20], beneficial:undefined }), 'lull', 'the site data too');
+const eight = names(['Druid', 'Enchanter'], 8); for (const name of ['Mend', 'Call Wolf', 'Slumber', 'Hush', 'Drag Down', 'Big Spark']) assert(eight.includes(name), `${name} in ${eight}`);
+assert(!eight.includes('Crowd Nap') && !eight.includes('Field Peace') && !eight.includes('Banish Construct')); assert(names(['Druid', 'Enchanter'], 14).includes('Crowd Nap'), 'room for an area mez too');
+assert(names(['Druid'], 8).includes('Big Spark')); assert(isPicky({ targetType:5, description:'Calls lightning. This spell can only be cast outdoors.' })); assert(!isPicky({ targetType:5, description:'Blends you in with your outdoor surroundings.' })); assert(names(['Druid', 'Enchanter'], 14, 'crowd').includes('Hush'));
 console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');

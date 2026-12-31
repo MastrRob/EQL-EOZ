@@ -46,12 +46,17 @@ const targetIs = (spell, number, name) => spell?.targetType == null ? name.test(
 export const isGroupTarget = spell => targetIs(spell, GROUP_TARGETS, /group/i);
 export const isSelfOnly = spell => targetIs(spell, new Set([6]), /^self$/i);
 export const isPetTarget = spell => targetIs(spell, new Set([14]), /^(?:your )?pet\b/i);
+// Works on one kind of mob only (animals, undead, summoned, plants, giants, dragons), or only outdoors.
+export const isPicky = spell => targetIs(spell, new Set([9, 10, 11, 16, 17, 18]), /animal|undead|summoned|plant|giant|dragon/i) || /\bonly (?:works?|be (?:cast|used)) outdoors\b/i.test(spell?.description || '');
+const isArea = spell => targetIs(spell, new Set([4, 8]), /\bAE\b/i);
 const UTILITY_SPAS = new Set([3, 12, 13, 14, 25, 26, 28, 29, 52, 56, 57, 58, 65, 66, 67, 73, 74, 75, 76, 83, 87, 88, 89, 93, 104, 145, 314, 315, 437, 438]);
 
 export function roleOf(spell) {
     const spas = spasOf(spell), beneficial = isBeneficial(spell);
     const hp = slotsOf(spell).find(slot => [0, 79, 100, 147].includes(slot[1]));
     if ([33, 71, 106, 108].some(spa => spas.has(spa))) return 'pet';
+    // The game marks Lull, Calm and Pacify as helpful spells, so look for them first.
+    if (lasting(spell) && [18, 30].some(spa => spas.has(spa)) && !spas.has(31) && !spas.has(22)) return 'lull';
     if (!beneficial) {
         if (spas.has(22)) return 'charm';
         if (spas.has(31)) return 'mez';
@@ -59,7 +64,6 @@ export function roleOf(spell) {
         if (spas.has(21)) return 'stun';
         if (spas.has(99)) return 'root';
         if (spas.has(23)) return 'fear';
-        if (spas.has(18) || spas.has(30)) return 'lull';
         if (lasting(spell) && slotsOf(spell).some(slot => slot[1] === 0 && slot[2] < 0)) return 'dot';
         if (hp && hp[2] < 0) return 'nuke';
         if (slotsOf(spell).some(slot => slot[1] === 3 && slot[2] < 0)) return 'snare';
@@ -164,9 +168,10 @@ function pickBuffs(pool, limit, level, { self = false, ranks = new Map() } = {})
 }
 
 const ROLE_WHY = { pet:'your pet', nuke:'direct damage', dot:'damage over time', slow:'slows the mob', debuff:'weakens the mob', heal:'heal', cure:'cure', mez:'crowd control',
-    charm:'charm', stun:'stun', root:'root', snare:'snare', fear:'fear', lull:'pull help', buff:'buff', utility:'utility' };
-function take(pool, used, role, count = Infinity) {
-    const list = pool.filter(item => item.role === role && !used.has(item.spell.id)).sort((a, b) => b.level - a.level || a.spell.name.localeCompare(b.spell.name));
+    charm:'charm', stun:'stun', root:'root', snare:'snare', fear:'fear', lull:'calms a mob for pulling', buff:'buff', utility:'utility' };
+// Newest first, but a spell for one kind of mob waits behind those that work on any.
+function take(pool, used, role, count = Infinity, fits = () => true) {
+    const list = pool.filter(item => item.role === role && !used.has(item.spell.id) && fits(item)).sort((a, b) => isPicky(a.spell) - isPicky(b.spell) || b.level - a.level || a.spell.name.localeCompare(b.spell.name));
     const out = [];
     for (const item of list) { if (out.length >= count) break; used.add(item.spell.id); out.push({ ...item, why:ROLE_WHY[role] }); }
     return out;
@@ -184,11 +189,19 @@ export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, 
     let picks;
     if (kind === 'damage') picks = [...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'dot'), ...take(pool, used, 'slow', 1),
         ...take(pool, used, 'debuff'), ...take(pool, used, 'heal', 1), ...take(pool, used, 'utility')];
-    else if (kind === 'crowd') picks = [...take(pool, used, 'mez', 3), ...take(pool, used, 'charm', 1), ...take(pool, used, 'slow', 1), ...take(pool, used, 'debuff', 2),
+    else if (kind === 'crowd') picks = [...take(pool, used, 'mez', 3), ...take(pool, used, 'lull', 1), ...take(pool, used, 'charm', 1), ...take(pool, used, 'slow', 1), ...take(pool, used, 'debuff', 2),
         ...take(pool, used, 'stun', 1), ...take(pool, used, 'root', 1), ...take(pool, used, 'heal', 1), ...take(pool, used, 'dot', 2), ...take(pool, used, 'nuke', 1)];
-    else picks = [...take(pool, used, 'heal', Math.max(1, Math.ceil(limit * 0.2))), ...take(pool, used, 'pet', 1), ...take(pool, used, 'nuke', Math.ceil(limit * 0.3)),
-        ...pickBuffs(pool.filter(item => !used.has(item.spell.id)), Math.ceil(limit * 0.25), level, { ranks }).picks.map(item => { used.add(item.spell.id); return item; }),
-        ...take(pool, used, 'dot', 2), ...take(pool, used, 'cure', 1), ...take(pool, used, 'debuff', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'heal')];
+    else {
+        // Balanced: something for every job your classes can do. Control comes out of the share for nukes and buffs.
+        const any = item => !isPicky(item.spell), current = item => any(item) && item.level * 2 >= level;
+        const start = [...take(pool, used, 'heal', Math.max(1, Math.ceil(limit * 0.2))), ...take(pool, used, 'pet', 1)];
+        const control = [...take(pool, used, 'mez', 1, item => any(item) && !isArea(item.spell)), ...take(pool, used, 'lull', 1, any), ...take(pool, used, 'slow', 1, any)];
+        if (limit >= 10 || !control.some(item => item.role === 'mez')) control.push(...take(pool, used, 'mez', 1, item => any(item) && isArea(item.spell)));
+        const share = part => Math.max(1, Math.ceil(limit * part) - Math.floor(control.length / 2));
+        picks = [...start, ...control, ...take(pool, used, 'nuke', share(0.3), current),
+            ...pickBuffs(pool.filter(item => !used.has(item.spell.id)), share(0.25), level, { ranks }).picks.map(item => { used.add(item.spell.id); return item; }),
+            ...take(pool, used, 'dot', 2), ...take(pool, used, 'cure', 1), ...take(pool, used, 'debuff', 1), ...take(pool, used, 'root', 1), ...take(pool, used, 'nuke'), ...take(pool, used, 'heal')];
+    }
     return { picks:picks.slice(0, limit), skipped:picks.slice(limit).map(item => ({ ...item, why:'no gem left' })) };
 }
 
