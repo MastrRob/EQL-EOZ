@@ -19,7 +19,13 @@ export function levelUpSpells(book, classes = [], level = 1) {
     return out;
 }
 
-export function levelUpNote(note, book, classes) {
+const upgradesIn = set => `${set.swaps.length} spell${set.swaps.length === 1 ? '' : 's'} in ${set.name} ${set.swaps.length === 1 ? 'has an upgrade' : 'have upgrades'}`;
+/** One line for the overlay when this level outdated a saved set. */
+export function oldSetsText(old = [], level = 0) { const set = old.find(entry => entry.swaps.some(swap => swap.level === level)); return set ? `${upgradesIn(set)}. See Spells` : ''; }
+export function oldSetsHtml(old = []) {
+    return old.length ? `<ul class="sb-old">${old.slice(0, 4).map(set => `<li>${escapeHtml(upgradesIn(set))} <button type="button" class="secondary-button" data-sb-renew="${set.number}">Show the updated set</button><br><span class="note">${set.swaps.slice(0, 6).map(swap => `${escapeHtml(swap.to)} for ${escapeHtml(swap.from)}`).join(', ')}${set.swaps.length > 6 ? ` and ${set.swaps.length - 6} more` : ''}</span></li>`).join('')}</ul>` : '';
+}
+export function levelUpNote(note, book, classes, old = []) {
     if (!note?.level || !book?.spells) return '';
     const { upgrades, fresh } = levelUpSpells(book, classes, note.level);
     const showClass = classes.length > 1;
@@ -29,7 +35,7 @@ export function levelUpNote(note, book, classes) {
             fresh.map(item => `<li><button type="button" class="link-button" data-spell-id="${item.id}" data-class="${escapeHtml(item.cls)}">${escapeHtml(item.name)}</button>${tag(item)} <span class="note">new</span></li>`).join('')}`
         : '<li class="note">No new spells at this level for these classes.</li>';
     return `<div class="sb-levelup" role="status"><div><strong>Level ${note.level}!</strong> ${upgrades.length} upgrade${upgrades.length === 1 ? '' : 's'}, ${fresh.length} new spell${fresh.length === 1 ? '' : 's'}.
-        <button type="button" class="secondary-button" data-sb-dismiss>Got it</button></div><ul>${body}</ul></div>`;
+        <button type="button" class="secondary-button" data-sb-dismiss>Got it</button></div><ul>${body}</ul>${oldSetsHtml(old)}</div>`;
 }
 
 const gemRow = (gem, { removable = true } = {}) => gem.empty
@@ -51,7 +57,7 @@ function saveBox(sets, saving, filled) {
         <p class="note">Close the game first. Zomm makes a backup, then changes only this one set. It shows up under Load spell set the next time you log in.</p>`;
 }
 
-export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', editor = [], kind = '', skipped = [], selectedSet = 0, level = 1, classes = [], saving = null }) {
+export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', editor = [], kind = '', skipped = [], selectedSet = 0, level = 1, classes = [], saving = null, old = [] }) {
     const savedOptions = sets.map(set => `<option value="${set.number}"${set.number === selectedSet ? ' selected' : ''}>${escapeHtml(set.name)} (${set.slots.filter(Boolean).length} spells)</option>`).join('');
     const filled = editor.filter(gem => !gem.empty).length;
     return `<div class="sb-controls">
@@ -64,6 +70,7 @@ export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', 
             <button type="button" class="secondary-button" data-sb-clear>Clear gems</button>
             ${setsError ? `<span class="note">${escapeHtml(setsError)}</span>` : ''}
         </div>
+        ${oldSetsHtml(old)}
         <div class="sb-layout">
             <div class="panel"><h3 class="sb-group">${kind ? `Suggested: ${escapeHtml((SET_KINDS.find(([value]) => value === kind) || [])[1] || '')}` : selectedSet ? 'Your saved set' : 'Gems'} · level ${level} · ${filled}/${gems}</h3>
                 <ol class="sb-gems">${editor.slice(0, gems).map(gem => gemRow(gem)).join('')}</ol>

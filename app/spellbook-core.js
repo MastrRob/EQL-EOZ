@@ -50,7 +50,8 @@ export function splitRank(name) {
 // ---- record helpers -------------------------------------------------------
 const slotsOf = spell => (Array.isArray(spell?.slots) ? spell.slots : []).map(([slot, spa, base1, base2, calc, max]) => ({ slot, spa, base1, base2, calc, max }));
 export const isBeneficial = spell => spell?.beneficial !== undefined ? spell.beneficial === true : !/debuff|detriment|damage|dot/i.test(String(spell?.type || ''));
-const lasting = spell => Number(spell?.durationFormula) !== 0 || Number(spell?.durationTicks) > 0;
+// No duration listed means instant.
+const lasting = spell => (Number(spell?.durationFormula) || 0) !== 0 || Number(spell?.durationTicks) > 0;
 const HEALING_SPAS = new Set([0, 55, 79, 100, 147, 334, 524]);
 const HEALING_TOO = new Set([40, 232]);
 const CAST_HEALING_SPAS = new Set([0, 55, 100, 147, 524]);
@@ -233,8 +234,12 @@ export const skillName = spell => spell?.skill || SKILLS[spell?.skillId] || '';
 
 // A spell line key: the game's stacking group when it has one, otherwise the
 // spell's main effects, target and whether it helps or harms.
+const TRAVEL_SPAS = new Set([83, 88, 104]);
 export function lineKey(spell) {
-    if (spell.stackGroup) return `g${spell.stackGroup}`;
+    // A port to one place never replaces a port to another, nor one illusion the next.
+    if (/^Illusion:/.test(spell.name || '') || slotsOf(spell).some(slot => TRAVEL_SPAS.has(slot.spa))) return `own|${spell.name}`;
+    // The game's stacking groups hold instant and lasting spells together (a heal and a regeneration buff); neither replaces the other.
+    if (spell.stackGroup) return `g${spell.stackGroup}${lasting(spell) ? '' : 'i'}`;
     if (spell.line && !Array.isArray(spell.slots)) return spell.line;
     const spas = [...new Set(slotsOf(spell).map(slot => slot.spa).filter(spa => ![10, 254, 148, 149].includes(spa)))].sort((a, b) => a - b).slice(0, 4).join(',');
     return `${spas}|${isBeneficial(spell) ? 1 : 0}|${spell.targetType ?? spell.target ?? ''}|${lasting(spell) ? 'd' : 'i'}`;

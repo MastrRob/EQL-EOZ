@@ -12,7 +12,7 @@ import { KEY_OPENS } from './zone-keys.js';
 import { needText, zoneNeeds } from './zone-needs.js';
 import { countLogged, rebornAction, rebornHtml } from './reincarnation.js';
 import { levelGuideHtml } from './level-guide.js';
-import { aaAction, aaHtml } from './aa-view.js';
+import { aaAction, aaHtml, aaTell } from './aa-view.js';
 export { goalKey };
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
 export const QUESTS = [...EPICS, ...KEYS];
@@ -181,9 +181,10 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
         const zones = data.zones.map(zone => { const goals = wanted.get(zone.name)?.size || 0; return { ...zone, goals, wants:goals + (zone.stars || 0) }; });
         return levelGuideHtml({ ...data, zones, level:pickedLevel || own, mine:own, leveling:journal?.leveling, notes:levelNotes?.get?.() !== false, openAll:allZones });
     }
+    const aaSaved = () => ({ ...mine().aa, ...me(), level:levelZones?.()?.level || journal?.leveling?.level || 0 });
     const me = () => ({ classes:getClasses(), race:getRace() });
     const panes = {
-        here:hereHtml, level:levelHtml, aa:() => aaHtml(journal?.aa, { ...mine().aa, ...me(), level:levelZones?.()?.level || journal?.leveling?.level || 0, path:openZones.has('aa-path'), all:openZones.has('aa-all'), now:now() }), reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
+        here:hereHtml, level:levelHtml, aa:() => aaHtml(journal?.aa, { ...aaSaved(), path:openZones.has('aa-path'), all:openZones.has('aa-all'), now:now() }), reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
         collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
         keys() {
@@ -235,6 +236,8 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
         // The quest a mob is needed for right now, or null.
         target(name, zone) { const key = goalKey(name); return key ? targets.find(entry => entry.key === key && sameZone(entry.zone, zone)) || null : null; }, retarget,
         needsHere,
+        // After a new ability point: the AA it lets you buy, once each.
+        async aaReady() { if (loading) await new Promise(done => setTimeout(done, 1500)); await refresh(); const found = aaTell(journal?.aa, aaSaved()); if (!found) return null; mine().aa = { ...mine().aa, told:found.told }; save(); return found.row; },
         haveKey:name => loaded ? haveKey(exports, name) : null,
         // The collection page this item is still missing from, or null.
         piece(name) { return wantedPieces.get(goalKey(name)) || null; },

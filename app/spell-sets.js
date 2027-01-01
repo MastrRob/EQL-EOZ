@@ -238,7 +238,7 @@ export function reviewSet(book, slots = [], { classes = [], level = 60, exclude 
         let newer = null;
         for (let next = item?.next; next && next.level <= level; next = next.next) if (!exclude.has(next.spell.id)) newer = next;
         if (newer) notes.push(`${newer.spell.name} (${newer.level}) replaces it`);
-        return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), reagent:reagentNote(spell, ranks.get(id) || 0), notes };
+        return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), reagent:reagentNote(spell, ranks.get(id) || 0), notes, ...(newer && !slots.includes(newer.spell.id) ? { newer:{ id:newer.spell.id, name:newer.spell.name, level:newer.level } } : {}) };
     });
     const buffs = gems.filter(gem => gem.spell && gem.role === 'buff');
     for (let i = 0; i < buffs.length; i += 1) for (let j = i + 1; j < buffs.length; j += 1) {
@@ -247,6 +247,15 @@ export function reviewSet(book, slots = [], { classes = [], level = 60, exclude 
         buffs[j].notes.push(`Can't be on with ${buffs[i].name} (gem ${buffs[i].gem})`);
     }
     return gems.map(gem => { const { spell, ...rest } = gem; return rest; });
+}
+
+// Saved sets holding spells you have outgrown, nearest to up to date first. slots: the set with those replaced.
+export function oldSets(book, sets = [], { classes = [], level = 1, exclude = new Set() } = {}) {
+    return sets.map(set => {
+        const slots = [...set.slots], swaps = [];
+        for (const gem of reviewSet(book, set.slots, { classes, level, exclude })) if (gem.newer && !slots.includes(gem.newer.id)) { slots[gem.gem - 1] = gem.newer.id; swaps.push({ gem:gem.gem, from:gem.name, to:gem.newer.name, level:gem.newer.level }); }
+        return { number:set.number, name:set.name, slots, swaps };
+    }).filter(set => set.swaps.length).sort((a, b) => a.swaps.length - b.swaps.length || a.name.localeCompare(b.name));
 }
 
 // Adding a spell by hand: it replaces a gem holding an older spell of the same

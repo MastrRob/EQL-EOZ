@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import { LiveMobs, colorClass, unpackRuns, findRing, findArrow, findDots, mapScale, fitMap, floorLines, mapFrame, realDots, readList, readHover, nearestName, pairByDistance } from '../app/live-mobs.js';
 import { LIST, MAP } from '../app/live-mobs-letters.js';
 import { liveMobName, drawLiveMob } from '../app/map-overlay.js';
-import { mountLivePosition } from '../app/live-position.js';
+import { mountLivePosition, MobNote } from '../app/live-position.js';
 const require = createRequire(import.meta.url);
 const { MobReader, gameWindows, MOB_SCRIPT } = require('../desktop/mob-reader.cjs');
 
@@ -104,6 +104,8 @@ assert(!/ReadProcessMemory|OpenProcess|SendInput|keybd_event|mouse_event|SetCurs
 // ---- drawing and Settings
 assert.equal(liveMobName({ name:'Old Tester', sure:true }), 'Old Tester'); assert.equal(liveMobName({ name:'a test rat' }), 'a test rat?'); assert.equal(liveMobName({ name:'' }), '');
 { let arcs = 0; drawLiveMob({ save() {}, restore() {}, beginPath() {}, arc() { arcs++; }, fill() {}, stroke() {} }, { screen:{ x:1, y:1 }, color:'red', named:true }); assert.equal(arcs, 2, 'named mobs get a ring'); }
+// On the map: only trouble, and only once it lasts.
+{ const note = new MobNote(); assert.equal(note.look('no-map', 0), ''); assert.equal(note.look('no-map', 7000), ''); assert.match(note.look('no-map', 8000), /^No mob dots: can’t see the game’s map/); assert.equal(note.look('no-scale', 9000), ''); assert.match(note.look('no-scale', 17000), /line up/); for (const fine of ['reading', 'looking', 'no-game', 'off', '']) { note.look(fine, 20000); assert.equal(note.look(fine, 90000), ''); } }
 { const node = () => Object.assign(new EventTarget(), { checked:false, disabled:false, textContent:'' }), parts = { '[data-live-position-toggle]':node(), '[data-live-position-state]':node(), '[data-live-mobs-toggle]':node(), '[data-live-mobs-under]':node(), '[data-live-mobs-state]':node() }, asked = [];
     const stop = mountLivePosition({ root:{ querySelector:name => parts[name] }, readMobs:() => ({ status:'reading', dots:3, names:0 }), api:{ getState:async () => ({ supported:true, enabled:true, status:'reading', wanted:true, mobs:{ status:'reading', wanted:true, underMap:true } }), setMobs:async value => { asked.push(value); return { supported:true, wanted:true, mobs:{ wanted:value, status:'off' } }; } } });
     await settle(); assert.equal(parts['[data-live-mobs-toggle]'].checked, true); assert(parts['[data-live-mobs-state]'].textContent.includes('Reading 3 mobs')); parts['[data-live-mobs-toggle]'].checked = false; parts['[data-live-mobs-toggle]'].dispatchEvent(new Event('change')); await settle(); assert.deepEqual(asked, [false]); assert.equal(parts['[data-live-mobs-state]'].textContent, ''); stop(); }

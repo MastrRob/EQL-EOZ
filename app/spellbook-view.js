@@ -2,8 +2,8 @@
 // (what each spell replaces and what replaces it), and the log messages the
 // timers listen for. Spell data: eqlegends.tools (cached on this PC). Messages:
 // the EQL wiki spell list plus wording this PC has learned from your log.
-import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, moveGem, setName, SET_KINDS, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
-import { levelUpNote, setsPanel } from './spell-sets-view.js';
+import { buildSet, reviewSet, parseSpellSets, gemCount, oldSets, addToGems, moveGem, setName, SET_KINDS, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
+import { levelUpNote, oldSetsText, setsPanel } from './spell-sets-view.js';
 import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank, effectLines, fillDescription, targetName, skillName, isBeneficial } from './spellbook-core.js';
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
@@ -104,7 +104,7 @@ export function spellDetail(item, { level, rank, cls, wiki, learned = {}, classe
         Rank rules from eqlegends.tools (read from the game client); spell data from your game files.</p>`;
 }
 
-export function mountSpellbook({ root = globalThis.document?.getElementById('spellbook-view'), api, getProfile = () => ({}), getKnowledge = () => ({}), onBook = () => {},
+export function mountSpellbook({ root = globalThis.document?.getElementById('spellbook-view'), api, getProfile = () => ({}), getKnowledge = () => ({}), onBook = () => {}, onOldSets = () => {},
     storage = globalThis.localStorage, now = Date.now } = {}) {
     if (!root || typeof api !== 'function') return { setWikiSpells() {}, show() {}, dispose() {} };
     let prefs = {};
@@ -242,12 +242,13 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         const why = new Map((state.why || []).map(([id, text]) => [id, text]));
         return reviewSet(book, slots, { classes:state.classes, level:state.level, exclude:missing, ranks:ranksMap() }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
     }
+    const outdated = () => book?.spells && sets?.length ? oldSets(book, sets, { classes:state.classes, level:state.level, exclude:missing }) : [];
     function renderSets() {
         const pane = $('[data-sb-pane="sets"]');
         if (!book?.spells) { pane.innerHTML = '<p class="note">Loading spells…</p>'; return; }
         const gemsFrom = state.gems ? 'set here' : sets?.length ? 'from your saved sets' : 'default';
         pane.innerHTML = setsPanel({ sets:sets || [], setsError:setsLoading ? 'Reading your saved sets…' : setsError, gems:gemLimit(), gemsFrom, editor:editorGems(), kind:state.kind,
-            skipped:state.skipped, selectedSet:state.selectedSet, level:state.level, classes:state.classes, saving:{ ...saving, name:suggestedName() } });
+            skipped:state.skipped, selectedSet:state.selectedSet, level:state.level, classes:state.classes, saving:{ ...saving, name:suggestedName() }, old:state.note ? [] : outdated() });
     }
     // Saving to the game: a new set, or one you already have.
     const saving = { to:0, name:'', typed:false, busy:false, sure:false, message:'', bad:false, undo:'' }; let setsOwner = '';
@@ -295,7 +296,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         $('[data-sb="mode"]').value = state.mode; $('[data-sb="filter"]').value = state.filter;
         $('[data-sb-refresh]').disabled = Boolean(status.refreshing);
         $('[data-sb-history]').innerHTML = historyList(status.history || []);
-        $('[data-sb-note]').innerHTML = levelUpNote(state.note, book, state.classes); badge();
+        $('[data-sb-note]').innerHTML = levelUpNote(state.note, book, state.classes, state.note ? outdated() : []); badge();
         root.querySelectorAll('[data-sb-tab]').forEach(button => button.setAttribute('aria-selected', String(button.dataset.sbTab === state.tab)));
         $('[data-sb-pane="spells"]').hidden = state.tab !== 'spells'; $('[data-sb-pane="sets"]').hidden = state.tab !== 'sets';
         if (state.tab === 'sets') renderSets(); else { renderList(); renderDetail(); }
@@ -345,6 +346,8 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         if (tab) { state.tab = tab.dataset.sbTab === 'sets' ? 'sets' : 'spells'; if (state.tab === 'sets') void loadSets(true); render(); return; }
         if (event.target.closest?.('[data-sb-save]')) { await saveSet(); return; }
         saving.sure = false;
+        const renew = Number(event.target.closest?.('[data-sb-renew]')?.dataset.sbRenew) || 0;
+        if (renew) { const set = outdated().find(entry => entry.number === renew); if (!set) return; say(); Object.assign(state, { tab:'sets', editor:set.slots.slice(0, MAX_GEMS), selectedSet:renew, kind:'', skipped:[], why:[] }); saving.to = renew; saving.typed = false; save(); render(); return; }
         if (event.target.closest?.('[data-sb-undo]')) { await undoSet(); return; }
         if (event.target.closest?.('[data-sb-dismiss]')) { state.note = null; save(); render(); return; }
         const kind = event.target.closest?.('[data-sb-kind]');
@@ -398,13 +401,14 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     return {
         setWikiSpells(list = []) { wiki = new Map((Array.isArray(list) ? list : []).filter(spell => spell?.name).map(spell => [spell.name.toLowerCase(), spell])); if (shown) renderDetail(); },
         // Re-read on each visit after a minute: the wiki list may have finished downloading.
-        show() { shown = true; void loadUsage(); if ((!book || now() - loadedAt > 60000) && !loading) void load(); else render(); },
+        show() { shown = true; void loadUsage(); if (state.note) void loadSets(); if ((!book || now() - loadedAt > 60000) && !loading) void load(); else render(); },
         // A ding from the log: note what it brings, point the screen at the new level.
         levelUp(level) {
             const value = Math.round(Number(level) || 0);
             if (value < 1 || value > 130) return;
             state.note = { level:value }; state.level = value; save(); badge();
-            if (shown && book) render(); else if (!book && !loading) void load();
+            if (shown && book) render();
+            void (async () => { if (!book && !loading) await load(); await loadSets(true); const text = disposed || state.level !== value ? '' : oldSetsText(outdated(), value); if (text) onOldSets(text); })();
         },
         // You changed classes: show the new ones.
         setClasses(list) {

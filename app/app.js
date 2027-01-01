@@ -884,6 +884,7 @@ function consumeText(text, allowTransientUi = true) {
         if (featureEnabled('npcIntel') && allowTransientUi && freshTimerEvent && !listedTarget && ['damage','taken','combatant-damage'].includes(event?.type)) focusIntelForFight();
         // A ding: the Spells screen notes what spells it brings.
         if (featureEnabled('triggers') && freshTimerEvent) { const ding = /Welcome to level (\d+)!/i.exec(line); if (ding) spellbookView?.levelUp(Number(ding[1])); }
+        if (freshTimerEvent && event?.type === 'aa-gain') noticeAa();
         const observationCursor=++observedLogCursor;
         let visitId;
         if(featureEnabled('dropObservations')&&observationPreference&&window.eyeOfZommObservations&&allowTransientUi&&freshTimerEvent&&['loot','kill'].includes(event?.type)){
@@ -1058,6 +1059,7 @@ function applyLivePosition(value) {
 const liveMobs = new LiveMobs();
 let mobMap = { key:'', lines:[], loading:false }, mobNames = { key:'', names:[], spots:[] };
 const mobsUpAt = new Map();
+let mobNote = '';
 let mobListSince = 0;
 function pictureOf(value) {
     if (!value) return value;
@@ -1144,6 +1146,12 @@ function noticeXp(line, at) {
     const info = wikiZoneLevels().get(travelView?.zoneId(parser.zone) || '') || null, found = xpWatch.gain(Number(gain[1]), { zone:parser.zone, tier:xpTier, level:travelView?.level() || 0, info }, at); if (!found) return;
     const text = `${found.kind === 'outgrown' ? `You are outgrowing ${parser.zone} (${rangeText(info)}). XP` : 'XP here'} is down to about ${Math.round(found.now)}% an hour, from ${Math.round(found.best)}%. See Goals, Where to level`;
     showNotice(text); overlaySession.engine.announce({ id:'zomm-xp', label:text, quiet:true, seconds:20 });
+}
+// An ability point just came in: say so once when it makes the next AA in your plan affordable.
+function noticeAa() {
+    if (!goals || !featureEnabled('character')) return;
+    setTimeout(async () => { const row = await goals.aaReady().catch(() => null); if (!row) return;
+        const text = `You can buy ${row.name} ${row.rank} (${row.cost} point${row.cost === 1 ? '' : 's'}). See Goals, AAs`; showNotice(text); overlaySession.engine.announce({ id:'zomm-aa', label:text, quiet:true, seconds:20 }); }, 1500);
 }
 function starredHere() {
     const stars = new Set(planning.plans.get().stars), s = state(); if (!stars.size || !s.zone) return [];
@@ -1282,7 +1290,7 @@ function overlaySessionSnapshot() {
         map:{ zone:s.zone, viewerZone:viewerZoneTarget(pack.zones,s.zone,parser.zoneShortName), dataVersion:mapDataRevision, location:s.location, live:livePosition?.wanted===true, selectedNpcId:selected?.id || '', selectedNpcName:selected?.name || '',
             focus:overlayMapFocus && overlayMapFocus.dataVersion === mapDataRevision && zoneKey(overlayMapFocus.zone) === zoneKey(s.zone) ? overlayMapFocus : null,
             npcs:sources.filter(source => source.loc?.length >= 2).map(source => ({id:intelIdentity(source),name:source.name,loc:source.loc,raidInstance:raidVariant(source),defeated:crawlMode.isDefeated(crawlCandidate(source)),upgrade:dropsUpgrade(source),track:trackState(source,s.location),due:dueText(respawns.due(source.name,s.zone)),killedAt:recentKills.get(`${zoneKey(s.zone)}|${npcNameKey(source.name)}`) || 0})),
-            mobs:liveMobsForMap(sources,dropsUpgrade),
+            mobs:liveMobsForMap(sources,dropsUpgrade), mobsNote:mobNote,
             corpse:corpseMark && zoneKey(corpseMark.zone) === zoneKey(s.zone) && Date.now() - corpseMark.at < 3600000 ? corpseMark : null,
             travel:travelLeg,
             route:{ points:navigation?.points || [], message:activeRoute && zoneKey(activeRoute.zone) === zoneKey(s.zone) ? activeRoute.message : '' } } };
@@ -3434,7 +3442,8 @@ Promise.resolve(window.eyeOfZommOverlays?.getState?.()).then(next => {
 }).catch(() => {});
 const overlayController = mountOverlayController({ root:document.getElementById('overlay-controller'), api:window.eyeOfZommOverlays, enabled:features.overlays });
 const alertBoardSettings = mountAlertBoardSettings();
-spellbookView = mountSpellbook({ api, storage:preferences.storage, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book) });
+spellbookView = mountSpellbook({ api, storage:preferences.storage, getProfile:() => effectiveProfile(state()), getKnowledge:() => overlaySession.getSpellKnowledge?.(), onBook:book => overlaySession.setSpellBook?.(book),
+    onOldSets:text => { showNotice(text); overlaySession.engine.announce({ id:'zomm-old-sets', label:text, quiet:true, seconds:20 }); } });
 // Timers read the game's own spell files when the game folder is known; the
 // EQL wiki list is the backup when it is not.
 let gameSpellCatalog = false;
@@ -3538,7 +3547,7 @@ if ($('.nav-button.is-active')?.dataset.view === 'goals') goals.show(); else if 
 setTimeout(() => void captureWorkspace.autoImport?.(), 6000); setInterval(() => void captureWorkspace.autoImport?.(), 12000);
 // Loot and kills change what is still needed, even with the Goals screen closed.
 setInterval(() => { if (featureEnabled('character') && liveMobs.reading()) void goals.refresh(); }, 60000);
-mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, notify:message => showNotice(message,{tone:'warning'}) });
+mountLivePosition({ root:$('[data-live-position]'), api:window.eyeOfZommPosition, onPosition:applyLivePosition, onMobs:applyMobLook, readMobs:() => ({ status:liveMobs.status, dots:liveMobs.mobs.length, names:liveMobs.listReading() ? liveMobs.list.filter(row => row.name).length : 0 }), onState:value => { livePosition = value; }, onMobNote:text => { if (text !== mobNote) { mobNote = text; overlaySession.requestPublish(); } }, notify:message => showNotice(message,{tone:'warning'}) });
 const upgrades=mountUpgradeSuggestions($('#upgrade-suggestions'),{
     track:todos.trackUpgrade,
     plans:planning.plans,eraAllowed,itemIconHtml,wikiUrl,

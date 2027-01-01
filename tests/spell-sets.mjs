@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, moveGem, reagentNote, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
-import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, oldSets, addToGems, moveGem, reagentNote, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
+import { levelUpSpells, levelUpNote, oldSetsText, oldSetsHtml, setsPanel } from '../app/spell-sets-view.js';
 
 // Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
 const sp = (id, name, extra) => ({ id, name, beneficial:true, durationFormula:3, durationTicks:270, targetType:5, slots:[], ...extra });
@@ -64,6 +64,15 @@ let slots = addToGems([], spells[9], { gems:3 });
 slots = addToGems(slots, spells[1], { gems:3 }); slots = addToGems(slots, spells[10], { gems:3 });
 assert.deepEqual(slots.slice(0, 3).map(s => s?.name || null), ['Slumber', 'Quick Feet', null]);
 
+// Saved sets a level has outdated: what changes, and the set with it changed. A set that already has the newer spell is left alone.
+{ const saved = [{ number:3, name:'Crowd <1>', slots:[9, 0, 1] }, { number:4, name:'Both', slots:[9, 10] }, { number:5, name:'Fine', slots:[10] }], who = { classes:['Druid', 'Enchanter'], level:13 }, old = oldSets(book, saved, who);
+    assert.deepEqual(old.map(set => [set.number, set.slots, set.swaps]), [[3, [10, 0, 1], [{ gem:1, from:'Doze', to:'Slumber', level:13 }]]]); assert.deepEqual(saved[0].slots, [9, 0, 1]); assert.deepEqual(oldSets(book, saved, { ...who, level:12 }), []); assert.deepEqual(oldSets(book, saved, { ...who, exclude:new Set([10]) }), []);
+    assert.equal(oldSetsText(old, 13), '1 spell in Crowd <1> has an upgrade. See Spells'); assert.equal(oldSetsText(old, 14), '', 'only on the level that did it');
+    const note = levelUpNote({ level:13 }, book, ['Enchanter'], old); assert.match(note, /data-sb-renew="3"[\s\S]*Slumber for Doze/); assert(!note.includes('Crowd <1>')); assert.equal(oldSetsHtml([]), ''); }
+{ const ports = { spells:{ 1:{ id:1, name:'Port: Testville', goodEffect:1, slots:[[1, 83, 1, 0, 100, 0]] }, 2:{ id:2, name:'Port: Sampleton', goodEffect:1, slots:[[1, 83, 2, 0, 100, 0]] } }, classes:{ Druid:[[1, 5], [2, 10]] } }; assert.deepEqual(oldSets(ports, [{ number:1, name:'A', slots:[1] }], { classes:['Druid'], level:20 }), [], 'ports to other places are not upgrades'); }
+// The game stacks a heal and a regeneration buff in one group, but neither replaces the other.
+{ const group = { stackGroup:7, goodEffect:1, beneficial:true }, mixed = { spells:{ 1:{ ...group, id:1, name:'Test Heal', stackRank:1, slots:[[1, 0, 100, 0, 100, 0]] }, 2:{ ...group, id:2, name:'Test Regrowth', stackRank:2, durationFormula:10, durationTicks:200, slots:[[1, 0, 5, 0, 100, 0]] }, 3:{ ...group, id:3, name:'Test Mending', stackRank:3, slots:[[1, 0, 300, 0, 100, 0]] } }, classes:{ Druid:[[1, 5], [2, 10], [3, 20]] } };
+    assert.deepEqual(oldSets(mixed, [{ number:1, name:'A', slots:[1, 2] }], { classes:['Druid'], level:19 }), []); assert.deepEqual(oldSets(mixed, [{ number:1, name:'A', slots:[1, 2] }], { classes:['Druid'], level:20 })[0].slots, [3, 2]); }
 // Level-up note and panel.
 assert.deepEqual(levelUpSpells(book, ['Enchanter'], 13), { upgrades:[{ cls:'Enchanter', name:'Slumber', id:10, replaces:'Doze', replacesLevel:2 }], fresh:[] });
 assert.match(levelUpNote({ level:8 }, book, ['Druid', 'Enchanter']), /Level 8!.*0 upgrades, 1 new spell[\s\S]*Bark &lt;Skin&gt;/);

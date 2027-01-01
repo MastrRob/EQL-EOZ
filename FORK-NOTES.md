@@ -392,3 +392,9 @@ the new upstream release and rebuild to keep the features.
 - `planAas` buys the best worth for its cost, by focus, within your level and what each AA needs first. Costs, levels and values come from the EQL
   wiki (December 2026) and give way to your own list; the worth numbers are judgment. An AA missing from the table is listed as "Also on offer".
 - Saved with the other goals of the character (`aa`): focus, skipped, moved up, set by hand, points typed in.
+
+## Map note, AA alert, old spell sets
+- The map overlay says why mob dots are missing (`MobNote` in `app/live-position.js`, sent as `map.mobsNote`), only for trouble that lasts 8 seconds.
+- A new ability point that pays for the next step of the AA plan is announced once per rank (`aaTell`; switch on Goals, AAs; `told` and `quiet` are kept with the tab's choices).
+- Level-up checks your saved sets for outgrown spells (`oldSets` in `app/spell-sets.js`): a line with the timers, and the sets with a "Show the updated set" button on the Spells screen. Nothing is saved without the save button.
+- `lineKey`: instant and lasting spells of one stacking group are separate lines, and each port and illusion is its own.

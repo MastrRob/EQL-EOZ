@@ -1,7 +1,7 @@
 // Alternate advancement: the log reader, which ranks you own, the plan and the tab. Every log line here is made up.
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createRequire } from 'node:module';
-import { playShares, buyNow, costOf, inRows, ownedAas, planAas, CLASS_GUIDES, guideSays } from '../app/aa-plan.js'; import { aaAction, aaHtml } from '../app/aa-view.js';
+import { playShares, buyNow, costOf, inRows, ownedAas, planAas, CLASS_GUIDES, guideSays } from '../app/aa-plan.js'; import { aaAction, aaHtml, aaTell, aaNow } from '../app/aa-view.js';
 const { LogJournal } = createRequire(import.meta.url)('../desktop/log-journal.cjs');
 const at = (time, text) => `[Mon Jan 05 10:${time} 2026] ${text}`, aa = (name, cost, text, id = 1) => [`Ability #${id}: ${name}`, `Description: ${text}`, `Cost per Level: ${cost}`];
 const passive = 'This passive ability', list = [['Natural Durability', 2, `${passive} increases your maximum base health (derived from your stamina) by 2%.`], ['Combat Stability', 2, `${passive} increases the armor class soft cap of your class by 2%.`], ['Combat Stability', 4, `${passive} increases the armor class soft cap of your class by 5%.`],
@@ -54,6 +54,9 @@ assert.equal(planAas(owned, { focus:'tank', first:['Fear Resistance|1'] }).path.
 assert.deepEqual(buyNow([{ name:'A', rank:1, cost:3 }, { name:'B', rank:1, cost:5 }, { name:'A', rank:2, cost:2 }, { name:'B', rank:2, cost:1 }], 5), { buy:[{ name:'A', rank:1, cost:3 }, { name:'A', rank:2, cost:2 }], left:0 });
 assert.deepEqual(inRows([{ name:'A', rank:1, cost:1, total:1 }, { name:'A', rank:2, cost:1, total:2 }, { name:'B', rank:1, cost:4, total:6 }]).map(row => [row.name, row.from1, row.rank, row.cost, row.total]), [['A', 1, 2, 2, 2], ['B', 1, 1, 4, 6]]);
 
+// A new point: says the next step of the plan once you can pay for it, once, and not at all when switched off.
+{ const who = { focus:'tank', level:25 }, next = aaNow(found, who).path[0], rich = { ...found, points:next.cost }, poor = { ...found, points:next.cost - 1 }, told = aaTell(rich, who); assert.equal(told.row.name, next.name); assert.equal(aaTell(poor, who), null); assert.equal(aaTell(rich, { ...who, told:told.told }), null); assert.equal(aaTell(rich, { ...who, quiet:true }), null); assert.equal(aaTell(null), null);
+    assert.equal(aaAction({}, 'change', { aa:'tell' }, { checked:false }).quiet, true); assert.equal(aaAction({}, 'click', { aa:'tell' }), null); assert.match(aaHtml(found, who), /data-aa="tell" checked/); assert(!/data-aa="tell" checked/.test(aaHtml(found, { ...who, quiet:true }))); }
 const html = extra => aaHtml(found, { focus:'tank', level:25, now:found.listAt, ...extra });
 assert.match(html(), /Buy now[\s\S]*Natural Durability 1[\s\S]*Do you have these\?[\s\S]*War Cry/); assert.match(html(), /Also on offer[\s\S]*Test Class Skill 1/); assert.match(html(), /value="3" data-aa="points"/); assert.match(html({ points:47, pointsSet:found.pointsAt + 1 }), /You hold 47 points/); assert.match(html({ points:47, pointsSet:1 }), /value="3"/, 'a newer count from the log wins');
 assert.match(aaHtml(null), /\/alternateadv list[\s\S]*has not seen your list/); assert(!aaHtml({ ...found, list:[{ name:'<img>', cost:2, text:'<b>' }] }).includes('<img>'));

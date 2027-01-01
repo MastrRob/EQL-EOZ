@@ -17,13 +17,25 @@ export function aaAction(saved, type, data, target) {
         if (what === 'have') return { ...saved, have:{ ...saved.have, [name]:Number(data.aaRank) } };
         if (what === 'forget') { const { [name]:_, ...have } = saved.have || {}; return { ...saved, have }; }
     }
+    if (type === 'change' && what === 'tell') return { ...saved, quiet:!target.checked };
     if (type === 'change' && what === 'points') { const value = Math.max(0, Math.min(500, Math.round(Number(target.value)) || 0)); return { ...saved, points:value, pointsSet:Date.now() }; }
     return null;
 }
-export function aaHtml(aa, { focus = 'mine', skip = [], first = [], have = {}, low = {}, classes = [], race = '', points:typed = null, pointsSet = 0, level = 0, path:openPath = false, all:openAll = false, now = Date.now() } = {}) {
+/** The plan and what your points buy now. who: { level, classes, race } and what was saved on the tab. */
+export function aaNow(aa, { focus = 'mine', skip = [], first = [], have = {}, low = {}, classes = [], race = '', points:typed = null, pointsSet = 0, level = 0 } = {}) {
+    const owned = ownedAas(aa, have), { path, later } = planAas(owned, { focus, level:level || 60, skip, first, low, play:aa.play, classes, race }), logged = aa.points, bank = typed !== null && pointsSet > (aa.pointsAt || 0) ? typed : logged ?? typed ?? 0;
+    return { owned, path, later, bank, ...buyNow(path, bank, { classes, race }) };
+}
+/** What to say after a new point: the next step of the plan once it is within reach, once per AA rank. Returns { row, told } or null. */
+export function aaTell(aa, saved = {}) {
+    if (!aa?.list?.length || saved.quiet) return null;
+    const { path, bank } = aaNow(aa, saved), row = path[0], key = row && `${row.name}|${row.rank}`; if (!row || row.cost > bank || saved.told?.includes(key)) return null;
+    return { row, told:[...(saved.told || []), key].slice(-60) };
+}
+export function aaHtml(aa, { focus = 'mine', skip = [], first = [], have = {}, low = {}, classes = [], race = '', points:typed = null, pointsSet = 0, level = 0, quiet = false, path:openPath = false, all:openAll = false, now = Date.now() } = {}) {
     const how = '<p class="gear-note">Type <b>/alternateadv list</b> in game to send your AAs to your log. Do it again after you change classes. Do not use buyall: it could spend everything at once.</p>';
     if (!aa?.list?.length) return `${how}<p class="gear-note">Zomm has not seen your list yet.</p>`;
-    const owned = ownedAas(aa, have), { path, later } = planAas(owned, { focus, level:level || 60, skip, first, low, play:aa.play, classes, race }), logged = aa.points, bank = typed !== null && pointsSet > (aa.pointsAt || 0) ? typed : logged ?? typed ?? 0, { buy, left } = buyNow(path, bank, { classes, race });
+    const { owned, path, later, bank, buy, left } = aaNow(aa, { focus, skip, first, have, low, classes, race, points:typed, pointsSet, level });
     const saving = path.find(row => row.cost > left && !buy.includes(row) && row.rank === (buy.filter(item => item.name === row.name).at(-1)?.rank ?? row.rank - 1) + 1), button = (what, row, label, more = '') => `<button type="button" class="text-button" data-aa="${what}" data-aa-name="${esc(row.name)}"${more}>${label}</button>`;
     const said = name => { const guide = guideSays(name, { classes, race }); return guide.says ? ` · guides say ${guide.says}${guide.classes.length ? ` for ${esc(guide.classes.join(' and '))}` : ''}` : ''; };
     const line = (row, tools = true) => `<li class="aa-row"><span class="aa-cost">${row.about ? '~' : ''}${row.cost}</span><span><b>${esc(row.name)} ${row.from1 < row.rank ? `${row.from1} to ${row.rank}` : row.rank}</b> <span class="gear-place">${esc(row.from1 < row.rank ? row.what : effect(row))}${said(row.name)}</span></span><span class="gear-place">${row.total ? `${row.total} in all` : ''}</span><span>${tools ? `${button('first', row, row.pinned ? 'Not first' : 'Buy first', ` data-aa-rank="${row.rank}"`)} ${button('skip', row, 'Skip')}${level ? ` ${button('low', row, 'Can’t yet', ` data-aa-rank="${row.from1 || row.rank}" data-aa-level="${level}" title="The game will not let you buy it at this level"`)}` : ''}` : ''}</span></li>`;
@@ -32,7 +44,7 @@ export function aaHtml(aa, { focus = 'mine', skip = [], first = [], have = {}, l
     const age = Math.floor((now - aa.listAt) / 86400000), shares = playShares(aa.play);
     return `<div class="goal-classes">${FOCUS.map(([id, label]) => `<button type="button" data-aa="focus" data-aa-focus="${id}" aria-pressed="${id === focus}">${label}</button>`).join('')}</div>
         ${focus === 'mine' ? `<p class="gear-note">${shares ? `From your fights: ${[['melee', 'melee'], ['pet', 'pet'], ['heal', 'healing'], ['dot', 'damage over time'], ['nuke', 'direct spells'], ['taken', 'taking hits']].map(([kind, label]) => [shares[kind], label]).filter(([share]) => share >= .01).sort((a, b) => b[0] - a[0]).map(([share, label]) => `${Math.round(share * 100)}% ${label}`).join(', ')}. Newer fights count more.` : 'Not enough fights in your log yet, so this is the Balanced list.'}</p>` : ''}
-        <p class="level-ask"><label>Points to spend <input type="number" min="0" max="500" value="${bank}" data-aa="points"></label><span class="gear-place">${level ? `Level ${level}${classes.length ? ` ${esc(classes.join(', '))}` : ''}. ` : ''}List from ${age > 0 ? `${age} day${age === 1 ? '' : 's'} ago` : 'today'}, plus what you bought since.</span></p>
+        <p class="level-ask"><label>Points to spend <input type="number" min="0" max="500" value="${bank}" data-aa="points"></label><span class="gear-place">${level ? `Level ${level}${classes.length ? ` ${esc(classes.join(', '))}` : ''}. ` : ''}List from ${age > 0 ? `${age} day${age === 1 ? '' : 's'} ago` : 'today'}, plus what you bought since.</span> <label><input type="checkbox" data-aa="tell"${quiet ? '' : ' checked'}> Tell me when I can buy the next one</label></p>
         ${bank >= BANK - 5 ? `<p class="aa-full">You hold ${points(bank)}. The bank stops at ${BANK}, so spend some soon.</p>` : ''}
         ${block(buy.length ? 'Buy now' : 'Nothing to buy yet', buy.length ? points(bank - left) : '', buy.length ? `<ul class="gear-list">${inRows(buy).map(row => line({ ...row, total:0 })).join('')}</ul>` : '', [buy.length && left ? `${points(left)} left over.` : '', saving ? `Next to save for: ${esc(saving.name)} ${saving.rank}, ${points(saving.cost)}.` : ''].filter(Boolean).join(' '))}
         ${unsure.length ? block('Do you have these?', unsure.length, `<ul class="gear-list">${unsure.map(row => `<li class="aa-row is-ask"><span class="aa-cost">${row.next?.cost ?? ''}</span><span><b>${esc(row.name)}</b> <span class="gear-place">${esc(row.what)}</span></span><span></span><span>${button('have', row, 'Yes', ' data-aa-rank="1"')} ${button('have', row, 'No', ' data-aa-rank="0"')}</span></li>`).join('')}</ul>`, 'They have one rank, and the game lists them the same way either way. Until you say, they stay out of the plan.') : ''}
