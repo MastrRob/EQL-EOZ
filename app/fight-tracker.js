@@ -6,6 +6,10 @@
 // guardian" attacking "a drolvarg guardian"), so the target is taken from
 // the direction of each hit, never from the name alone.
 const QUIET_MS = 10000;
+// The log often writes a mob's last blow (or your thorns answering it) just after its death.
+const LAST_BLOW_MS = 2000;
+// How long a finished fight stays on show for the Current target overlay.
+const KEEP_MS = 120000;
 // Only your swings and direct spells say what you are targeting. Damage
 // shields hit whoever hits you, and DoTs keep ticking on the last mob.
 const LEAD_KINDS = new Set(['melee', 'spell']);
@@ -113,6 +117,7 @@ export class FightTracker {
         target = text(String(target).trim(), 120);
         if (!target) return false;
         let fight = this.fight;
+        if (fight?.ended && who !== 'you' && at - fight.lastAt <= LAST_BLOW_MS && key(fight.target) === key(target)) return false;
         if (!fight || fight.ended || at - fight.lastAt > QUIET_MS) fight = this.fight = { target:'', startedAt:at, lastAt:at, you:0, pet:0 };
         // Your own hits and your pet's hits decide the target; incoming hits only
         // name it while nothing better is known.
@@ -144,7 +149,7 @@ export class FightTracker {
     snapshot(at = this.now()) {
         const fight = this.fight;
         const active = Boolean(fight && fight.target && !fight.ended && at - fight.lastAt <= QUIET_MS);
-        const recent = Boolean(fight && fight.target && at - fight.lastAt <= 30000);
+        const since = fight?.target ? at - fight.lastAt : Infinity, recent = since <= 30000;
         // A pet often joins seconds after your first hit, so its share of the whole fight reads low. This is what it
         // does once it is in, given only when it came late enough to matter.
         const late = fight?.pet > 0 ? fight.petFrom - (fight.damageFrom ?? fight.petFrom) : 0, petSeconds = fight?.pet > 0 ? (fight.petTo - fight.petFrom) / 1000 : 0;
@@ -154,7 +159,7 @@ export class FightTracker {
             petState:this.pet ? { name:text(this.pet.name, 80), kind:this.pet.kind, status:'active', forMs:Math.max(0, at - this.pet.at) }
                 : this.lostPet && at - this.lostPet.at <= 45000 ? { name:text(this.lostPet.name, 80), kind:this.lostPet.kind, status:this.lostPet.reason, forMs:Math.max(0, at - this.lostPet.at) } : null,
             last:fight?.target && fight.you + fight.pet > 0 ? { target:text(fight.target), totalDps:Math.round((fight.you + fight.pet) / seconds) } : null,
-            fight:recent ? { target:text(fight.target), active, seconds:Math.round(seconds),
+            fight:since <= KEEP_MS ? { target:text(fight.target), active, ...(recent ? {} : { kept:true }), seconds:Math.round(seconds),
                 you:Math.round(fight.you), pet:Math.round(fight.pet),
                 youDps:Math.round(fight.you / seconds), petDps:Math.round(fight.pet / seconds), totalDps:Math.round((fight.you + fight.pet) / seconds),
                 ...(late >= 2000 && petSeconds >= 4 ? { petOwnDps:Math.round(fight.pet / petSeconds), petLate:Math.round(late / 1000) } : {}) } : null

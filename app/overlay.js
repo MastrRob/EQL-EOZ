@@ -419,11 +419,14 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         listen(document,'pointerdown',() => hoverDrop(''));
     }
     // The window is as tall as its content, plus room for the open gear menu.
-    let measuredTargetHeight = 0;
+    // It grows at once but shrinks only after two minutes, so it does not jump with every pull.
+    let measuredTargetHeight = 0, heldTarget = { height:0, at:0, scale:0 };
     function measureTarget() {
         if (disposed || panel !== 'target') return;
         const menu = $('#panel-menu'), style = menu && getComputedStyle(menu), open = menu && style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity || 1) > 0 ? menu.scrollHeight + Math.max(36, 28.6 * (Number(state.preferences?.fontScale) || 1)) + 26 : 0;
-        const height = Math.ceil(Math.max(open, 18 + ['#target-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)));
+        const content = Math.ceil(18 + ['#target-body','#session-restart','#overlay-status'].reduce((sum,selector) => sum + ($(selector)?.getBoundingClientRect().height || 0),0)), scale = Number(state.preferences?.fontScale) || 1;
+        if (content >= heldTarget.height || scale !== heldTarget.scale || now() - heldTarget.at > 120000) heldTarget = { height:content, at:now(), scale };
+        const height = Math.ceil(Math.max(open, heldTarget.height));
         if (height !== measuredTargetHeight) { measuredTargetHeight = height; void Promise.resolve(bridge?.action?.('content-height',height)).catch(() => {}); }
     }
     function measureTimers() {
@@ -543,11 +546,11 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             if (parseSessionChanged) { scope = 'live'; expandedCombatants.clear(); }
             lastParseSession = parse.sessionNumber;
             const view = parseView(parse,scope,tab);
-            view.petName = s.fight?.pet || ''; view.foe = s.fight?.fight?.target || '';
+            view.petName = s.fight?.pet || ''; view.foe = s.fight?.fight?.kept ? '' : s.fight?.fight?.target || '';
             view.attackers = ((view.scope === 'session' ? parse : (parse.encounters || []).find(encounter => String(encounter.id) === String(view.encounterId)))?.breakdowns?.taken || []).map(row => row.name);
             applyParseOptions?.(view,JSON.stringify([parse.sessionNumber,s.zone]));
             // Live: the header is the mob you are on now; the table is the whole pull.
-            const current = scope === 'live' && tab !== 'session' ? s.fight?.fight : null;
+            const current = scope === 'live' && tab !== 'session' && !s.fight?.fight?.kept ? s.fight?.fight : null;
             const selector = $('#encounter-scope');
             const live = liveEncounter(parse.encounters || []);
             const options = `<option value="live">${attr(current?.target || live?.name || 'Waiting for combat…')} · Live${current ? current.active === false ? ' (ended)' : '' : live && !live.active ? ' (ended)' : ''}</option><option value="previous">Previous encounter</option><option value="session">Whole session</option>` + (parse.encounters || []).slice(0,50).map(encounter => `<option value="${attr(encounter.id)}">${escapeHtml(encounter.name || 'Encounter')} · ${new Date(number(encounter.startAt)).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</option>`).join('');

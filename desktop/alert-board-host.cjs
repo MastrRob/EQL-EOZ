@@ -61,7 +61,7 @@ function boardSnapshot(snapshot, now = Date.now()) {
         recent:(timers.recent || []).slice(-10).reverse().map(item => ({ id:text(item.id, 100), label:text(item.label), priority:['high', 'critical'].includes(item.priority) ? item.priority : 'normal', at:number(item.at) })),
         // The fight tracker knows your charmed pet and names the mob you are
         // actually hitting; the parser's encounter is only a fallback.
-        fight:session.fight?.fight ? { name:text(session.fight.fight.target, 120), active:session.fight.fight.active === true, duration:Math.round(number(session.fight.fight.seconds)),
+        fight:session.fight?.fight && !session.fight.fight.kept ? { name:text(session.fight.fight.target, 120), active:session.fight.fight.active === true, duration:Math.round(number(session.fight.fight.seconds)),
             youDps:Math.round(number(session.fight.fight.youDps)), petDps:Math.round(number(session.fight.fight.petDps)), dps:Math.round(number(session.fight.fight.totalDps)), ...(number(session.fight.fight.petOwnDps) > 0 ? { petOwnDps:Math.round(number(session.fight.fight.petOwnDps)) } : {}),
             damage:Math.round(number(session.fight.fight.you) + number(session.fight.fight.pet)) }
             : active ? { name:text(active.name, 120), active:true, duration:Math.round(number(active.duration)), youDps:Math.round(number(active.dps)), petDps:0, dps:Math.round(number(active.dps)), damage:Math.round(number(active.damage)) } : null,

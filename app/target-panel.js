@@ -44,6 +44,8 @@ function footer(zone) {
 const coin = copper => { const platinum = Math.floor(number(copper) / 1000); return platinum ? `${platinum.toLocaleString()}p` : `${Math.floor(number(copper) / 100)}g`; };
 function level(minutes) { return minutes === null || minutes === undefined ? '—' : minutes >= 600 ? '10h+' : `${Math.floor(minutes / 60)}h ${Math.round(minutes % 60)}m`; }
 
+// The same numbers as "This session", on one line under a finished fight.
+function sessionLine(stats) { return stats?.active ? `<div class="target-more"><span>${escapeHtml(stats.xpPerHour)}% XP per hour</span><span>${stats.toLevelKnown ? '' : '~'}${level(stats.toLevelMinutes)} ${stats.toLevelKnown ? 'to level' : 'per level'}</span></div>` : ''; }
 export function renderTarget(session = {}, { now = Date.now(), limit = 4 } = {}) {
     const fight = session.fight?.fight, foot = footer(session.zone);
     if (fight) {
@@ -52,7 +54,7 @@ export function renderTarget(session = {}, { now = Date.now(), limit = 4 } = {})
         const pet = session.fight.pet || 'Your pet';
         return `<div class="target-name">${escapeHtml(fight.target)}</div><div class="target-sub">${escapeHtml(kind.replace(/^ · /, ''))}</div>${(session.fight.immune || []).length ? `<div class="target-immune">${session.fight.immune.map(note => `<span>${escapeHtml(note)}</span>`).join('')}</div>` : ''}
             <div class="target-dps"><strong>${count(fight.totalDps)}</strong><span>DPS<br>${clock(number(fight.seconds) * 1000)}</span></div>
-            ${bars([{ name:'You', value:number(fight.youDps) }, { name:`${pet} (pet)`, value:number(fight.petDps), note:fight.petOwnDps ? `${count(fight.petOwnDps)} once in` : '' }])}${lootRows(target, limit)}${foot}`;
+            ${bars([{ name:'You', value:number(fight.youDps) }, { name:`${pet} (pet)`, value:number(fight.petDps), note:fight.petOwnDps ? `${count(fight.petOwnDps)} once in` : '' }])}${fight.active === false ? sessionLine(session.stats) : ''}${lootRows(target, limit)}${foot}`;
     }
     const stats = session.stats, last = session.fight?.last, recent = (session.timers?.recent || []).slice(-3).reverse();
     const cells = stats?.active ? [['XP per hour', `${stats.xpPerHour}%`], [stats.toLevelKnown ? 'to level' : 'per level', `${stats.toLevelKnown ? '' : '~'}${level(stats.toLevelMinutes)}`], ['kills per hour', count(stats.killsPerHour)], ['coin per hour', coin(stats.coinPerHour)]] : [];

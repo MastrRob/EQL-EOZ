@@ -30,7 +30,13 @@ assert.match(renderTarget({ fight:{ fight:{ ...fight, petDps:0, totalDps:79 } } 
 const idle = renderTarget({ zone:'Test Zone', fight:{ last:{ target:'a gnoll', totalDps:90 } }, stats:{ active:true, xpPerHour:29, toLevelMinutes:207, killsPerHour:16, coinPerHour:276000 }, timers:{ recent:[{ label:'Mez <off>', at:1000, priority:'normal' }, { label:'Charm broke', at:2000, priority:'critical' }] } }, { now:62000 });
 assert.match(idle, /This session[\s\S]*a gnoll · 90 DPS[\s\S]*29%[\s\S]*3h 27m[\s\S]*276p[\s\S]*is-high[\s\S]*Charm broke[\s\S]*Mez &lt;off&gt;/);
 assert.match(renderTarget({}), /Waiting for combat/);
-{ const f = new FightTracker(); f.consumeEvent({ type:'damage', victim:'a gnoll', amount:90, kind:'melee' }, 1000); assert.deepEqual([f.snapshot(90000).fight, f.snapshot(90000).last], [null, { target:'a gnoll', totalDps:90 }]); }
+{ const f = new FightTracker(); f.consumeEvent({ type:'damage', victim:'a gnoll', amount:90, kind:'melee' }, 1000); assert.deepEqual([f.snapshot(130000).fight, f.snapshot(130000).last], [null, { target:'a gnoll', totalDps:90 }]); }
+// A mob's last blow, logged after its death, does not start a new fight at 0 DPS. The same kind of mob a little later does.
+{ const f = new FightTracker(), hitMe = at => f.consumeEvent({ type:'taken', attacker:'a gnoll', amount:5, kind:'melee' }, at); f.consumeEvent({ type:'damage', victim:'a gnoll', amount:90, kind:'melee' }, 1000); f.consumeEvent({ type:'kill', victim:'a gnoll' }, 2000); hitMe(2000); hitMe(3000);
+    assert.deepEqual([f.snapshot(3000).fight.totalDps, f.snapshot(3000).fight.active], [90, false]); assert.equal(f.snapshot(20000).fight.kept, undefined); assert.equal(f.snapshot(60000).fight.kept, true);
+    hitMe(6000); assert.deepEqual([f.snapshot(6000).fight.totalDps, f.snapshot(6000).fight.active], [0, true]); }
+{ const f = new FightTracker(), swing = at => f.consumeEvent({ type:'damage', victim:'a gnoll', amount:40, kind:'melee' }, at); swing(1000); f.consumeEvent({ type:'kill', victim:'a gnoll' }, 1500); swing(1500); assert.equal(f.snapshot(1500).fight.active, true, 'your own swing starts the next one at once'); }
+assert.match(renderTarget({ fight:{ fight:{ ...fight, active:false } }, stats:{ active:true, xpPerHour:29, toLevelMinutes:207 } }), /last fight[\s\S]*29% XP per hour[\s\S]*3h 27m/); assert(!renderTarget({ fight:{ fight }, stats:{ active:true, xpPerHour:29, toLevelMinutes:207 } }).includes('XP per hour'));
 
 // ---- the pet bar replaces your own charm count-up, and only that
 const pet = { name:'a gnoll pup', status:'active' };

@@ -121,6 +121,7 @@ the new upstream release and rebuild to keep the features.
 
 ## Current target panel, alert banner, two-panel layout
 - **Current target** (`app/target-panel.js`, overlay panel `target`, part of Combat parsing): the mob you are on, DPS with you/pet bars, and its drops with one verdict each: Upgrade (gains, no loss), Trade-off, Check (effects or unknown values), or counted as skipped. Items your classes cannot use are skipped. Verdicts need an imported inventory. Between fights: XP, kills, coin, recent alerts. The footer shows/hides Zone & loot and Parse. As tall as its content.
+- A finished fight stays up until the next one, for two minutes at most (`kept`; the Parse panel and alert board still drop it after 30 s), with XP per hour under it. A mob's last blow logged after its death starts no new fight. The panel grows at once and shrinks after two minutes.
 - **Two-panel layout** (Settings → Native overlays): Triggers left, Current target right, inside the game window, everything else hidden. It is also what a new profile gets from its first Show. Existing layouts are never moved.
 - Hide/show all brings back the panels you had instead of opening every panel.
 - **Alert banner** (`desktop/alert-banner-host.cjs`): critical alerts and a lost pet over the game, click-through, centered on the game window. Automatic = only while the alert board is off. Settings → Alert board.
