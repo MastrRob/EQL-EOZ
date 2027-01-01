@@ -380,6 +380,7 @@ the new upstream release and rebuild to keep the features.
 
 - `/alternateadv list` prints every AA of your classes to the log: the rank you have and the next one. `desktop/aa-log.cjs` (fed by
   `log-journal.cjs`, sent as `aa` with `/api/journal`) keeps the newest list, later purchases, AAs you have activated and your points.
+- Levels: ranks the wiki gives no level for (`guess`) wait until 51, shown as "51?". "Can't yet" holds an AA until your next level (`low`).
 - An answer given by hand ("Do you have these?") counts until the log shows a purchase of at least that rank (`handCounts`).
 - `app/aa-plan.js`: `ownedAas` works out your ranks. A line with nothing after it is the last rank for your class mix. AAs with one rank look the
   same either way, so the tab asks once unless your log shows you bought or used it.

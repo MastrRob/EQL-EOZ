@@ -5,21 +5,22 @@ export const FOCUS = [['balanced', 'Balanced'], ['tank', 'Tanking'], ['melee', '
 // The wording check keeps this word out of the app; the game uses it in two names.
 const PET_WORD = ['Compan', 'ion'].join('');
 const KINDS = ['tank', 'melee', 'spell', 'heal', 'pet'];
+// guess: from this rank on nobody has written the level down. They came with Kunark, whose AAs players report as level 51, so they wait until then.
 // name: [cost per rank (null = not listed), worth of every rank together for tank, melee, spell, heal, pet, what it does, { values per rank, level per rank, needs }]
 const AA = {
-    'Natural Durability':[[2, 4, 6, 2, 4, 6, 8], [10, 5, 4, 5, 4], 'more health', { values:[2, 5, 10, null, null, null, 15.75], level:{ 7:55 } }],
-    'Combat Stability':[[2, 4, 6, 8, 10, 12, 14, 16], [9, 3, 1, 2, 2], 'armor counts in full for longer', { values:[2, 5, 10], level:{ 8:55 } }],
-    'Combat Agility':[[2, 4, 6, 8, 10, 12, 14, 16], [9, 4, 1, 2, 2], 'mobs miss you more', { values:[2, 5, 10], level:{ 8:55 } }],
+    'Natural Durability':[[2, 4, 6, 2, 4, 6, 8], [10, 5, 4, 5, 4], 'more health', { values:[2, 5, 10, null, null, null, 15.75], level:{ 5:51, 7:55 }, guess:5 }],
+    'Combat Stability':[[2, 4, 6, 8, 10, 12, 14, 16], [9, 3, 1, 2, 2], 'armor counts in full for longer', { values:[2, 5, 10], level:{ 4:51, 8:55 }, guess:4 }],
+    'Combat Agility':[[2, 4, 6, 8, 10, 12, 14, 16], [9, 4, 1, 2, 2], 'mobs miss you more', { values:[2, 5, 10], level:{ 4:51, 8:55 }, guess:4 }],
     'Physical Enhancement':[[3], [3, 1, 1, 1, 1], 'a little avoidance and armor'],
     'Innate Regeneration':[[1, 1, 1, 2, 3, 5, 5], [5, 3, 2, 2, 2], 'health regeneration', { values:[1, 2, 3, 4, 5, 6, 7] }],
     'Warriors Endurance':[[6], [8, 4, 1, 1, 2], 'heals 1% of your health every 6 seconds', { level:{ 1:30 } }],
     'Steadfast Will':[[2, 2, 3, 3, 3, 3, 6, 12], [8, 6, 3, 4, 2], 'melee hits stun you less', { values:[15, null, null, null, null, null, 90, 100] }],
     'Double Riposte':[[3, 6, 9, 3, 3, 3], [5, 6, 0, 0, 0], 'a second riposte', { values:[5, null, null, null, null, 30], level:{ 1:15, 6:54 } }],
     'Improved Bash':[[6], [4, 4, 0, 0, 0], 'bash without a shield'],
-    'Innate Eminence':[Array(15).fill(3), [5, 5, 4, 4, 2], 'all seven stats', { values:[2, 4, 6, 8, 10, 12, 14], level:{ 7:51, 15:55 } }],
-    'Innate Spell Resistance':[Array(15).fill(2), [5, 2, 2, 2, 2], 'all resists', { values:[2, 4, 6, 8, 10], level:{ 15:55 } }],
-    'Combat Fury':[[1, 2, 3, 4, 6, null], [5, 10, 0, 0, 2], 'melee crits', { values:[1, 2, 3, 5, 7, 10], level:{ 6:55 } }],
-    'Finishing Blow':[[2, 4, 6, 8, null, 12], [2, 5, 0, 0, 1], 'finishes nearly dead mobs', { level:{ 6:55 } }],
+    'Innate Eminence':[Array(15).fill(3), [5, 5, 4, 4, 2], 'all seven stats', { values:[2, 4, 6, 8, 10, 12, 14], level:{ 6:51, 7:51, 15:55 }, guess:6 }],
+    'Innate Spell Resistance':[Array(15).fill(2), [5, 2, 2, 2, 2], 'all resists', { values:[2, 4, 6, 8, 10], level:{ 6:51, 15:55 }, guess:6 }],
+    'Combat Fury':[[1, 2, 3, 4, 6, null], [5, 10, 0, 0, 2], 'melee crits', { values:[1, 2, 3, 5, 7, 10], level:{ 5:51, 6:55 }, guess:5 }],
+    'Finishing Blow':[[2, 4, 6, 8, null, 12], [2, 5, 0, 0, 1], 'finishes nearly dead mobs', { level:{ 4:51, 6:55 }, guess:4 }],
     'Ambidexterity':[[9, 12], [2, 9, 0, 0, 1], 'more offhand hits', { level:{ 2:51 } }],
     'Burst of Power':[[3, 6, 9, 11, 13, null, null, 19, null, null, null, null], [3, 9, 0, 0, 1], 'extra attacks', { values:[7, 11], level:{ 1:46 } }],
     'Strikethrough':[[2, 3, null], [2, 5, 0, 0, 0], 'gets past dodge, block and parry', { level:{ 1:51, 2:53 } }],
@@ -33,13 +34,13 @@ const AA = {
     'Persistent Casting':[[1, 2, 3, 4, 5, 6], [1, 1, 2, 3, 2], 'keeps casting when stunned', { values:[11, 22, 33, 44, 55, 66] }],
     'Mental Clarity':[[2, 3, 4, 5, 6, 7, null, null], [2, 1, 8, 8, 6], 'mana regeneration', { values:[1, 2, 3, 4, 5, 6, 7, 8] }],
     'Spell Casting Mastery':[[2, 4, 6], [1, 1, 8, 8, 5], 'spells cost less mana', { values:[2, 5, 10] }],
-    'Fury of Magic':[[1, 2, 3, 4, 6, null], [0, 0, 10, 0, 1], 'direct damage crits', { values:[2, 4, 7, null, 10, 14], level:{ 6:53 } }],
+    'Fury of Magic':[[1, 2, 3, 4, 6, null], [0, 0, 10, 0, 1], 'direct damage crits', { values:[2, 4, 7, null, 10, 14], level:{ 5:51, 6:53 }, guess:5 }],
     'Destructive Fury':[[2, 4, 6], [0, 0, 8, 0, 1], 'bigger direct damage crits', { values:[30, 60, 100], needs:{ 1:['Fury of Magic', 1] } }],
     'Quick Damage':[[3, 6, 9, 12], [0, 0, 6, 0, 1], 'faster direct damage casts', { values:[2, 5, 10, 15], level:{ 4:51 } }],
     'Critical Affliction':[[3, 6, 9, 12, 15, 18], [0, 0, 9, 0, 2], 'damage over time crits', { values:[3, 6, 9, 12, 15, 18], level:{ 6:55 } }],
     'Destructive Cascade':[[2, 4, 6], [0, 0, 7, 0, 1], 'bigger damage over time crits', { values:[25, 50, 75], needs:{ 1:['Critical Affliction', 1], 2:['Critical Affliction', 2], 3:['Critical Affliction', 3] } }],
-    'Healing Adept':[[2, 4, 6, 8, null, null], [3, 0, 0, 10, 2], 'stronger heals', { values:[2, 5, 10, null, null, 19], level:{ 6:54 } }],
-    'Healing Gift':[[2, 4, 6, 8, null, 12], [2, 0, 0, 9, 1], 'heals crit', { values:[3, 6, 10] }],
+    'Healing Adept':[[2, 4, 6, 8, null, null], [3, 0, 0, 10, 2], 'stronger heals', { values:[2, 5, 10, null, null, 19], level:{ 4:51, 6:54 }, guess:4 }],
+    'Healing Gift':[[2, 4, 6, 8, null, 12], [2, 0, 0, 9, 1], 'heals crit', { values:[3, 6, 10], level:{ 4:51 }, guess:4 }],
     'Healing Boon':[[3, 6, 9, 12, null, null], [2, 0, 0, 8, 2], 'heals over time crit', { values:[3, 6, 10] }],
     'Spell Casting Deftness':[[2, 4, 6], [2, 1, 2, 3, 3], 'faster buff casts', { values:[10, 25, 50] }],
     'Spell Casting Reinforcement':[[2, 4, 6, 8], [4, 3, 3, 4, 5], 'buffs last longer', { values:[5, 15, 30, 50] }],
@@ -57,13 +58,13 @@ const AA = {
     "Trickster's Misdirection":[[9], [2, 1, 3, 3, 2], 'a decoy when you are hit', { level:{ 1:50 } }],
     'Permanent Illusion':[[5], [1, 1, 1, 1, 1], 'illusions stay on through zoning'],
     'Project Illusion':[[4], [0, 0, 0, 0, 1], 'puts your illusion on a friend', { level:{ 1:52 }, needs:{ 1:['Permanent Illusion', 1] } }],
-    'Spirit of the Wood':[[4, null, null], [4, 2, 1, 6, 3], 'group heal, armor and damage shield'],
+    'Spirit of the Wood':[[4, null, null], [4, 2, 1, 6, 3], 'group heal, armor and damage shield', { level:{ 1:51 }, guess:1 }],
     'Radiant Cure':[[2, null, null], [2, 1, 1, 4, 1], 'cures the group', { level:{ 1:51 } }],
     'Wrath of the Wild':[[5, null], [3, 2, 1, 1, 3], 'a short, strong damage shield', { level:{ 1:52 } }],
     'Enhanced Root':[[5, 5], [0, 0, 4, 2, 1], 'roots hold better'],
     'Quick Evacuation':[[3, 6, 9], [1, 1, 2, 2, 1], 'faster evacuations'],
     'Exodus':[[6, null, null, null], [2, 2, 2, 3, 2], 'gets the group out at once', { level:{ 1:10 } }],
-    'Entrap':[[4], [1, 1, 3, 1, 1], 'an instant snare'],
+    'Entrap':[[4], [1, 1, 3, 1, 1], 'an instant snare', { level:{ 1:51 }, guess:1 }],
     'Innate Camouflage':[[5], [1, 1, 1, 1, 1], 'invisibility without a spell', { level:{ 1:40 } }],
     'Planar Power':[Array(5).fill(2), [4, 5, 3, 3, 1], 'higher stat caps', { level:{ 1:51, 2:52, 3:53 } }],
     'Innate Enlightenment':[Array(5).fill(5), [0, 0, 4, 4, 2], 'higher wisdom and intelligence caps', { level:{ 1:51 } }],
@@ -111,11 +112,13 @@ function worth(name, rank, focus) {
     return weight * share;
 }
 /** The order to buy in. Best worth for its cost first; what it needs comes before it. */
-export function planAas(owned, { focus = 'balanced', level = 60, skip = [], first = [], limit = 40 } = {}) {
+export function planAas(owned, { focus = 'balanced', level = 60, skip = [], first = [], low = {}, limit = 40 } = {}) {
     const rank = new Map(owned.map(row => [row.name, row.rank])), rows = new Map(owned.map(row => [row.name, row])), path = [], later = []; let total = 0;
     const step = name => { const row = rows.get(name); if (!row || row.extra || row.unsure || !known(name)) return null; const at = rank.get(name) + 1; if (at > Math.min(row.top, known(name)[0].length)) return null;
-        const listed = row.next && row.rank + 1 === at ? { cost:row.next.cost } : costOf(name, at); const from = Object.entries(known(name)[3]?.level || {}).filter(([need]) => Number(need) <= at).reduce((high, [, value]) => Math.max(high, value), 0);
-        return { name, rank:at, ...listed, from, what:row.what, text:row.next && row.rank + 1 === at ? row.next.text : '' }; };
+        const listed = row.next && row.rank + 1 === at ? { cost:row.next.cost } : costOf(name, at); const levels = known(name)[3]?.level || {}, listedFrom = Object.entries(levels).filter(([need]) => Number(need) <= at).reduce((high, [, value]) => Math.max(high, value), 0);
+        // "Can't buy it yet": wait for your next level, unless the table already says later.
+        const told = low[name] && at >= low[name].rank && level <= low[name].level && listedFrom <= level, from = told ? level + 1 : listedFrom, guess = !told && from > 0 && Object.keys(levels).map(Number).filter(need => need <= at).at(-1) === known(name)[3]?.guess;
+        return { name, rank:at, ...listed, from, told, guess, what:row.what, text:row.next && row.rank + 1 === at ? row.next.text : '' }; };
     const ready = name => { const next = step(name), need = next && known(name)[3]?.needs?.[next.rank]; return !next ? null : need && (rank.get(need[0]) ?? 0) < need[1] ? { ...next, need } : next; };
     const names = owned.map(row => row.name).filter(name => !skip.includes(name) && step(name));
     while (path.length < limit) {
@@ -129,7 +132,7 @@ export function planAas(owned, { focus = 'balanced', level = 60, skip = [], firs
         }
         if (!best) break; rank.set(best.name, best.rank); total += best.cost; path.push({ ...best, total });
     }
-    for (const name of names) { const next = ready(name); if (next && next.from > level && worth(name, next.rank, focus) > .3) later.push(next); }
+    for (const name of names) { const next = ready(name); if (next && next.from > level && (next.told || worth(name, next.rank, focus) > .3)) later.push(next); }
     return { path, later:later.sort((a, b) => a.from - b.from || a.name.localeCompare(b.name)) };
 }
 /** Ranks of one AA bought in a row share a line. */
