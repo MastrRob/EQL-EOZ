@@ -33,8 +33,8 @@ export function levelUpNote(note, book, classes) {
 }
 
 const gemRow = (gem, { removable = true } = {}) => gem.empty
-    ? `<li class="sb-gem is-empty"><span class="sb-gem-n">${gem.gem}</span><span class="note">empty</span></li>`
-    : `<li class="sb-gem${gem.notes?.length ? ' has-notes' : ''}"><span class="sb-gem-n">${gem.gem}</span><span class="sb-main"><button type="button" class="link-button" data-spell-id="${gem.id}" data-class="${escapeHtml(gem.cls || '')}">${escapeHtml(gem.name)}</button>
+    ? `<li class="sb-gem is-empty" data-sb-gem="${gem.gem}"><span class="sb-gem-n">${gem.gem}</span><span class="note">empty</span></li>`
+    : `<li class="sb-gem${gem.notes?.length ? ' has-notes' : ''}" data-sb-gem="${gem.gem}" draggable="true"><span class="sb-gem-n"><button type="button" class="sb-grip" data-sb-grip="${gem.gem}" title="Drag to move, or use the up and down arrow keys" aria-label="Move ${escapeHtml(gem.name)}, gem ${gem.gem}. Use the up and down arrow keys.">⠿</button>${gem.gem}</span><span class="sb-main"><button type="button" class="link-button" data-spell-id="${gem.id}" data-class="${escapeHtml(gem.cls || '')}">${escapeHtml(gem.name)}</button>
         ${gem.cls ? `<span class="sb-class">${escapeHtml(gem.cls)} ${gem.level || ''}</span>` : ''}
         ${gem.why ? `<small>${escapeHtml(gem.why)}</small>` : ''}${(gem.notes || []).map(note => `<small class="sb-warn">⚠ ${escapeHtml(note)}</small>`).join('')}</span>
         ${removable ? `<button type="button" class="icon-button" data-sb-gem-remove="${gem.gem}" aria-label="Remove from gem ${gem.gem}">×</button>` : ''}</li>`;
@@ -67,7 +67,7 @@ export function setsPanel({ sets = [], setsError = '', gems = 8, gemsFrom = '', 
         <div class="sb-layout">
             <div class="panel"><h3 class="sb-group">${kind ? `Suggested: ${escapeHtml((SET_KINDS.find(([value]) => value === kind) || [])[1] || '')}` : selectedSet ? 'Your saved set' : 'Gems'} · level ${level} · ${filled}/${gems}</h3>
                 <ol class="sb-gems">${editor.slice(0, gems).map(gem => gemRow(gem)).join('')}</ol>
-                <p class="note">Add any spell with “Add to gems” on the Spells tab: it replaces an older spell of the same line, otherwise it takes the first empty gem.</p></div>
+                <p class="note">Drag a spell to change its gem. Add any spell with “Add to gems” on the Spells tab: it replaces an older spell of the same line, otherwise it takes the first empty gem.</p></div>
             <div class="panel">
                 ${saving ? saveBox(sets, saving, filled) : ''}
                 <h3 class="sb-group">Or set it up in game</h3>

@@ -245,6 +245,15 @@ export function addToGems(slots = [], spell, { gems = DEFAULT_GEMS } = {}) {
     return next;
 }
 
+// Moving a gem: onto an empty gem it just goes there; onto another spell it takes that place and the ones between move over by one.
+export function moveGem(slots = [], from, to, gems = DEFAULT_GEMS) {
+    const next = Array.from({ length:MAX_GEMS }, (_, index) => slots[index] || 0), inside = gem => Number.isInteger(gem) && gem >= 1 && gem <= Math.min(gems, MAX_GEMS);
+    if (!inside(from) || !inside(to) || from === to || !next[from - 1]) return next;
+    if (!next[to - 1]) { next[to - 1] = next[from - 1]; next[from - 1] = 0; return next; }
+    const [id] = next.splice(from - 1, 1); next.splice(to - 1, 0, id);
+    return next;
+}
+
 // The name the game file takes: letters, numbers and spaces, 24 at most.
 export const setName = value => String(value || '').replace(/[^A-Za-z0-9 '_-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24).trim();
 

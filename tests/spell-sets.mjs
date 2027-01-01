@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, moveGem, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
 import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
 
 // Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
@@ -91,4 +91,8 @@ assert.equal(roleOf(jobs.spells[20]), 'lull'); assert.equal(roleOf({ ...jobs.spe
 const eight = names(['Druid', 'Enchanter'], 8); for (const name of ['Mend', 'Call Wolf', 'Slumber', 'Hush', 'Drag Down', 'Big Spark']) assert(eight.includes(name), `${name} in ${eight}`);
 assert(!eight.includes('Crowd Nap') && !eight.includes('Field Peace') && !eight.includes('Banish Construct')); assert(names(['Druid', 'Enchanter'], 14).includes('Crowd Nap'), 'room for an area mez too');
 assert(names(['Druid'], 8).includes('Big Spark')); assert(isPicky({ targetType:5, description:'Calls lightning. This spell can only be cast outdoors.' })); assert(!isPicky({ targetType:5, description:'Blends you in with your outdoor surroundings.' })); assert(names(['Druid', 'Enchanter'], 14, 'crowd').includes('Hush'));
+// Dragging a gem to another place.
+const order = (slots, from, to, gems = 8) => moveGem(slots, from, to, gems).slice(0, 5).join();
+assert.equal(order([1, 2, 3, 4], 4, 1), '4,1,2,3,0'); assert.equal(order([1, 2, 3, 4], 1, 3), '2,3,1,4,0'); assert.equal(order([1, 2, 0, 4], 1, 3), '0,2,1,4,0', 'an empty gem just takes it');
+assert.equal(order([1, 2], 3, 1), '1,2,0,0,0', 'nothing to move'); assert.equal(order([1, 2, 3], 1, 3, 2), '1,2,3,0,0', 'not past your last gem'); assert.equal(moveGem([1], 1, 1).length, 14);
 console.log('Spell sets: saved-set reading, roles, buff values, stacking, suggested sets, review, gem editing and the level-up note passed.');

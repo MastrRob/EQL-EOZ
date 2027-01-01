@@ -366,6 +366,9 @@ the new upstream release and rebuild to keep the features.
 - The teleport arc carries the spell's name. Origin no longer wins over a walk with as many steps.
 - Spells and Spell sets are tabs at the top of the Spells screen, in the style of Goals and Journal.
 
+## Order of the gems in a spell set
+- Drag a gem to move it, or use the arrow keys on its handle (`moveGem`): an empty gem just takes the spell; otherwise the ones between move over by one.
+
 ## Balanced spell sets cover crowd control
 - Balanced keeps a gem each for a mez, a calming spell and a slow when your classes have them (an area mez too from 10 gems), taken from the share for nukes and buffs. Crowd control sets get a calming spell too.
 - Lull, Calm and Pacify are marked helpful in the game's file, so `roleOf` checks for them first. Spells for one kind of mob, or that only work outdoors, wait behind those that work on anything.

@@ -2,7 +2,7 @@
 // (what each spell replaces and what replaces it), and the log messages the
 // timers listen for. Spell data: eqlegends.tools (cached on this PC). Messages:
 // the EQL wiki spell list plus wording this PC has learned from your log.
-import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, setName, SET_KINDS, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
+import { buildSet, reviewSet, parseSpellSets, gemCount, addToGems, moveGem, setName, SET_KINDS, MAX_GEMS, DEFAULT_GEMS } from './spell-sets.js';
 import { levelUpNote, setsPanel } from './spell-sets-view.js';
 import { CLASS_LIST, normalizeClass, classBook, levelView, spellAt, formatMs, rankedName, MAX_RANK, splitRank, effectLines, fillDescription, targetName, skillName, isBeneficial } from './spellbook-core.js';
 
@@ -154,7 +154,9 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
         #spellbook-view .sb-history{margin:6px 0}#spellbook-view input[type=range]{vertical-align:middle}#spellbook-view .sb-chain{line-height:1.6}
         #spellbook-view .sb-levelup{border:1px solid #d8b75c;border-radius:8px;padding:8px 12px;margin:6px 0 10px;background:rgba(216,183,92,.08)}
         #spellbook-view .sb-levelup ul{margin:6px 0 0;padding-left:18px}#spellbook-view .link-button{background:none;border:0;padding:0;color:#9fc3ff;cursor:pointer;font:inherit;text-align:left}
-        #spellbook-view .sb-gems{list-style:none;margin:0;padding:0}#spellbook-view .sb-gem{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;align-items:start;padding:5px 6px;margin:0 0 3px;border-radius:6px;background:rgba(255,255,255,.03)}
+        #spellbook-view .sb-gems{list-style:none;margin:0;padding:0}#spellbook-view .sb-gem{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:start;padding:5px 6px;margin:0 0 3px;border-radius:6px;background:rgba(255,255,255,.03)}
+        #spellbook-view .sb-gem[draggable]{cursor:grab}#spellbook-view .sb-gem.is-dragging{opacity:.4}#spellbook-view .sb-gem.drop-up{box-shadow:0 -2px 0 #7fb4ff}#spellbook-view .sb-gem.drop-down{box-shadow:0 2px 0 #7fb4ff}#spellbook-view .sb-gem.is-empty.drop-up,#spellbook-view .sb-gem.is-empty.drop-down{box-shadow:inset 0 0 0 2px #7fb4ff}
+        #spellbook-view .sb-gem.is-empty .sb-gem-n{padding-left:20px}#spellbook-view .sb-grip{width:20px;padding:0;border:0;background:none;color:#7d8ba0;cursor:grab;font:inherit;text-align:left}#spellbook-view .sb-grip:hover,#spellbook-view .sb-grip:focus-visible{color:#dce8fa}
         #spellbook-view .sb-gem.has-notes{border:1px solid #8a6b2f}#spellbook-view .sb-gem-n{font-weight:700;color:#9fb6d6}#spellbook-view .sb-warn{display:block;color:#e7c06a!important}#spellbook-view .sb-gem small{display:block;color:#9ba8b8}
         #spellbook-view .sb-used{color:#80b892!important}#spellbook-view .sb-missing-row{color:#f1b9a8!important}#spellbook-view .sb-row.is-missing{opacity:.6}#spellbook-view .sb-skipped{font-size:calc(12px * var(--ui-font-scale,1));padding-left:18px}#spellbook-view .icon-button{background:none;border:0;color:#9ba8b8;cursor:pointer;font-size:16px}#spellbook-view [hidden]{display:none!important}
         .nav-button[data-view="spells"][data-sb-badge]::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#d8b75c;margin-left:6px;vertical-align:middle}
@@ -371,6 +373,26 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             status.refreshing = false; book = null; await load();
         }
     }
+    // Changing the order of the gems: drag a row, or arrow keys on its handle.
+    let dragged = 0;
+    const gemAt = event => Number(event.target.closest?.('[data-sb-gem]')?.dataset.sbGem) || 0;
+    const clearDrop = () => root.querySelectorAll('.drop-up,.drop-down').forEach(row => row.classList.remove('drop-up', 'drop-down'));
+    function move(from, to) { const next = moveGem(state.editor, from, to, gemLimit()); saving.sure = false; state.editor = next; save(); render(); }
+    function dragStart(event) { const gem = gemAt(event); if (!gem || !state.editor[gem - 1]) return; dragged = gem; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', `gem ${gem}`); event.target.closest('[data-sb-gem]').classList.add('is-dragging'); }
+    function dragOver(event) {
+        const gem = gemAt(event); if (!dragged || !gem) return;
+        event.preventDefault(); event.dataTransfer.dropEffect = 'move'; clearDrop();
+        if (gem !== dragged) event.target.closest('[data-sb-gem]').classList.add(gem < dragged ? 'drop-up' : 'drop-down');
+    }
+    function drop(event) { const to = gemAt(event), from = dragged; if (!from) return; event.preventDefault(); dragged = 0; clearDrop(); if (to && to !== from) move(from, to); }
+    function dragEnd() { dragged = 0; clearDrop(); root.querySelectorAll('.is-dragging').forEach(row => row.classList.remove('is-dragging')); }
+    function keys(event) {
+        const from = Number(event.target.dataset?.sbGrip) || 0, step = { ArrowUp:-1, ArrowDown:1 }[event.key]; if (!from || !step) return;
+        event.preventDefault(); const to = from + step; if (to < 1 || to > gemLimit()) return;
+        move(from, to); root.querySelector(`[data-sb-grip="${to}"]`)?.focus();
+    }
+    const ordering = { dragstart:dragStart, dragover:dragOver, drop, dragend:dragEnd, keydown:keys };
+    for (const [type, run] of Object.entries(ordering)) root.addEventListener(type, run);
     root.addEventListener('input', input); root.addEventListener('change', input); root.addEventListener('click', click);
     let shown = false;
     return {
@@ -391,6 +413,6 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
             state.classes = next; save(); badge(); if (shown && book) render();
         },
         reload:load,
-        dispose() { disposed = true; root.removeEventListener('input', input); root.removeEventListener('change', input); root.removeEventListener('click', click); }
+        dispose() { disposed = true; for (const [type, run] of Object.entries(ordering)) root.removeEventListener(type, run); root.removeEventListener('input', input); root.removeEventListener('change', input); root.removeEventListener('click', click); }
     };
 }
