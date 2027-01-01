@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
-import { LiveMobs, colorClass, unpackRuns, findRing, findArrow, findDots, mapScale, mapFrame, realDots, readList, readHover, nearestName, pairByDistance } from '../app/live-mobs.js';
+import { LiveMobs, colorClass, unpackRuns, findRing, findArrow, findDots, mapScale, fitMap, floorLines, mapFrame, realDots, readList, readHover, nearestName, pairByDistance } from '../app/live-mobs.js';
 import { LIST, MAP } from '../app/live-mobs-letters.js';
 import { liveMobName, drawLiveMob } from '../app/map-overlay.js';
 import { mountLivePosition } from '../app/live-position.js';
@@ -42,6 +42,12 @@ const arrow = findArrow(image, ring), dots = findDots(image, arrow); assert(arro
 assert.equal(dots.length, mobs.length); assert.deepEqual(dots.map(dot => dot.color).sort(), mobs.map(mob => mob.color).sort());
 const scale = mapScale(image, ring, me, walls); assert(Math.abs(scale.units - 3.1) < .03, `scale ${scale.units}`);
 assert.equal(mapScale(blank(440, 440), ring, me, walls), null, 'no walls, no guess');
+// Floors above each other: the game draws only the walls near your height, the map file has them all.
+{ const upstairs = []; for (let i = 0; i < 2500; i++) { const x = random() * 1600 - 800, y = random() * 1600 - 800, across = random() > .5; upstairs.push([x, y, 300, x + (across ? 180 : 0), y + (across ? 0 : 180), 300, 0, 0, 0]); } const tower = [...walls, ...upstairs];
+    assert.equal(floorLines(tower, 20).length, walls.length); assert.equal(floorLines(tower, null).length, tower.length); assert.equal(mapScale(image, ring, me, tower), null, 'every floor at once does not line up');
+    assert(Math.abs(fitMap(image, ring, { ...me, z:20 }, tower).units - 3.1) < .03); assert(Math.abs(fitMap(image, ring, me, walls).units - 3.1) < .03, 'no height known: all lines');
+    const white = { ...image, cells:image.cells.map(cell => cell === DARK ? WHITE : cell) }; assert(Math.abs(fitMap(white, ring, me, walls).units - 3.1) < .03, 'bright walls count');
+    const indoors = new LiveMobs(); indoors.consume({ map:image, list:null }, { zone:'tower', me:{ ...me, z:20 }, lines:tower }); assert.deepEqual([indoors.status, indoors.mobs.length], ['reading', mobs.length]); }
 assert.equal(findRing(blank(300, 300)), null); assert.equal(findArrow(blank(300, 300)), null);
 { const near = blank(60, 60); diamond(near, 30, 30, RED); diamond(near, 33, 31, RED); diamond(near, 20, 30, WHITE); for (let x = 5; x < 55; x++) put(near, x, 50, WHITE); assert.equal(findDots(near).length, 3, 'dots that touch are two dots, and a white line is none'); }
 

@@ -124,12 +124,23 @@ export function realDots(dots, image, ring = null) {
     const frame = mapFrame(image);
     return dots.filter(dot => dot.x > frame.left && dot.x < frame.right && dot.y > frame.top && dot.y < frame.bottom && (!ring || Math.hypot(dot.x - ring.x, dot.y - ring.y) <= ring.r + 6));
 }
+// The game draws only the walls near your height (its height filter), so in a zone with floors above
+// each other the rest of the map file would never line up.
+const FLOOR = 60;
+export const floorLines = (lines, z) => Number.isFinite(z) ? lines.filter(line => Math.max(line[2], line[5]) >= z - FLOOR && Math.min(line[2], line[5]) <= z + FLOOR) : lines;
+export function fitMap(image, middle, me, lines) {
+    if (!lines.length) return null;
+    const near = floorLines(lines, me.z), floor = near.length && near.length < lines.length ? mapScale(image, middle, me, near) : null;
+    if (floor?.score < 1) return floor;
+    const all = mapScale(image, middle, me, lines);
+    return !all || floor?.score < all.score ? floor : all;
+}
 // How many zone units one dot of the picture covers, by laying the zone's own map lines
 // over the picture and taking the size where the walls line up. `lines` are map-file
 // coordinates; `me` is your place in the same coordinates.
 export function mapScale(image, middle, me, lines, { low = .6, high = 14 } = {}) {
     const { width, height, cells } = image, far = 5, away = new Float32Array(width * height).fill(far);
-    for (let y = MARGIN + 2; y < height - MARGIN - 2; y++) for (let x = MARGIN + 2; x < width - MARGIN - 2; x++) { const cell = cells[y * width + x]; if (cell === DARK || cell === 9 || cell === 7) away[y * width + x] = 0; }
+    for (let y = MARGIN + 2; y < height - MARGIN - 2; y++) for (let x = MARGIN + 2; x < width - MARGIN - 2; x++) { const cell = cells[y * width + x]; if (cell === DARK || cell === 9 || cell === 7 || cell === 3) away[y * width + x] = 0; }
     for (let y = 1; y < height; y++) for (let x = 1; x < width - 1; x++) { const at = y * width + x; away[at] = Math.min(away[at], away[at - 1] + 1, away[at - width] + 1, away[at - width - 1] + 1.4, away[at - width + 1] + 1.4); }
     for (let y = height - 2; y >= 0; y--) for (let x = width - 2; x > 0; x--) { const at = y * width + x; away[at] = Math.min(away[at], away[at + 1] + 1, away[at + width] + 1, away[at + width + 1] + 1.4, away[at + width - 1] + 1.4); }
     const points = [];
@@ -304,7 +315,7 @@ export class LiveMobs {
         if (!me) { this.status = 'no-position'; this.expire(at); return this; }
         const view = JSON.stringify([zone, map.width, map.height, ring ? Math.round(ring.r) : 0, lines.length]);
         if (!this.scale || this.scale.view !== view || (!this.scale.sure && at - this.scale.at > 3000) || (!ring && at - this.scale.at > 5000)) {
-            const fit = lines.length ? mapScale(map, middle, me, lines) : null;
+            const fit = fitMap(map, middle, me, lines);
             if (fit && ring) this.reach = fit.units * ring.r;
             // The circle is always your tracking range, so once measured it gives the scale
             // even where a zone has no map lines to lay over the picture.

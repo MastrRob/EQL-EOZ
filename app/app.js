@@ -1077,7 +1077,7 @@ function applyMobLook(value) {
         mobNames = { key:catalogKey, names:[...new Set(all.map(source => source.name))], spots:all.filter(source => source.loc?.length >= 2).map(source => { const at = worldToClientMap({ x:source.loc[0], y:source.loc[1] }); return { name:source.name, x:at.x, y:at.y }; }) };
     }
     const place = parser.location;
-    liveMobs.consume({ map:pictureOf(value.map), list:value.list === undefined ? 'same' : pictureOf(value.list), cursor:value.cursor, sorted:value.sorted }, { zone:key, me:place?.live ? worldToClientMap(place) : null, lines:mobMap.lines, names:mobNames.names, spots:mobNames.spots });
+    liveMobs.consume({ map:pictureOf(value.map), list:value.list === undefined ? 'same' : pictureOf(value.list), cursor:value.cursor, sorted:value.sorted }, { zone:key, me:place?.live ? { ...worldToClientMap(place), z:Number.isFinite(place.z) ? place.z : null } : null, lines:mobMap.lines, names:mobNames.names, spots:mobNames.spots });
     if (liveMobs.listReading()) respawns.look(new Set(liveMobs.list.map(row => watchKey(row.name))), zone);
     noticeMobsUp(s);
     overlaySession.requestPublish();

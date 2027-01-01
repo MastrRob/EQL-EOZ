@@ -150,6 +150,7 @@ the new upstream release and rebuild to keep the features.
   those two areas of the screen about twice a second as color numbers, and `app/live-mobs.js` reads them: the green
   range circle (your place), the walls against the zone's map lines (the scale), the diamond dots, the tracking list,
   and the name shown while the mouse rests on a dot. It never reads the game's memory, sends input or writes files.
+- Zones with stacked floors (Chardok): the scale is fitted with the walls within 60 of your height first, as the game's height filter shows them, then with all walls. Bright walls count too.
 - Names: hovering in game is exact; a named mob near its usual spot is taken as certain; the rest pair the two
   nearest-first lists by color and show a `?`. `app/live-mobs-letters.js` holds the letter shapes.
 - Only dots inside the range circle and the map window's black frame count (`realDots`): the copied area reaches about 15
