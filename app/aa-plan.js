@@ -2,7 +2,8 @@
 // Ranks, costs and levels: the EQL wiki's Alternate Advancement page (December 2026); your own
 // "/alternateadv list" wins wherever it says otherwise. The worth numbers are this fork's judgment, leaned on by what
 // player guides agree on (GUIDES, read January 2027): allthings.how and Sportskeeda's first AAs, hammackj.com's Iksar WAR/DRU/BRD plan,
-// Sesserdrix's Undying Pestilence build on the EQL wiki and ggwtb.com's SHD/SHM/NEC build.
+// Sesserdrix's Undying Pestilence build on the EQL wiki and ggwtb.com's SHD/SHM/NEC build; by class also witty-waypoint.pages.dev's
+// reincarnation planner and the player builds on everquestguides.com.
 export const FOCUS = [['mine', 'How I play'], ['balanced', 'Balanced'], ['tank', 'Tanking'], ['melee', 'Melee'], ['spell', 'Damage spells'], ['heal', 'Healing'], ['pet', 'Pet and charm']];
 // The wording check keeps this word out of the app; the game uses it in two names.
 const PET_WORD = ['Compan', 'ion'].join('');
@@ -74,13 +75,96 @@ const AA = {
     'Widened Perception':[[12], [1, 1, 1, 1, 1], 'another loadout', { level:{ 1:25 } }],
     'Circular Breathing':[[2, 3, 4, 5, 6, 7, null, null], [2, 4, 0, 0, 0], 'endurance regeneration'],
     'First Aid':[[1, 1, 1, 3, 6, 9, 12, null], [1, 1, 0, 0, 0], 'better bandages', { level:{ 7:51 } }],
+    // Class AAs (the wiki's costs and levels; what they do also from witty-waypoint.pages.dev's class tables).
+    'Symphonic Aura':[[0, 3, 3, 3, 3, 3], [8, 8, 8, 8, 8], 'songs play themselves, for no mana'],
+    'Instrument Mastery':[[3, 6, 9], [3, 5, 4, 3, 4], 'stronger instrument songs', { values:[20, 40, 60] }],
+    'Singing Mastery':[[3, 6, 9], [3, 5, 4, 3, 4], 'stronger singing songs', { values:[20, 40, 60] }],
+    'Jam Fest':[[3, 6, 9], [3, 4, 3, 3, 3], 'songs cast as if you were higher level'],
+    'Reaching Notes':[[2, 4, 6, 8, null, null], [1, 1, 1, 1, 1], 'songs reach farther'],
+    'Scribble Notes':[[3], [.5, .5, .5, .5, .5], 'memorize songs in half the time'],
+    'Boastful Bellow':[[6], [1, 3, 2, 0, 0], 'a shout that hurts', { level:{ 1:53 }, needs:{ 1:['Combat Fury', 1] } }],
+    'Fleet of Foot':[[2, null], [1, 1, 1, 1, 1], 'a burst of speed', { level:{ 1:52 } }],
+    'Sonic Disturbance':[[2], [2, 1, 1, 1, 1], 'interrupts a caster', { level:{ 1:53 } }],
+    'Hobble of Spirits':[[5], [1, 1, 1, 0, 3], 'your pet snares', { level:{ 1:30 } }],
+    'Strike As One':[[6], [0, 2, 0, 0, 6], 'you and your pet strike together', { level:{ 1:35 } }],
+    'Frenzy of Spirit':[[4], [0, 7, 0, 0, 2], 'a melee burst', { level:{ 1:45 } }],
+    'Playing Possum':[[6], [3, 3, 2, 2, 2], 'instant feign death', { level:{ 1:46 } }],
+    'Paragon of Spirit':[[6], [5, 4, 5, 6, 4], 'health and mana back for the group', { level:{ 1:50 } }],
+    'Blood Rune':[[1, 2, 3, null], [7, 6, 0, 0, 0], 'your crits absorb damage'],
+    'Tireless Sprint':[[3], [1, 1, 0, 0, 0], 'a short sprint', { level:{ 1:10 } }],
+    'Blur of Axes':[[3, null, null], [0, 6, 0, 0, 0], 'a damage burst', { level:{ 1:51 } }],
+    'Deadly Aim':[[3, null, null], [0, 4, 0, 0, 0], 'better thrown attacks', { level:{ 1:51 } }],
+    'Improved War Cry':[[3, null, null], [1, 1, 0, 0, 0], 'a longer War Cry'],
+    'Purify Soul':[[5, 5, null, null], [3, 1, 1, 6, 1], 'removes what ails you or a friend', { level:{ 1:15 }, needs:{ 1:['Healing Gift', 3] } }],
+    'Turn Undead':[[3, 6], [1, 0, 3, 2, 0], 'hurts undead', { level:{ 1:40 } }],
+    'Divine Aura':[[6, 8, null, null], [5, 1, 1, 5, 1], 'nothing can hurt you for a moment', { level:{ 1:50 } }],
+    'Bestow Divine Aura':[[3, 4, null, null], [3, 0, 0, 5, 2], 'the same for someone else', { level:{ 1:50 }, needs:{ 1:['Divine Aura', 1] } }],
+    'Celestial Regeneration':[[3], [5, 2, 1, 7, 2], 'a strong heal over time', { level:{ 1:51 }, needs:{ 1:['Physical Enhancement', 1] } }],
+    'Divine Arbitration':[[3, null, null], [3, 1, 0, 7, 2], 'evens out the group’s health', { level:{ 1:51 } }],
+    'Divine Resurrection':[[5], [0, 0, 0, 3, 0], 'a full resurrection', { level:{ 1:54 }, needs:{ 1:['Healing Gift', 3] } }],
+    'Improved Divine Intervention':[[2, null, null], [2, 0, 0, 3, 0], 'a better Divine Intervention', { level:{ 1:51 } }],
+    [`${PET_WORD}'s Fury`]:[[6], [1, 0, 0, 0, 10], 'a strong pet burst every 90 seconds', { level:{ 1:15 } }],
+    "Conjurer's Efficiency":[[3, 5, 6, 6, 6], [0, 0, 1, 0, 4], 'pets need no reagents and come faster'],
+    'Elemental Form':[[3], [4, 2, 3, 1, 1], 'higher stat caps and a damage shield', { level:{ 1:40 } }],
+    'Turn Summoned':[[3, 6, null], [0, 0, 2, 0, 0], 'hurts summoned mobs', { level:{ 1:45, 2:59 } }],
+    'Improved Mend':[[3, 6, 9, 9, null, null], [7, 4, 1, 2, 1], 'Mend heals more', { needs:{ 1:['First Aid', 3] } }],
+    'Rapid Feign':[[3, 6, 9], [3, 4, 1, 1, 1], 'feign death more often', { level:{ 1:17 } }],
+    'Purify Body':[[9, 9, null, null], [5, 3, 1, 1, 1], 'removes up to 20 bad effects', { level:{ 1:15 } }],
+    'Dragon Force':[[5], [1, 1, 0, 0, 0], 'pushes a mob back', { level:{ 1:15 } }],
+    'Technique of Master Wu':[[2, 4, null, null, null], [0, 8, 0, 0, 0], 'double special attacks', { level:{ 1:51 } }],
+    'Distant Strike':[[2], [1, 1, 0, 0, 0], 'pulls from afar', { level:{ 1:55 } }],
+    'Flesh to Bone':[[3], [0, 0, 0, 0, 1], 'makes bone chips', { level:{ 1:10 } }],
+    'Dead Mesmerization':[[3, 6], [2, 0, 3, 0, 1], 'mezzes a crowd of undead', { level:{ 1:40 } }],
+    'Fear Storm':[[5], [1, 0, 2, 0, 0], 'fears a crowd', { level:{ 1:45 } }],
+    'Life Burn':[[9], [0, 0, 3, 0, 0], 'spends your health as damage, rarely', { level:{ 1:45 } }],
+    'Theft of Life':[[3, 6, 9], [4, 2, 6, 3, 0], 'lifetaps crit', { level:{ 1:51, 2:53, 3:55 }, guess:1 }],
+    'Slay Undead':[[3, 6, 9], [2, 6, 0, 0, 0], 'big hits on undead'],
+    'Divine Stun':[[9, 9, null, null], [4, 2, 1, 2, 0], 'an instant stun', { level:{ 1:35 } }],
+    'Act of Valor':[[3], [1, 0, 0, 1, 0], 'gives your life for another', { level:{ 1:20 } }],
+    'Holy Steed':[[5], [1, 1, 1, 1, 1], 'a fast mount', { level:{ 1:20 } }],
+    'Unholy Steed':[[5], [1, 1, 1, 1, 1], 'a fast mount', { level:{ 1:20 } }],
+    'Hand of Piety':[[3, null, null], [3, 1, 0, 6, 1], 'heals the whole group', { level:{ 1:51 } }],
+    'Leech Touch':[[6], [6, 3, 4, 2, 0], 'Harm Touch heals you too'],
+    'Soul Abrasion':[[3, 6, 9], [5, 5, 2, 1, 0], 'stronger lifetap procs', { values:[50, 100, 200], level:{ 1:15 } }],
+    'Weapon Mastery of the Scout':[[3, 6, 9], [0, 10, 0, 0, 0], 'bows hit much harder', { values:[20, 40, 60] }],
+    'Guardian of the Forest':[[3, null, null], [0, 6, 0, 0, 0], 'a damage burst', { level:{ 1:51 } }],
+    'Escape':[[9, 9, null, null, null], [3, 5, 1, 1, 1], 'gets you out of a fight', { level:{ 1:10, 2:52 } }],
+    'Shroud of Stealth':[[5], [0, 4, 0, 0, 0], 'better hiding', { level:{ 1:35 } }],
+    'Purge Poison':[[5, 5, null, null], [3, 1, 1, 1, 0], 'cures your poisons', { level:{ 1:15, 2:51 } }],
+    'Hastened Stealth':[[3, null, null], [0, 2, 0, 0, 0], 'hide more often', { level:{ 1:51 } }],
+    'Nimble Evasion':[[1, null, null, null, null], [0, 1, 0, 0, 0], 'hide while moving', { level:{ 1:51 } }],
+    'Cannibalization':[[5], [4, 2, 9, 9, 5], 'turns health into mana', { level:{ 1:40 }, needs:{ 1:['Mental Clarity', 3] } }],
+    'Rabid Bear':[[5, null, null, null], [1, 7, 0, 0, 1], 'a melee burst', { level:{ 1:51 } }],
+    'Virulent Paralysis':[[3, null, null], [2, 1, 2, 2, 1], 'an instant root', { level:{ 1:51 } }],
+    'Improved Familiar':[[6, 8], [1, 0, 7, 1, 0], 'a much better familiar', { level:{ 1:45 } }],
+    'Mana Burn':[[5, 9], [0, 0, 5, 0, 0], 'spends your mana as damage', { level:{ 1:45 }, needs:{ 1:['Mental Clarity', 3] } }],
+    'Strong Root':[[5, 5, null, null], [1, 0, 4, 1, 1], 'an instant, lasting root', { level:{ 1:35 } }],
+    'Harvest of Druzzil':[[6], [0, 0, 8, 2, 0], 'mana back at once', { level:{ 1:52 } }],
+    'Acrobatics':[[3, 6, 9], [1, 1, 0, 0, 0], 'less hurt from falls'],
+    "Thief's Intuition":[[3, 6, 9, 15], [0, 1, 0, 0, 0], 'finds and disarms traps'],
+    'Innate Invis to Undead':[[3], [1, 1, 1, 1, 1], 'undead cannot see you', { level:{ 1:40 } }],
+    ...Object.fromEntries(['Clarity', 'Wrath', 'Nature', 'Boon', 'Life', 'Drain', 'Alacrity', 'Lethality', 'Strikethrough', 'Versatility', 'Ferocity', 'Fury', 'Cascade', 'Destruction', PET_WORD, 'Affliction'].map(name => [`Unbound ${name}`, [[0, 0, 0, 5], [3, 4, 4, 4, 4], 'the last rank of your free class bonus', { level:{ 1:12, 2:30, 3:50, 4:55 } }]])),
     'Packrat':[Array(10).fill(1), [1, 1, 1, 1, 1], 'your bags weigh less']
 };
 // What the guides agree on: buy early, or leave until you have points to burn. Anything else they mention is in between.
-const GUIDES = new Map([...['Quick Buff', 'Mnemonic Retention', 'Steadfast Will', 'Combat Stability', 'Combat Agility', 'Natural Durability', 'Physical Enhancement', 'Warriors Endurance', 'Critical Affliction', 'Destructive Cascade'].map(name => [name, 'early']),
+const GUIDES = new Map([...['Quick Buff', 'Mnemonic Retention', 'Steadfast Will', 'Combat Stability', 'Combat Agility', 'Natural Durability', 'Physical Enhancement', 'Warriors Endurance', ].map(name => [name, 'early']),
     ...['Fear Resistance', 'Adamant Will', 'Stoicism', 'Double Riposte', 'Persistent Casting', 'Innate Regeneration', 'Innate Eminence', 'Innate Spell Resistance', 'Mastery of the Past', 'Spell Casting Reinforcement', 'Circular Breathing'].map(name => [name, 'later'])]);
 const LEAN = { early:1.3, later:.6 };
-export const guideSays = name => GUIDES.get(name) || '';
+// The same for one class: what its own guides buy first. Counts for any mix with that class in it.
+export const CLASS_GUIDES = {
+    Warrior:['Warriors Endurance', 'Combat Fury', 'Improved Bash'], Paladin:['Slay Undead', 'Healing Gift'], 'Shadow Knight':['Leech Touch', 'Soul Abrasion', 'Critical Affliction', 'Destructive Cascade', 'Fury of Magic', 'Destructive Fury'],
+    Monk:['Improved Mend', 'Rapid Feign', 'Ambidexterity'], Rogue:['Ambidexterity', 'Escape', 'Shroud of Stealth'], Ranger:['Weapon Mastery of the Scout', 'Ambidexterity'], Bard:['Symphonic Aura', 'Mastery of the Past', 'Instrument Mastery', 'Singing Mastery'],
+    Beastlord:['Pet Affinity', 'Hobble of Spirits', 'Frenzy of Spirit'], Berserker:['Blood Rune', 'Combat Fury'], Cleric:['Healing Gift', 'Healing Adept', 'Purify Soul', 'Divine Aura'], Druid:['Quick Buff', 'Critical Affliction', 'Destructive Cascade'],
+    Shaman:['Cannibalization', 'Mental Clarity', 'Critical Affliction', 'Destructive Cascade', 'Healing Boon'], Enchanter:['Quick Buff', 'Spell Casting Mastery', "Trickster's Misdirection"], Wizard:['Fury of Magic', 'Destructive Fury', 'Improved Familiar', 'Mana Burn'],
+    Magician:[`${PET_WORD}'s Fury`, "Conjurer's Efficiency", 'Pet Affinity'], Necromancer:['Critical Affliction', 'Destructive Cascade', 'Pet Affinity']
+};
+/** What guides say of an AA for your classes: { says:'early'|'later'|'', classes:[whose guides] }. An Ogre cannot be stunned from the front, so Steadfast Will can wait. */
+export function guideSays(name, { classes = [], race = '' } = {}) {
+    if (name === 'Steadfast Will' && race === 'Ogre') return { says:'later', classes:[] };
+    const whose = classes.filter(cls => CLASS_GUIDES[cls]?.includes(name));
+    return { says:whose.length ? 'early' : GUIDES.get(name) || '', classes:whose };
+}
+const lean = (name, who) => LEAN[guideSays(name, who).says] || 1;
 // Damage spell AAs that only help one kind of spell.
 const DOT_ONLY = new Set(['Critical Affliction', 'Destructive Cascade']), NUKE_ONLY = new Set(['Fury of Magic', 'Destructive Fury', 'Quick Damage']), ENOUGH = 20000;
 /** What share of your log each way of playing is, or null before there is enough of it. play: from desktop/play-log.cjs. */
@@ -118,20 +202,20 @@ export function ownedAas(aa, have = {}) {
         return { name, rank, top:capped ? rank : Math.max(top, rank + (next ? 1 : 0)), unsure, listed:Boolean(info), what:info?.[2] || (rows.at(-1).text || '').replace(/^This (?:passive )?ability /, '').slice(0, 110), next, single:top === 1 && Boolean(info), extra:isExtra(name) };
     });
 }
-function worth(name, rank, focus, shares = null) {
+function worth(name, rank, focus, shares = null, who = {}) {
     const info = known(name); if (!info) return 1; const values = info[3]?.values || [], ranks = info[0].length, whole = Math.max(...values.filter(value => value != null), 0), full = values.length === ranks && whole ? whole : 0;
     // A rank is worth its share of the whole line: by what it adds when the numbers are known, else evenly.
     const share = full && values[rank - 1] != null && (rank === 1 || values[rank - 2] != null) ? (values[rank - 1] - (rank > 1 ? values[rank - 2] : 0)) / full : 1 / ranks;
     const [tank, melee, spell, heal, pet] = info[1], mine = shares && tank * shares.taken + melee * shares.melee + spell * (DOT_ONLY.has(name) ? shares.dot : NUKE_ONLY.has(name) ? shares.nuke : shares.nuke + shares.dot) + heal * shares.heal + pet * shares.pet;
     const weight = focus === 'mine' && shares ? mine : focus === 'balanced' || focus === 'mine' ? info[1].reduce((sum, value) => sum + value, 0) / KINDS.length + Math.max(...info[1]) * .25 : info[1][KINDS.indexOf(focus)] || 0;
-    return weight * share * (LEAN[GUIDES.get(name)] || 1);
+    return weight * share * lean(name, who);
 }
 /** The order to buy in. Best worth for its cost first; what it needs comes before it. */
-export function planAas(owned, { focus = 'balanced', level = 60, skip = [], first = [], low = {}, play = null, limit = 40 } = {}) {
-    const shares = playShares(play);
+export function planAas(owned, { focus = 'balanced', level = 60, skip = [], first = [], low = {}, play = null, classes = [], race = '', limit = 40 } = {}) {
+    const shares = playShares(play), who = { classes, race };
     const rank = new Map(owned.map(row => [row.name, row.rank])), rows = new Map(owned.map(row => [row.name, row])), path = [], later = []; let total = 0;
     const step = name => { const row = rows.get(name); if (!row || row.extra || row.unsure || !known(name)) return null; const at = rank.get(name) + 1; if (at > Math.min(row.top, known(name)[0].length)) return null;
-        const listed = row.next && row.rank + 1 === at ? { cost:row.next.cost } : costOf(name, at); const levels = known(name)[3]?.level || {}, listedFrom = Object.entries(levels).filter(([need]) => Number(need) <= at).reduce((high, [, value]) => Math.max(high, value), 0);
+        const listed = row.next && row.rank + 1 === at ? { cost:row.next.cost } : costOf(name, at); if (!listed.cost) return null; const levels = known(name)[3]?.level || {}, listedFrom = Object.entries(levels).filter(([need]) => Number(need) <= at).reduce((high, [, value]) => Math.max(high, value), 0);
         // "Can't buy it yet": wait for your next level, unless the table already says later.
         const told = low[name] && at >= low[name].rank && level <= low[name].level && listedFrom <= level, from = told ? level + 1 : listedFrom, guess = !told && from > 0 && Object.keys(levels).map(Number).filter(need => need <= at).at(-1) === known(name)[3]?.guess;
         return { name, rank:at, ...listed, from, told, guess, what:row.what, text:row.next && row.rank + 1 === at ? row.next.text : '' }; };
@@ -142,13 +226,13 @@ export function planAas(owned, { focus = 'balanced', level = 60, skip = [], firs
         for (const name of names) {
             const next = ready(name); if (!next || next.need || next.from > level) continue;
             // Something worth having can wait behind a cheap rank it needs. Each rank on the way gets its part of the credit, by cost.
-            const opens = names.reduce((sum, other) => { const wait = ready(other); if (wait?.need?.[0] !== name || wait.from > level) return sum; let way = wait.cost; for (let at = next.rank; at <= wait.need[1]; at++) way += costOf(name, at).cost || 0; return Math.max(sum, worth(other, wait.rank, focus, shares) * .5 * next.cost / way); }, 0);
-            const pinned = first.findIndex(pin => { const cut = pin.lastIndexOf('|'); return pin.slice(0, cut) === name && Number(pin.slice(cut + 1)) >= next.rank; }), score = pinned >= 0 ? 1000 - pinned : (worth(name, next.rank, focus, shares) + opens) / next.cost ** .8;
+            const opens = names.reduce((sum, other) => { const wait = ready(other); if (wait?.need?.[0] !== name || wait.from > level) return sum; let way = wait.cost; for (let at = next.rank; at <= wait.need[1]; at++) way += costOf(name, at).cost || 0; return Math.max(sum, worth(other, wait.rank, focus, shares, who) * .5 * next.cost / way); }, 0);
+            const pinned = first.findIndex(pin => { const cut = pin.lastIndexOf('|'); return pin.slice(0, cut) === name && Number(pin.slice(cut + 1)) >= next.rank; }), score = pinned >= 0 ? 1000 - pinned : (worth(name, next.rank, focus, shares, who) + opens) / next.cost ** .8;
             if (score > 0.02 && (!best || score > best.score)) best = { ...next, score, pinned:pinned >= 0 };
         }
         if (!best) break; rank.set(best.name, best.rank); total += best.cost; path.push({ ...best, total });
     }
-    for (const name of names) { const next = ready(name); if (next && next.from > level && (next.told || worth(name, next.rank, focus, shares) > .3)) later.push(next); }
+    for (const name of names) { const next = ready(name); if (next && next.from > level && (next.told || worth(name, next.rank, focus, shares, who) > .3)) later.push(next); }
     return { path, later:later.sort((a, b) => a.from - b.from || a.name.localeCompare(b.name)) };
 }
 /** Ranks of one AA bought in a row share a line. */
@@ -157,11 +241,11 @@ export function inRows(path) {
     return out;
 }
 /** What the points you have buy, in the plan's order; a step too dear is passed over once, never a later rank of it. */
-export function buyNow(path, points) {
+export function buyNow(path, points, who = {}) {
     const out = [], blocked = new Set(); let left = Number(points) || 0;
     for (const row of path) { if (blocked.has(row.name)) continue;
         // Loose change is better saved than spent on something the guides say can wait.
-        if (blocked.size && !row.pinned && guideSays(row.name) === 'later') continue;
+        if (blocked.size && !row.pinned && guideSays(row.name, who).says === 'later') continue;
         if (row.cost <= left) { out.push(row); left -= row.cost; } else { blocked.add(row.name); if (row.pinned) break; } }
     return { buy:out, left };
 }

@@ -183,7 +183,7 @@ export function mountGoals({ root, storage = null, loadExports, loadJournal, get
     }
     const me = () => ({ classes:getClasses(), race:getRace() });
     const panes = {
-        here:hereHtml, level:levelHtml, aa:() => aaHtml(journal?.aa, { ...mine().aa, level:levelZones?.()?.level || journal?.leveling?.level || 0, path:openZones.has('aa-path'), all:openZones.has('aa-all'), now:now() }), reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
+        here:hereHtml, level:levelHtml, aa:() => aaHtml(journal?.aa, { ...mine().aa, ...me(), level:levelZones?.()?.level || journal?.leveling?.level || 0, path:openZones.has('aa-path'), all:openZones.has('aa-all'), now:now() }), reborn:() => rebornHtml(mine().reborn, { ...me(), canGear:Boolean(planGear), openHistory:openZones.has('reborn-history') }),
         collections:collectionsHtml, quests:classQuestsHtml,
         epics() { const classes = getClasses(), pick = EPICS.some(quest => quest.id === openClass) ? openClass : '', shown = pick ? EPICS.filter(quest => quest.id === pick) : EPICS.filter(quest => classes.includes(quest.id)); return `<div class="goal-classes"><button type="button" data-goal-class="" aria-pressed="${!pick}">Your classes</button>${EPICS.map(quest => { const progress = progressOf(quest); return `<button type="button" data-goal-class="${esc(quest.id)}" aria-pressed="${quest.id === pick}">${esc(quest.id)}${progress.complete ? ' ✓' : progress.count ? ` ${progress.count}/${progress.total}` : ''}</button>`; }).join('')}</div>${shown.length ? shown.map(questHtml).join('') : '<p class="gear-note">Zomm doesn’t know your classes yet. Pick one above.</p>'}`; },
         keys() {

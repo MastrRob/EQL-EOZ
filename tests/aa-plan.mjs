@@ -1,7 +1,7 @@
 // Alternate advancement: the log reader, which ranks you own, the plan and the tab. Every log line here is made up.
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createRequire } from 'node:module';
-import { playShares, buyNow, costOf, inRows, ownedAas, planAas } from '../app/aa-plan.js'; import { aaAction, aaHtml } from '../app/aa-view.js';
+import { playShares, buyNow, costOf, inRows, ownedAas, planAas, CLASS_GUIDES, guideSays } from '../app/aa-plan.js'; import { aaAction, aaHtml } from '../app/aa-view.js';
 const { LogJournal } = createRequire(import.meta.url)('../desktop/log-journal.cjs');
 const at = (time, text) => `[Mon Jan 05 10:${time} 2026] ${text}`, aa = (name, cost, text, id = 1) => [`Ability #${id}: ${name}`, `Description: ${text}`, `Cost per Level: ${cost}`];
 const passive = 'This passive ability', list = [['Natural Durability', 2, `${passive} increases your maximum base health (derived from your stamina) by 2%.`], ['Combat Stability', 2, `${passive} increases the armor class soft cap of your class by 2%.`], ['Combat Stability', 4, `${passive} increases the armor class soft cap of your class by 5%.`],
@@ -36,6 +36,13 @@ assert(!at37.path.some(row => ['Entrap', 'Spirit of the Wood'].includes(row.name
 const held = aaAction({ first:['Persistent Casting|1'] }, 'click', { aa:'low', aaName:'Persistent Casting', aaRank:'1', aaLevel:'37' }); assert.deepEqual([held.low, held.first], [{ 'Persistent Casting':{ rank:1, level:37 } }, []]);
 const waits = planAas(offer, { focus:'spell', level:37, low:held.low }); assert(!waits.path.some(row => row.name === 'Persistent Casting')); assert(waits.later.some(row => row.name === 'Persistent Casting' && row.told && row.from === 38)); assert(planAas(offer, { focus:'spell', level:38, low:held.low }).path.some(row => row.name === 'Persistent Casting'), 'offered again after a level');
 assert.deepEqual(aaAction(held, 'click', { aa:'able', aaName:'Persistent Casting' }).low, {});
+// Each class has its own guides; a mix counts all three. Every AA they name has a cost here.
+assert.equal(Object.keys(CLASS_GUIDES).length, 16); for (const names of Object.values(CLASS_GUIDES)) for (const name of names) assert(costOf(name, 1).cost != null, name);
+assert.deepEqual(guideSays('Cannibalization', { classes:['Warrior', 'Shaman'] }), { says:'early', classes:['Shaman'] }); assert.equal(guideSays('Cannibalization', { classes:['Warrior'] }).says, '');
+assert.equal(guideSays('Steadfast Will', { race:'Iksar' }).says, 'early'); assert.equal(guideSays('Steadfast Will', { race:'Ogre' }).says, 'later');
+const classAas = ownedAas({ ...found, list:[...found.list, { name:'Blood Rune', cost:1, text:'absorbs' }, { name:'Unbound Fury', cost:0, text:'crits' }] }), spot = classes => planAas(classAas, { focus:'melee', level:25, classes }).path.findIndex(row => row.name === 'Blood Rune');
+assert(spot(['Berserker']) >= 0 && spot(['Berserker']) <= spot([])); assert(!planAas(classAas, { focus:'melee', level:25 }).path.some(row => row.name === 'Unbound Fury'), 'free ranks are not bought');
+assert.match(aaHtml(found, { focus:'tank', level:25, classes:['Warrior'], now:found.listAt }), /Level 25 Warrior\./); assert.match(aaHtml({ ...found, list:[...found.list, { name:'Blood Rune', cost:1, text:'absorbs' }] }, { focus:'melee', level:25, classes:['Berserker'], all:true, now:found.listAt }), /guides say early for Berserker/);
 assert.deepEqual(costOf('Combat Stability', 3), { cost:6 }); assert.equal(costOf('Combat Fury', 6).about, true);
 
 const plan = planAas(owned, { focus:'tank', level:25 }), steps = plan.path.map(row => `${row.name} ${row.rank}`);
