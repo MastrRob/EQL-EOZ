@@ -7,6 +7,7 @@
 <link rel="icon" type="image/svg+xml" href="./assets/eye-of-zomm.svg">
 <link rel="stylesheet" href="./styles.css">
 <link rel="stylesheet" href="./planning.css">
+<link rel="stylesheet" href="./todo.css">
     <link rel="stylesheet" href="./upgrade-suggestions.css">
 <link rel="stylesheet" href="./whats-new.css">
 <link rel="stylesheet" href="./player-tour.css">
@@ -60,6 +61,7 @@
         <button class="nav-button" data-view="gear" data-feature-ui="character" data-feature-ui-hidden><span>⇪</span>Gear</button>
         <button class="nav-button" data-view="goals" data-feature-ui="character" data-feature-ui-hidden><span>◎</span>Goals</button>
         <button class="nav-button" data-view="journal" data-feature-ui="drops" data-feature-ui-hidden><span>☰</span>Journal</button>
+        <button class="nav-button" data-view="todo" title="To-do list and quests" aria-label="To-do list and quests"><span>☑</span>To-do list</button>
         <button class="nav-button" data-view="settings"><span>⚙</span>Settings</button>
     </aside>
 
@@ -335,6 +337,7 @@
             <div class="section-heading"><div><span class="eyebrow">LOOT · DROP RATES · FACTIONS · NAMED · WATCH LIST</span><h1>Journal</h1></div></div>
             <div id="journal" class="panel"></div>
         </section>
+        <section class="view" data-view-panel="todo"><div id="todo-workspace"></div></section>
         <section class="view" data-view-panel="settings">
             <div class="section-heading">
                 <div>

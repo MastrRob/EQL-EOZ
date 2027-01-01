@@ -6,6 +6,10 @@ wiki after publishing. Existing article eras and saved browsing selections stay
 unchanged. Please proofread automatic submissions and coordinate in the wiki Discord.
 
 **Eye of Zomm** is a Windows and Linux app for **EverQuest Legends**.
+
+Open **To-do list** to add a reminder, track a quest or find equipment. You can also save a result from **Upgrade Suggestions**. **Show overlay** puts your list on screen, including in screen shares. Hide it individually to take it out of the overlay hotkey cycle.
+
+Sign in to use your wiki list. **Use local list** switches back to this device's separate list. Local entries stay on this device. Use **Refresh** after an edit elsewhere and manage rich notes on the wiki. Under **Wiki characters**, choose a published character and open a slot for review on your own wiki page. Saving there is public. Sharing a fresh game snapshot can replace manual changes for the same character.
 Follow your game log, explore maps and wiki loot, compare combatants, make
 reminders, and build a Character sheet to share on EQLWiki.
 
@@ -190,8 +194,13 @@ including close alternatives to what you already wear. For other swaps,
 grey means within 5% of your gear in either direction, green means over
 5%, blue starts at 15% and purple starts at 35%. The signed percentage
 measures the estimated gear score change for that swap.
+For each stat, the highest class weight contributes 75%, the second 15%
+and the third 10%. Flat mana averages the two highest weights, including
+zeros. Missing classes count as zero. Mana regeneration uses the usual rule.
 Weapon swaps compare both hands together. Melee builds prioritize combined
-rating. An item with a listed effect earns a single 5% bonus on its positive
+rating. Only builds with Ranger score damage divided by delay in Range.
+Weapons worn as jewelry or in Any slots keep their passive stats.
+An item with a listed effect earns a single 5% bonus on its positive
 score. Actual combat results can differ. **How scoring works** shows the weights
 for your build and the [public sample behind them](docs/UPGRADE_PRIORITIES.md).
 

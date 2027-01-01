@@ -27,10 +27,12 @@ function scoredHelp(classes,weights,active){
     return `<details class="up-help"><summary>How scoring works</summary>
         <div class="up-help-body"><div>
         <h3>Estimated slot gain</h3>
-        <p>Both sides use +0 stats without augments. Your classes count equally. Each stat earns the average points shown here.</p>
+        <p>Both sides use +0 stats without augments. For each stat, the highest class weight contributes 75%, the next 15% and the third 10%. Equal weights give 75%, 90% or 100%.</p>
+        <p>Mana averages the two highest weights. Missing weights count as zero. Mana regeneration follows the usual 75/90/100 rule.</p>
         <p>Gain is the difference divided by the score of the gear being replaced. A 100-point item replacing an 80-point item scores +25%. Empty slots and scores at or below zero show points instead.</p>
         <p>Both hands count together. A two-hander replaces both weapons. The ${link('https://eqlwiki.com/Skill_Dual_Wield','Dual Wield calculator')} model uses your level (50 if missing), capped skills and no optional AA bonuses. Melee builds give weapon stats other than rating a quarter of their normal weight. Caster builds give rating a quarter weight.</p>
-        <p>Each item with an effect gets one 5% bonus on its positive score. Only the strongest worn haste counts. Any slots keep passive stats without weapon rating.</p>
+        <p>Weapon rating counts in Primary and Secondary. In Range, damage divided by delay counts only if your classes include Ranger. A weapon worn as jewelry or in an Any slot keeps its passive stats.</p>
+        <p>Each item with an effect gets one 5% bonus on its positive score. Only the strongest worn haste counts.</p>
         <h3>Color key</h3>
         ${UPGRADE_BANDS.slice(0,5).map(([key,label,range])=>`<div data-band="${key}"><strong>${label}</strong> · ${range}</div>`).join('')}
         <p>Orange includes every piece within 5% of the best score for that slot, even if your current gear scores slightly higher. Small differences are estimates. Choose between close options by effects, resists and how easy they are to get.</p>
@@ -92,6 +94,7 @@ function rowDetails(row,env){
         ${row.retained>0&&[option,...replaced].some(g=>g.stats.HASTE||g.stats.ATTACK_SPEED)?`<p>Only haste above the ${number(row.retained)}% you keep adds points.</p>`:''}
         ${effects?'<p>Each item with an effect earns 5% once. Check the item page for what the effect does.</p>':''}</div>
         <div class="up-sources">${row.best&&row.wornBest?'<p>Your current gear is also within 5% of the best score. Compare effects and resists before swapping.</p>':''}<h3>Where to find it</h3>
+        ${env.track?'<button type="button" class="secondary-button" data-up-track>+ Add to to-do list</button>':''}
         ${sourcesHtml?`<ul>${sourcesHtml}</ul>`:`<p>No confirmed source in this catalog. ${wiki(option.wikiTitle,'Check the item page')}.</p>`}
         ${sources.some(s=>s.kind==='related')?'<p>Related quests can also list turn-ins. Check the reward before starting.</p>':''}
         </div>`;
@@ -296,6 +299,15 @@ export function mountUpgradeSuggestions(root,env){
         const button=event.target.closest('button');
         if(!button)return;
         const data=button.dataset;
+        if('upTrack' in data&&env.track){
+            const row=ranked.rows[Number(button.closest('.up-row').dataset.index)];
+            button.disabled=true;
+            void env.track(row,prior.snapshot?.metadata?.name||'').then(saved=>{
+                button.disabled=!!saved;
+                if(saved)button.textContent='✓ On to-do list';
+            });
+            return;
+        }
         if('upWeights' in data)return applyWeights();
         if('upCharacter' in data)return env.openCharacter();
         if('upClasses' in data)return env.openClasses();

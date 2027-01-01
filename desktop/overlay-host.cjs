@@ -5,8 +5,9 @@ const {allowMapRequest}=require('./overlay-map-policy.cjs');
 const {normalizeAppearance}=require('./appearance.cjs');
 const {snapOverlayBounds,applyOverlayDock,normalizeOverlayDocks}=require('./overlay-docking.cjs');
 
-const PANEL_IDS = Object.freeze(['parse', 'map', 'intel', 'timers', 'target', 'crits']);
-const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers', target:'Current target', crits:'Crits' });
+const DEFAULT_PANELS = Object.freeze(['parse', 'map', 'intel', 'timers', 'target', 'crits']);
+const PANEL_IDS = Object.freeze([...DEFAULT_PANELS,'todo']);
+const PANEL_NAMES = Object.freeze({ parse:'Combat parse', map:'Map & intel', intel:'Zone intel', timers:'Triggers', target:'Current target', crits:'Crits', todo:'To-do list' });
 const IPC_MAIN = 'eye-of-zomm:overlays';
 const IPC_OVERLAY = 'eye-of-zomm:overlay';
 const RECOVERY_SHORTCUT = 'CommandOrControl+Shift+O';
@@ -14,13 +15,14 @@ const MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
 const MAX_COMMAND_BYTES = 16 * 1024;
 const MAX_REPLY_BYTES = 8 * 1024 * 1024;
 const SESSION_ACTIONS = new Set([
+    'session:todo',
     'session:open', 'session:new-session', 'session:route', 'session:copy-waypoint', 'session:class-filter', 'session:item-tier', 'session:crawl-mode', 'session:wiki',
     'session:set-classes', 'session:map-data', 'session:map-focus', 'session:save-item', 'session:intel-drops', 'session:select-npc', 'session:cancel-route',
     'timer:fire-definition', 'timer:save-definition', 'timer:remove-definition', 'timer:start', 'timer:pause', 'timer:resume',
     'timer:reset', 'timer:cancel', 'timer:delete', 'timer:create-spawn', 'timer:reset-swing',
     'timer:set-zone', 'timer:cancel-all', 'timer:set-swing-enabled', 'timer:set-swing-delay'
 ]);
-const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64], target:[340, 260], crits:[280, 220] };
+const SIZES = { parse:[420, 220], map:[520, 380], intel:[520, 420], timers:[420, 64], target:[340, 260], crits:[280, 220], todo:[390, 320] };
 // Panels that are only as tall as what they show.
 const minimumHeight = id => id === 'timers' ? 36 : id === 'target' ? 60 : id === 'crits' ? 90 : 160;
 // A small gold eye is embedded so the packaged tray never depends on build resources.
@@ -34,12 +36,14 @@ function panelId(value) { return PANEL_IDS.includes(value) ? value : null; }
 // otherwise any unlocked known panel makes the next global step Lock.
 function globalOverlayMode(panels = {}) {
     if (!PANEL_IDS.some(id => panels[id]?.visible === true)) return 'hidden';
-    return PANEL_IDS.some(id => panels[id]?.locked === false) ? 'unlocked' : 'locked';
+    return PANEL_IDS.some(id => (id!=='todo'||panels[id]?.visible)&&panels[id]?.locked === false) ? 'unlocked' : 'locked';
 }
 function boundsArea(bounds,displays){let best=null,largest=0;for(const display of displays){const area=display.workArea;if(!area)continue;const overlap=Math.max(0,Math.min(bounds.x+bounds.width,area.x+area.width)-Math.max(bounds.x,area.x))*Math.max(0,Math.min(bounds.y+bounds.height,area.y+area.height)-Math.max(bounds.y,area.y));if(overlap>largest){largest=overlap;best=area;}}return best;}
 const displayKey=area=>area?JSON.stringify([area.x,area.y,area.width,area.height]):null;
-function fittedDocks(panels,relations,{includeHidden=false}={}){
-    const geometry=includeHidden?panels.map(panel=>({...panel,visible:true})):panels;
+function fittedDocks(panels,relations,{includeHidden=false,todoOptedIn=false}={}){
+    // A globally hidden group restores together. An unrequested private
+    // window has no footprint, even if its default bounds overlap a dock.
+    const geometry=includeHidden?panels.map(panel=>({...panel,visible:panel.id!=='todo'||todoOptedIn})):panels;
     const fitted=normalizeOverlayDocks(geometry,relations);
     for(const [id,relation]of Object.entries(fitted)){
         const owner=geometry.find(panel=>panel.id===id),target=geometry.find(panel=>panel.id===relation.targetId);
@@ -97,6 +101,11 @@ function normalizePreferences(raw, displays) {
             y:primary.y + (bottom ? primary.height - margin - height : margin), width, height };
         if (id === 'crits') fallback.x = Math.min(primary.x + margin + Math.min(SIZES.target[0], columnWidth) + 12, primary.x + Math.max(0, primary.width - width));
         if (id === 'timers') fallback.y = primary.y + margin + Math.min(SIZES.parse[1], rowHeight) + 6;
+        // Every corner is taken, so the list starts between Parse and Map.
+        if (id === 'todo') {
+            const left=margin+Math.min(SIZES.parse[0],columnWidth)+12,free=primary.width-margin-Math.min(SIZES.map[0],columnWidth)-12-left;
+            if(free>=260){fallback.x=primary.x+left;fallback.width=Math.min(width,free);}else fallback.y=primary.y+primary.height-margin-height;
+        }
         panels[id] = {
             visible:saved.visible === true || (id === 'map' && legacyMapVisible), locked:saved.locked !== false,
             passThrough:saved.passThrough === true,
@@ -105,9 +114,10 @@ function normalizePreferences(raw, displays) {
             bounds:clampBounds(saved.bounds, displays, fallback, minimumHeight(id))
         };
         if(id==='timers')panels[id].manualHeight=saved.manualHeight===true;
+        if(id==='todo')panels[id].optedIn=saved.optedIn===true||saved.visible===true;
     });
     const geometry=PANEL_IDS.map(id=>{const workArea=boundsArea(panels[id].bounds,displays);return{id,bounds:panels[id].bounds,visible:panels[id].visible,displayId:displayKey(workArea),workArea};});
-    const docks=fittedDocks(geometry,Object.fromEntries(PANEL_IDS.flatMap(id=>raw?.panels?.[id]?.dock?[[id,raw.panels[id].dock]]:[])),{includeHidden:!geometry.some(panel=>panel.visible)});
+    const docks=fittedDocks(geometry,Object.fromEntries(PANEL_IDS.flatMap(id=>raw?.panels?.[id]?.dock?[[id,raw.panels[id].dock]]:[])),{includeHidden:!geometry.some(panel=>panel.visible),todoOptedIn:panels.todo.optedIn});
     for(const [id,dock]of Object.entries(docks))panels[id].dock=dock;
     return { schemaVersion:1, appearance:normalizeAppearance(raw?.appearance), autoHideUnfocused:raw?.autoHideUnfocused !== false, panels };
 }
@@ -124,7 +134,14 @@ function sessionCommand(action, payload) {
     if (!SESSION_ACTIONS.has(action)) throw new Error('Unknown overlay session action.');
     const value = jsonObject(payload || {}, MAX_COMMAND_BYTES);
     if (action === 'session:new-session' && Object.keys(value).length) throw new Error('New session does not accept options.');
-    if (action === 'session:open' && !['map', 'items', 'npcs', 'combat', 'timers', 'settings'].includes(value.view)) throw new Error('Unknown application view.');
+    if (action === 'session:open' && !['map', 'items', 'npcs', 'combat', 'timers','todo', 'settings'].includes(value.view)) throw new Error('Unknown application view.');
+    if(action==='session:todo'){
+        const edit=value.command==='complete';
+        if(!['list','refresh','complete'].includes(value.command)||
+            Object.keys(value).some(k=>!(edit?['command','index','revision','done']:['command']).includes(k))||
+            edit&&(!Number.isSafeInteger(value.revision)||!Number.isInteger(value.index)||value.index<0||value.index>=100||
+                typeof value.done!=='boolean'))throw Error('Invalid to-do action.');
+    }
     if (action === 'session:open' && ['npc', 'item'].some(key => value[key] !== undefined &&
         (typeof value[key] !== 'string' || value[key].length > 240))) throw new Error('Invalid application selection.');
     if(action==='session:save-item' && (typeof value.item!=='string'||!value.item.trim()||value.item.length>240||!Number.isSafeInteger(value.revision)))throw new Error('Invalid item selection.');
@@ -331,12 +348,13 @@ class OverlayHost {
             return this.getState(id);
         }
         const value = sessionCommand(action, payload);
+        if(action==='session:todo'&&(id!=='todo'||!this.preferences.panels.todo.visible))throw Error('Open the To-do overlay.');
         if(action==='session:copy-waypoint'&&id!=='intel')throw Error('Copy a waypoint from Zone & loot.');
         if(action==='session:set-classes'&&id!=='timers')throw new Error('Choose your classes in Triggers.');
         if(action==='session:crawl-mode'&&!['map','intel'].includes(id))throw new Error('Crawl mode is available in Map and Zone & loot.');
         const main = this.getMainWindow();
         if (!this.sessionAvailable || !main || main.isDestroyed()) throw new Error('The application session is unavailable. Open Eye of Zomm to reconnect.');
-        if (['session:map-data', 'session:intel-drops'].includes(action)) {
+        if (['session:map-data', 'session:intel-drops','session:todo'].includes(action)) {
             if (this.pendingReplies.size >= 8) throw new Error('Please wait for the current overlay request.');
             const requestId = `overlay-request-${++this.nextRequestId}`;
             return new Promise((resolve, reject) => {
@@ -488,7 +506,13 @@ class OverlayHost {
         }
         this.scheduleSave();return{ok:true,bounds:clone(prefs.bounds)};
     }
-    pruneDocks({includeHidden=false}={}){const panels=this.dockingPanels(),relations=fittedDocks(panels,Object.fromEntries(PANEL_IDS.flatMap(id=>this.preferences.panels[id].dock?[[id,this.preferences.panels[id].dock]]:[])),{includeHidden});for(const id of PANEL_IDS){if(relations[id])this.preferences.panels[id].dock=relations[id];else delete this.preferences.panels[id].dock;}return relations;}
+    pruneDocks({includeHidden=false}={}){
+        const {panels}=this.preferences;
+        const relations=fittedDocks(this.dockingPanels(),Object.fromEntries(PANEL_IDS.flatMap(id=>panels[id].dock?[[id,panels[id].dock]]:[])),
+            {includeHidden,todoOptedIn:panels.todo.optedIn});
+        for(const id of PANEL_IDS){if(relations[id])panels[id].dock=relations[id];else delete panels[id].dock;}
+        return relations;
+    }
     updateDocking(id,bounds,{snap=true,maintain=false}={}){
         if(this.dockingSync||this.docksSuspended)return;
         const original=this.dockingPanels(),panels=original.map(panel=>({...panel,bounds:clone(panel.bounds)})),owner=panels.find(panel=>panel.id===id);
@@ -543,6 +567,8 @@ class OverlayHost {
             for (const id of PANEL_IDS) {
                 if(!this.isPanelEnabled(id))continue;
                 const prefs = this.preferences.panels[id];
+                // The global hotkey must never opt a player into sharing a private list on screen.
+                if(id==='todo'&&!prefs.optedIn&&(cycleMode||action==='show-all'))continue;
                 if(action==='show-all'||cycleMode)this.featureSuspended.delete(id);
                 if (cycleMode) {
                     if(cycleMode==='locked')prefs.visible=false;
@@ -576,6 +602,7 @@ class OverlayHost {
             else if (action === 'opacity' && typeof value === 'number' && Number.isFinite(value)) prefs.backgroundOpacity = clamp(value, 0.15, 1);
             else if (action === 'font-scale' && typeof value === 'number' && Number.isFinite(value)) prefs.fontScale = clamp(value, 0.75, 1.75);
             else throw new Error('Unknown overlay action or invalid value.');
+            if(id==='todo'&&['show','hide','toggle'].includes(action))prefs.optedIn=prefs.visible;
             if(!prefs.visible||prefs.locked||prefs.passThrough)this.cancelPanelMove(id);
             if (prefs.visible && (action === 'show' || action === 'toggle')) this.recoverPanel(id);
             this.apply(id);
@@ -774,5 +801,5 @@ class OverlayHost {
     }
 }
 
-module.exports = { OverlayHost, PANEL_IDS, IPC_MAIN, IPC_OVERLAY, RECOVERY_SHORTCUT,
+module.exports = { OverlayHost, PANEL_IDS, DEFAULT_PANELS, IPC_MAIN, IPC_OVERLAY, RECOVERY_SHORTCUT,
     clampBounds, normalizePreferences, sessionCommand, globalOverlayMode, snapTriggersBounds };

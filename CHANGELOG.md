@@ -5,6 +5,24 @@ start with the [user guide](README.md); the app's **Settings → About Eye of
 Zomm → What's new** also retains the illustrated release archive. Older entries
 describe behavior at that release, including workflows replaced in later versions.
 
+## 1.1.19 - Your to-do list in game
+
+- Track reminders, related quests and equipment from the local catalog. Save a comparison from Upgrade Suggestions with its slot, gain and sources.
+- Sign in to sync the wiki list, or keep a separate list on this device. Show a private to-do overlay explicitly and check off tasks as you play.
+- Review published wiki characters and open their equipment on the wiki. Game imports stay separate.
+
+## 1.1.18 - Weapon ratings by slot
+
+- Upgrade Suggestions counts combined weapon rating in Primary and Secondary. A weapon worn as an earring keeps its passive stats and earns no damage points.
+- In Range, only builds with Ranger score damage divided by delay. The same rule applies to both sides of every comparison.
+- Updated installer dependencies and added checks for which files are packaged.
+
+## 1.1.17 - Gear scores for mixed classes
+
+- One class can make a stat valuable. For equal weights, one class gives 75%, two give 90% and three give 100%. Your class order makes no difference.
+- Mana uses the average of the two highest class weights. A single mana user contributes half its weight. Mana regeneration follows the usual 75/90/100 rule.
+- Open **How scoring works** in Upgrade Suggestions to see your build's combined points and the editable [Stat weights](https://eqlwiki.com/Stat_weights).
+
 ## 1.1.16 - Weapon comparisons across both hands
 
 - Compare both hands using the [Dual Wield calculator](https://eqlwiki.com/Skill_Dual_Wield) model. A two-hander replaces both pieces. Melee recommendations now give most of the weight to weapon rating.

@@ -2,6 +2,66 @@
 const freeze = value => { if(value && typeof value === "object") { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
 export const RELEASE_HISTORY = freeze([
 {
+  "version": "1.1.19",
+  "title": "Your to-do list in game",
+  "changes": [
+    "Track quests, items and reminders on this device or use the same list as your signed-in wiki account.",
+    "Open the optional To-do overlay to check things off while playing. Linked players can review their published equipment and open a slot on the wiki."
+  ],
+  "steps": [
+    {
+      "title": "Plan your next run",
+      "image": "1.1.19/list",
+      "view": "todo",
+      "action": "Open to-do list",
+      "copy": "Find an item or quest and choose Track. Use Show overlay when you want the list on screen in game.",
+      "alt": "Two tracked items with their drop sources, a reminder and the Whistling Fists Quest on a local list.",
+      "caption": "Gear from Upgrade Suggestions keeps the comparison you saw when you added it.",
+      "imageSha256": "6856dd143b9829b9e7343ffca51de9aaa0d86b9eb544455eda8bc6b8d1d43d98"
+    }
+  ]
+},
+{
+  "version": "1.1.18",
+  "title": "Weapon ratings by slot",
+  "changes": [
+    "Weapon rating and weapon backstab damage count in Primary and Secondary. Fang of the Wolf earns no damage points when worn as an earring.",
+    "Only builds that include Ranger score damage divided by delay in Range. The rule applies to both the equipped item and its replacement."
+  ],
+  "steps": [
+    {
+      "title": "Check the points behind a swap",
+      "image": "1.1.18/range",
+      "view": "items",
+      "action": "Open Items",
+      "copy": "In Upgrade Suggestions, choose Range and expand an item. Compare the Worn and New columns to see which stats change your score.",
+      "alt": "A Rogue, Berserker and Monk build comparing Bow of the Underfoot with Drolvarg Warbow. Only passive stats and the effect bonus contribute points.",
+      "caption": "With no Ranger in this build, both bows are scored on their stats and effects alone.",
+      "imageSha256": "1a708f1feb9eea2efa5d1f8048393def16a3c2d01c1f1d4460df1586bd3053d5"
+    }
+  ]
+},
+{
+  "version": "1.1.17",
+  "title": "Gear scores for mixed classes",
+  "changes": [
+    "One class can make a stat valuable. For equal weights, one class gives 75%, two give 90% and three give 100%. Your class order makes no difference.",
+    "Mana uses the average of the two highest class weights. A single mana user contributes half its weight. Mana regeneration follows the usual 75/90/100 rule."
+  ],
+  "steps": [
+    {
+      "title": "See how your classes contribute",
+      "image": "1.1.17/weights",
+      "view": "items",
+      "action": "Open Items",
+      "copy": "Open Upgrade Suggestions and expand How scoring works. Compare each class with the Blend column to see the points for your build.",
+      "alt": "Warrior, Cleric and Monk weights. Only Cleric contributes Wisdom and mana. Their combined weights are 1.17825 for Wisdom and 0.4935 for mana.",
+      "caption": "The highest weight contributes 75%, the next 15% and the third 10%. Mana uses the two highest weights equally.",
+      "imageSha256": "5590d12141f4911e552074f0c98027dd6eb9a6efd405fa510bfd99b710021d47"
+    }
+  ]
+},
+{
   "version": "1.1.16",
   "title": "Weapon comparisons across both hands",
   "changes": [

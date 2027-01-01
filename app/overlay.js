@@ -11,12 +11,13 @@ import { isItemStatModified, itemAccuracyIsPercent } from './item-stat-presentat
 import { catalogItemboxMarkup } from './catalog-itembox.js';
 import { characterItemboxStatLabel } from './character-itembox.js';
 import { mountOverlayDrag } from './overlay-drag.js';
+import {mountTodoOverlay} from './todo-overlay.js';
 import { createTooltipHover, TOOLTIP_HOVER_DELAY_MS } from './tooltip-delay.js';
 import { combatSections, classLabel, isPetTimer } from './combat-sections.js';
 import { renderTarget } from './target-panel.js';
 import { renderCrits } from './crit-tracker.js';
 import { CLASS_CODES } from './class-tracker.js';
-const PANELS = Object.freeze({ parse:'Parse', intel:'Zone & loot', timers:'Triggers', map:'Map', target:'Current target', crits:'Crits' });
+const PANELS = Object.freeze({ parse:'Parse', intel:'Zone & loot', timers:'Triggers', map:'Map', target:'Current target', crits:'Crits', todo:'To-do list' });
 // PNUT M&M 28bbf8d _TabStrip/_HeaderBar and compact MeterTable, translated
 // to native Electron panels with EQL colors and this app's supported metrics.
 export const TABS = ['overview', 'damage', 'healing', 'taken', 'session'];
@@ -264,6 +265,7 @@ export function panelMarkup(panel) {
     if (panel === 'parse') return `<nav class="parse-tabs" aria-label="Parse metrics">${TABS.map(tab => `<button type="button" data-tab="${tab}" aria-pressed="${tab === 'damage'}" class="${tab === 'damage' ? 'is-active' : ''}">${TAB_LABELS[tab]}</button>`).join('')}</nav><div id="parse-body"></div>`;
     if (panel === 'intel') return '<div class="intel-controls"><div class="panel-toolbar intel-filter-row"><label class="intel-tier-label" for="intel-item-tier">Tier <output id="intel-item-tier-value" for="intel-item-tier">Base</output></label><input id="intel-item-tier" type="range" min="0" max="11" step="1" value="0" aria-label="Item level"><label id="intel-amp-label" hidden><input type="checkbox" id="intel-amplified"> Amplified</label><label class="intel-class-label"><input id="class-filter" type="checkbox"> My Class</label><label class="intel-crawl-label" title="Keep defeated mobs dimmed until the next zone entry"><input id="intel-crawl-mode" type="checkbox"> Crawl</label></div><input id="intel-search" class="intel-search" type="search" maxlength="160" placeholder="Find named or rare mob…" aria-label="Search named and rare mobs"><span id="intel-attention" class="sr-only" role="status" aria-live="polite"></span></div><div id="intel-body" class="intel-mob-list" role="region" aria-label="Named and rare mob loot"></div>';
     if (panel === 'map') return '<div id="native-map-root"></div>';
+    if (panel === 'todo') return '<div id="todo-overlay"></div>';
     if (panel === 'target') return '<div id="target-body"></div>';
     if (panel === 'crits') return '<div id="crits-body"></div>';
     return '<div class="timer-display"><div id="class-body"></div><div id="timer-list"></div><div id="spell-body"></div><div id="swing-body"></div></div>';
@@ -330,6 +332,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
     document.body.dataset.panel = panel;
     $('#overlay-title').textContent = PANELS[panel]; document.title = `Eye of Zomm · ${PANELS[panel]}`;
     $('#panel-content').innerHTML = panelMarkup(panel);
+    const todo=panel==='todo'?mountTodoOverlay($('#todo-overlay'),bridge,setInterval,clearInterval):null;
     const applyParseOptions=panel==='parse'?mountParseOptions($('#panel-menu'),()=>render()):null;
     if (panel === 'timers') {
         // The small PNUT-style dock is a display surface. Configuration and
@@ -679,6 +682,7 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
             if (critsOpenedAt && number(s.crits?.fight?.start) > critsOpenedAt) critsOpenedAt = 0;
             replace($('#crits-body'), renderCrits(s.crits, { now:now(), open:critsOpenedAt > 0 })); }
         else if (panel === 'target') { $('#overlay-title').textContent = 'Current target'; replace($('#target-body'), renderTarget(s, { now:now() })); }
+        else if(panel==='todo')todo.setActive(state.sessionAvailable===true&&state.preferences?.visible===true);
         else renderTimers();
         if(panel!=='intel'||intelDomChanged||lastSessionAvailability!==state.sessionAvailable)document.querySelectorAll('#panel-content button, #panel-content input, #panel-content select').forEach(element => {
             if (state.sessionAvailable !== true) { if (!element.disabled) element.dataset.sessionDisabled = 'true'; element.disabled = true; }
@@ -863,6 +867,6 @@ export function mountOverlay({ document = globalThis.document, bridge = globalTh
         }).catch(() => report('Map overlay unavailable · open the main map.'));
     }
     render();
-    return {render(next) {stateGeneration++; state = next || {}; render();},dispose() {disposed = true;featureVisibility.dispose();itemTooltipHover.dispose();moveController.dispose();resizePending=null;finishResize();resizeHandles.forEach(handle=>handle.remove()); hideItemTooltip(); listeners.forEach(remove => remove()); unsubscribe?.(); mapController?.dispose(); clearInterval(tick);}};
+    return {render(next) {stateGeneration++; state = next || {}; render();},dispose() {disposed = true;todo?.dispose();featureVisibility.dispose();itemTooltipHover.dispose();moveController.dispose();resizePending=null;finishResize();resizeHandles.forEach(handle=>handle.remove()); hideItemTooltip(); listeners.forEach(remove => remove()); unsubscribe?.(); mapController?.dispose(); clearInterval(tick);}};
 }
 if (globalThis.document?.querySelector('#overlay')) mountOverlay();
