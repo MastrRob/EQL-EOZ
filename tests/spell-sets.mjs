@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, moveGem, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
+import { parseSpellSets, gemCount, roleOf, buffValue, buffsConflict, buildSet, reviewSet, addToGems, moveGem, reagentNote, isSelfOnly, isPetTarget, isPicky } from '../app/spell-sets.js';
 import { levelUpSpells, levelUpNote, setsPanel } from '../app/spell-sets-view.js';
 
 // Synthetic spells in the game-file shape: slots are [slot, spa, base1, base2, calc, max].
@@ -91,6 +91,19 @@ assert.equal(roleOf(jobs.spells[20]), 'lull'); assert.equal(roleOf({ ...jobs.spe
 const eight = names(['Druid', 'Enchanter'], 8); for (const name of ['Mend', 'Call Wolf', 'Slumber', 'Hush', 'Drag Down', 'Big Spark']) assert(eight.includes(name), `${name} in ${eight}`);
 assert(!eight.includes('Crowd Nap') && !eight.includes('Field Peace') && !eight.includes('Banish Construct')); assert(names(['Druid', 'Enchanter'], 14).includes('Crowd Nap'), 'room for an area mez too');
 assert(names(['Druid'], 8).includes('Big Spark')); assert(isPicky({ targetType:5, description:'Calls lightning. This spell can only be cast outdoors.' })); assert(!isPicky({ targetType:5, description:'Blends you in with your outdoor surroundings.' })); assert(names(['Druid', 'Enchanter'], 14, 'crowd').includes('Hush'));
+// A spell that uses up a reagent counts for less, until its rank keeps the reagent.
+const cost = { spells:{ 1:sp(1, 'Costly Calm', { reagents:[[10019, 1]], slots:[[1, 15, 9, 0, 100, 9]] }), 2:sp(2, 'Free Strength', { slots:[[2, 2, 80, 0, 100, 80]] }),
+    3:sp(3, 'Old Nap', { beneficial:false, slots:[[1, 31, 1, 0, 100, 55]] }), 4:sp(4, 'Costly Nap', { beneficial:false, reagents:[[13080, 1]], slots:[[1, 31, 1, 0, 100, 55], [2, 3, 0, 0, 100, 0]] }), 6:sp(6, 'Weak Pet', { durationFormula:0, durationTicks:0, slots:[[1, 71, 1, 0, 100, 0]] }), 5:sp(5, 'Costly Pet', { reagents:[[13080, 1]], durationFormula:0, durationTicks:0, slots:[[1, 33, 1, 0, 100, 0]] }) },
+    classes:{ Enchanter:[[1, 10], [2, 10], [3, 20], [4, 29], [5, 29], [6, 20]] } };
+const first = (kind, ranks) => buildSet(cost, { classes:['Enchanter'], level:30, gems:8, kind, ranks }).picks.map(pick => pick.spell.name);
+assert.equal(first('buffs')[0], 'Free Strength'); assert.equal(first('buffs', new Map([[1, 10]]))[0], 'Costly Calm', 'rank 10 never uses it');
+assert.equal(first('crowd')[0], 'Old Nap'); assert.equal(first('crowd', new Map([[4, 10]]))[0], 'Costly Nap'); assert.equal(first('crowd', new Map([[4, 6]]))[0], 'Costly Nap', 'partway there counts partway');
+assert(first('balanced').includes('Costly Pet'), 'pets are left out of it'); assert(!first('balanced').includes('Weak Pet'));
+assert.equal(reagentNote(cost.spells[4]), 'Uses up: Tiny Dagger'); assert.match(reagentNote(cost.spells[4], 4), /about 60% of casts at rank 4/); assert.match(reagentNote(cost.spells[4], 10), /no longer uses up/); assert.equal(reagentNote({ carried:[10307] }), 'Needs in your bags, not used up: Fire Beetle Eye'); assert.equal(reagentNote(cost.spells[3]), '');
+assert.equal(reviewSet(cost, [4], { classes:['Enchanter'], level:30 })[0].reagent, 'Uses up: Tiny Dagger');
+const { createRequire } = await import('node:module'), { parseReagents } = createRequire(import.meta.url)('../desktop/game-spells.cjs');
+const line = values => { const p = Array(60).fill('-1'); for (const [at, value] of Object.entries(values)) p[at] = String(value); return parseReagents(p); };
+assert.deepEqual(line({ 15:13080, 19:1 }), { reagents:[[13080, 1]] }); assert.deepEqual(line({ 15:10024, 16:16965, 19:5, 20:5 }), { reagents:[[10024, 5], [16965, 5]] }); assert.deepEqual(line({ 23:10307 }), { carried:[10307] }); assert.deepEqual(line({ 15:10307, 23:10307 }), { carried:[10307] }); assert.deepEqual(line({}), {});
 // Dragging a gem to another place.
 const order = (slots, from, to, gems = 8) => moveGem(slots, from, to, gems).slice(0, 5).join();
 assert.equal(order([1, 2, 3, 4], 4, 1), '4,1,2,3,0'); assert.equal(order([1, 2, 3, 4], 1, 3), '2,3,1,4,0'); assert.equal(order([1, 2, 0, 4], 1, 3), '0,2,1,4,0', 'an empty gem just takes it');

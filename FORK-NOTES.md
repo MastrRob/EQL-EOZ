@@ -369,6 +369,9 @@ the new upstream release and rebuild to keep the features.
 ## Order of the gems in a spell set
 - Drag a gem to move it, or use the arrow keys on its handle (`moveGem`): an empty gem just takes the spell; otherwise the ones between move over by one.
 
+## Reagents in spell set suggestions
+- `desktop/game-spells.cjs` reads the reagents of every spell (`reagents`: used up, `carried`: only needed in your bags). A spell that uses one up counts for half, rising to full at rank 10 (each rank keeps it 10% more often, player-reported). Pets are left out of this: one reagent lasts as long as the pet. Each gem says what it needs.
+
 ## Balanced spell sets cover crowd control
 - Balanced keeps a gem each for a mez, a calming spell and a slow when your classes have them (an area mez too from 10 gems), taken from the share for nukes and buffs. Crowd control sets get a calming spell too.
 - Lull, Calm and Pacify are marked helpful in the game's file, so `roleOf` checks for them first. Spells for one kind of mob, or that only work outdoors, wait behind those that work on anything.

@@ -119,6 +119,21 @@ export function buffsConflict(a, b) {
     return slotsOf(b).some(slot => !FILLER.has(slot[1]) && bySlot.get(slot[0]) === slot[1]);
 }
 
+// ---- reagents --------------------------------------------------------------------
+// Each rank gives a 10% chance to keep the reagent (player-reported), so rank 10 never uses it. A spell that
+// always uses one counts for half when spells are compared.
+const REAGENT_NAMES = { 13080:'Tiny Dagger', 10307:'Fire Beetle Eye', 13073:'Bone Chips', 10015:'Malachite', 13068:'Bat Wing', 13076:'Fish Scales', 13070:'Snake Scales', 10026:"Cat's Eye Agate", 10019:'Bloodstone',
+    10020:'Jasper', 10028:'Peridot', 10029:'Emerald', 10024:'Pearl' };
+const reagentList = list => list.map(([id, count = 1]) => `${count > 1 ? `${count} ` : ''}${REAGENT_NAMES[id] || 'reagent'}`).join(' and ');
+export const reagentChance = (spell, rank = 0) => spell?.reagents?.length ? Math.max(0, 1 - Math.max(0, Number(rank) || 0) / 10) : 0;
+export const reagentWeight = (spell, rank = 0) => 1 - reagentChance(spell, rank) / 2;
+export function reagentNote(spell, rank = 0) {
+    const notes = [], chance = Math.round(reagentChance(spell, rank) * 100);
+    if (spell?.reagents?.length) { const name = reagentList(spell.reagents); notes.push(chance >= 100 ? `Uses up: ${name}` : chance > 0 ? `Uses up: ${name}, about ${chance}% of casts at rank ${rank}` : `Rank ${rank}: no longer uses up its ${name}`); }
+    if (spell?.carried?.length) notes.push(`Needs in your bags, not used up: ${reagentList(spell.carried.map(id => [id]))}`);
+    return notes.join('. ');
+}
+
 // ---- candidates ------------------------------------------------------------------
 // Every spell of the classes up to `level`, best of each line, with its role.
 // `exclude`: spell ids the player marked as not in their spell book.
@@ -142,6 +157,7 @@ function pickBuffs(pool, limit, level, { self = false, ranks = new Map() } = {})
         if (item.role !== 'buff' || isSelfOnly(item.spell) !== self) continue;
         const value = buffValue(item.spell, level, { rank:rankOf(item.spell) });
         if (value.points <= 0) continue;
+        value.points *= reagentWeight(item.spell, rankOf(item.spell));
         const key = lineKey(item.spell), held = lines.get(key);
         const better = !held || value.points > held.value.points || (value.points === held.value.points &&
             (isGroupTarget(held.spell) && !isGroupTarget(item.spell) || item.level > held.level));
@@ -154,7 +170,7 @@ function pickBuffs(pool, limit, level, { self = false, ranks = new Map() } = {})
     while (queue.length) {
         // Your haste and your pet's haste are separate.
         const hasteTaken = spell => picks.some(pick => hasHaste(pick.spell) && isPetTarget(pick.spell) === isPetTarget(spell));
-        queue.forEach(item => { item.score = hasHaste(item.spell) && hasteTaken(item.spell) ? buffValue(item.spell, level, { skipHaste:true, rank:rankOf(item.spell) }).points : item.value.points; });
+        queue.forEach(item => { item.score = hasHaste(item.spell) && hasteTaken(item.spell) ? buffValue(item.spell, level, { skipHaste:true, rank:rankOf(item.spell) }).points * reagentWeight(item.spell, rankOf(item.spell)) : item.value.points; });
         queue.sort((a, b) => b.score - a.score);
         const item = queue.shift();
         if (item.score <= 0) { skipped.push({ ...item, why:'only adds haste, and a faster haste is already in' }); continue; }
@@ -169,9 +185,9 @@ function pickBuffs(pool, limit, level, { self = false, ranks = new Map() } = {})
 
 const ROLE_WHY = { pet:'your pet', nuke:'direct damage', dot:'damage over time', slow:'slows the mob', debuff:'weakens the mob', heal:'heal', cure:'cure', mez:'crowd control',
     charm:'charm', stun:'stun', root:'root', snare:'snare', fear:'fear', lull:'calms a mob for pulling', buff:'buff', utility:'utility' };
-// Newest first, but a spell for one kind of mob waits behind those that work on any.
+// Newest first (one that uses up a reagent counts as an older one), but a spell for one kind of mob waits behind those that work on any.
 function take(pool, used, role, count = Infinity, fits = () => true) {
-    const list = pool.filter(item => item.role === role && !used.has(item.spell.id) && fits(item)).sort((a, b) => isPicky(a.spell) - isPicky(b.spell) || b.level - a.level || a.spell.name.localeCompare(b.spell.name));
+    const list = pool.filter(item => item.role === role && !used.has(item.spell.id) && fits(item)).sort((a, b) => isPicky(a.spell) - isPicky(b.spell) || b.level * (b.weight ?? 1) - a.level * (a.weight ?? 1) || b.level - a.level || a.spell.name.localeCompare(b.spell.name));
     const out = [];
     for (const item of list) { if (out.length >= count) break; used.add(item.spell.id); out.push({ ...item, why:ROLE_WHY[role] }); }
     return out;
@@ -183,7 +199,7 @@ export const SET_KINDS = [['buffs', 'Buffs'], ['self', 'Self buffs'], ['damage',
 // `exclude`: ids not in the player's spell book; `ranks`: id → the rank they have.
 export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, kind = 'buffs', exclude = new Set(), ranks = new Map() } = {}) {
     const limit = Math.max(1, Math.min(MAX_GEMS, Number(gems) || DEFAULT_GEMS));
-    const pool = candidates(book, classes, level, { exclude });
+    const pool = candidates(book, classes, level, { exclude }).map(item => ({ ...item, weight:item.role === 'pet' ? 1 : reagentWeight(item.spell, ranks.get(item.spell.id) || 0) })); // one reagent per pet is no reason to take a weaker pet
     if (kind === 'buffs' || kind === 'self') return pickBuffs(pool, limit, level, { self:kind === 'self', ranks });
     const used = new Set();
     let picks;
@@ -208,7 +224,7 @@ export function buildSet(book, { classes = [], level = 60, gems = DEFAULT_GEMS, 
 // ---- reviewing a set ---------------------------------------------------------------
 // For each gem: the spell, and notes: replaced by a newer spell you have, above
 // your level, or a buff that cannot be on with another gem's buff.
-export function reviewSet(book, slots = [], { classes = [], level = 60, exclude = new Set() } = {}) {
+export function reviewSet(book, slots = [], { classes = [], level = 60, exclude = new Set(), ranks = new Map() } = {}) {
     const lookup = new Map();
     for (const cls of classes) for (const item of classBook(book, cls)) if (!lookup.has(item.spell.id)) lookup.set(item.spell.id, { ...item, cls });
     const gems = slots.map((id, index) => {
@@ -222,7 +238,7 @@ export function reviewSet(book, slots = [], { classes = [], level = 60, exclude 
         let newer = null;
         for (let next = item?.next; next && next.level <= level; next = next.next) if (!exclude.has(next.spell.id)) newer = next;
         if (newer) notes.push(`${newer.spell.name} (${newer.level}) replaces it`);
-        return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), notes };
+        return { gem:index + 1, id, name:spell.name, cls:item?.cls || '', level:item?.level || 0, spell, role:roleOf(spell), reagent:reagentNote(spell, ranks.get(id) || 0), notes };
     });
     const buffs = gems.filter(gem => gem.spell && gem.role === 'buff');
     for (let i = 0; i < buffs.length; i += 1) for (let j = i + 1; j < buffs.length; j += 1) {

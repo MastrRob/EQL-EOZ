@@ -15,9 +15,9 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const gzip = promisify(zlib.gzip), gunzip = promisify(zlib.gunzip);
 
-const SCHEMA = 5;
+const SCHEMA = 6;
 // Field positions in spells_us.txt (EverQuest Legends client, 191 fields).
-const F = { id:0, name:1, range:4, cast:8, recovery:9, reuse:10, formula:11, ticks:12, mana:14, beneficial:28, resist:29, target:30, skill:32,
+const F = { id:0, name:1, range:4, cast:8, recovery:9, reuse:10, formula:11, ticks:12, mana:14, reagent:15, reagentCount:19, carried:23, beneficial:28, resist:29, target:30, skill:32,
     classes:36, icon:76, resistAdj:79, desc:86, slots:-1 };
 const CLASS_NAMES = ['Warrior', 'Cleric', 'Paladin', 'Ranger', 'Shadow Knight', 'Druid', 'Monk', 'Bard', 'Rogue', 'Shaman', 'Necromancer', 'Wizard', 'Magician', 'Enchanter', 'Beastlord', 'Berserker'];
 const FILES = { spells:'spells_us.txt', strings:'spells_us_str.txt', db:'dbstr_us.txt', stacking:path.join('Resources', 'SpellStackingGroups.txt') };
@@ -39,6 +39,13 @@ function parseSlots(value) {
     return String(value || '').split('$').map(part => part.split('|').map(Number)).filter(slot => slot.length >= 6 && slot.every(Number.isFinite)).slice(0, 16).map(slot => slot.slice(0, 6));
 }
 
+// Up to four reagents and how many of each. One that is also in the carried list (or only there) is needed in your bags but not used up.
+function parseReagents(p) {
+    const ids = at => [0, 1, 2, 3].map(index => num(p[at + index])), carried = ids(F.carried).filter(id => id > 0), counts = ids(F.reagentCount);
+    const reagents = ids(F.reagent).map((id, index) => [id, Math.max(1, counts[index])]).filter(([id]) => id > 0 && !carried.includes(id));
+    return { ...(reagents.length ? { reagents } : {}), ...(carried.length ? { carried:[...new Set(carried)] } : {}) };
+}
+
 function parseSpellLine(line) {
     const p = line.split('^');
     if (p.length < 60 || !/^\d+$/.test(p[0])) return null;
@@ -49,7 +56,7 @@ function parseSpellLine(line) {
         id:num(p[F.id]), name:text(p[F.name], 120), rangeUnits:num(p[F.range]), castMs:num(p[F.cast]), recoveryMs:num(p[F.recovery]), reuseMs:num(p[F.reuse]),
         durationFormula:num(p[F.formula]), durationTicks:num(p[F.ticks]), manaNum:num(p[F.mana]), beneficial:p[F.beneficial] === '1',
         resist:num(p[F.resist]), targetType:num(p[F.target]), skillId:num(p[F.skill]), icon:num(p[F.icon]), resistAdj:num(p[F.resistAdj]), descId:num(p[F.desc]),
-        levels, slots:parseSlots(p[p.length - 1])
+        levels, ...parseReagents(p), slots:parseSlots(p[p.length - 1])
     };
 }
 
@@ -205,4 +212,4 @@ class GameSpellStore {
     }
 }
 
-module.exports = { GameSpellStore, parseSpellLine, parseSlots, spellKind, classMask, CLASS_NAMES, FILES };
+module.exports = { GameSpellStore, parseSpellLine, parseSlots, parseReagents, spellKind, classMask, CLASS_NAMES, FILES };

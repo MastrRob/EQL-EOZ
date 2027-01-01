@@ -36,7 +36,7 @@ const gemRow = (gem, { removable = true } = {}) => gem.empty
     ? `<li class="sb-gem is-empty" data-sb-gem="${gem.gem}"><span class="sb-gem-n">${gem.gem}</span><span class="note">empty</span></li>`
     : `<li class="sb-gem${gem.notes?.length ? ' has-notes' : ''}" data-sb-gem="${gem.gem}" draggable="true"><span class="sb-gem-n"><button type="button" class="sb-grip" data-sb-grip="${gem.gem}" title="Drag to move, or use the up and down arrow keys" aria-label="Move ${escapeHtml(gem.name)}, gem ${gem.gem}. Use the up and down arrow keys.">⠿</button>${gem.gem}</span><span class="sb-main"><button type="button" class="link-button" data-spell-id="${gem.id}" data-class="${escapeHtml(gem.cls || '')}">${escapeHtml(gem.name)}</button>
         ${gem.cls ? `<span class="sb-class">${escapeHtml(gem.cls)} ${gem.level || ''}</span>` : ''}
-        ${gem.why ? `<small>${escapeHtml(gem.why)}</small>` : ''}${(gem.notes || []).map(note => `<small class="sb-warn">⚠ ${escapeHtml(note)}</small>`).join('')}</span>
+        ${gem.why ? `<small>${escapeHtml(gem.why)}</small>` : ''}${gem.reagent ? `<small>${escapeHtml(gem.reagent)}</small>` : ''}${(gem.notes || []).map(note => `<small class="sb-warn">⚠ ${escapeHtml(note)}</small>`).join('')}</span>
         ${removable ? `<button type="button" class="icon-button" data-sb-gem-remove="${gem.gem}" aria-label="Remove from gem ${gem.gem}">×</button>` : ''}</li>`;
 
 // saving: { to, name, busy, sure, message, bad, undo }

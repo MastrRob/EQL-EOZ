@@ -240,7 +240,7 @@ export function mountSpellbook({ root = globalThis.document?.getElementById('spe
     function editorGems() {
         const slots = Array.from({ length:MAX_GEMS }, (_, index) => state.editor[index] || 0);
         const why = new Map((state.why || []).map(([id, text]) => [id, text]));
-        return reviewSet(book, slots, { classes:state.classes, level:state.level, exclude:missing }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
+        return reviewSet(book, slots, { classes:state.classes, level:state.level, exclude:missing, ranks:ranksMap() }).map(gem => ({ ...gem, why:why.get(gem.id) || '' }));
     }
     function renderSets() {
         const pane = $('[data-sb-pane="sets"]');
