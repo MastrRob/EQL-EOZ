@@ -380,6 +380,8 @@ the new upstream release and rebuild to keep the features.
 
 - `/alternateadv list` prints every AA of your classes to the log: the rank you have and the next one. `desktop/aa-log.cjs` (fed by
   `log-journal.cjs`, sent as `aa` with `/api/journal`) keeps the newest list, later purchases, AAs you have activated and your points.
+- Weights: 0 to 10 per way of playing, times 1.3 for AAs that five player guides say to buy early and 0.6 for those they leave for later (`GUIDES`, sources at the top of `aa-plan.js`). An AA that only opens another gets its part of the credit by cost.
+- "How I play" (the default) weighs them by your own fights: `desktop/play-log.cjs` adds up weapon hits, direct spells, damage over time, pet hits, heals and hits taken since your last reincarnation, newer fights counting more.
 - Levels: ranks the wiki gives no level for (`guess`) wait until 51, shown as "51?". "Can't yet" holds an AA until your next level (`low`).
 - An answer given by hand ("Do you have these?") counts until the log shows a purchase of at least that rank (`handCounts`).
 - `app/aa-plan.js`: `ownedAas` works out your ranks. A line with nothing after it is the last rank for your class mix. AAs with one rank look the

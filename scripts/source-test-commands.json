@@ -317,6 +317,7 @@
   ["--check","app/aa-plan.js"],
   ["--check","app/aa-view.js"],
   ["--check","desktop/aa-log.cjs"],
+  ["--check","desktop/play-log.cjs"],
   ["tests/spell-set-writer.mjs"],
   ["--check","desktop/spell-set-writer.cjs"],
   ["--check","app/zone-levels.js"],
